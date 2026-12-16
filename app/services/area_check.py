@@ -1986,15 +1986,16 @@ def _run_vlm_on_doubts(
 
 def _vision_step(result: dict[str, Any], shape: dict[str, Any], year: int, engine: bytes, evidence: bytes, grid: bytes, inside: bytes,
                  width: int, height: int, left: float, top: float, step: float, area_ha: float, factor: int, *,
-                 use_vlm: bool, locate_doubts: bool = False, prefetched_cbers: dict[str, Any] | None = None) -> tuple[dict[str, Any], str]:
+                 use_vlm: bool, locate_doubts: bool = False, prefetched_cbers: dict[str, Any] | None = None,
+                 prefetched_temporal: dict[str, Any] | None = None) -> tuple[dict[str, Any], str]:
     """Visão CBERS-4A 2 m e segunda opinião da IA (Prancha Visual v2) sobre as dúvidas. Nunca derruba a análise."""
     credit = ""
     rgb = None
     temporal_future = None
     temporal_pool: ThreadPoolExecutor | None = None
 
-    # Se já existem dúvidas `ia` antes mesmo da varredura 2 m, busca a série temporal S2+S1 em paralelo com a FFT 2 m.
-    if locate_doubts and use_vlm and any(d.get("status") == "ia" for d in (result.get("doubts") or [])):
+    # Se a série temporal S2+S1 ainda não veio pré-buscada e já existem dúvidas `ia`, busca em paralelo com a FFT 2 m.
+    if prefetched_temporal is None and locate_doubts and use_vlm and any(d.get("status") == "ia" for d in (result.get("doubts") or [])):
         try:
             from app.services import area_temporal_2026, area_vision_ai
 
@@ -2032,8 +2033,7 @@ def _vision_step(result: dict[str, Any], shape: dict[str, Any], year: int, engin
             result["vision"] = {"status": "indisponivel", "available": False, "reason": f"Visão 2 m indisponível ({type(exc).__name__}).",
                                 "candidates": [], "inconclusive": [], "rejected": []}
 
-        prefetched_temporal = None
-        if temporal_future is not None:
+        if prefetched_temporal is None and temporal_future is not None:
             try:
                 prefetched_temporal = temporal_future.result()
             except Exception as t_exc:
@@ -2119,9 +2119,83 @@ def _fine_suggestions(result: dict[str, Any], shape: dict[str, Any], grid: bytes
         if hectares >= V5_MIN_HA_BY_CLASS.get(target, MIN_HA):
             patches.append((hectares, target, cells))
     patches.sort(key=lambda patch: -patch[0])
+
+    # Camada 1 (Fase 2 — Segmentação direta em 10 m): manchas contínuas >= 0,65 ha com núcleo real 3×3 em 10 m (>= 30 m de
+    # largura, como matas ciliares de APP e talhões estreitos de café que `cross()` em 30 m descartava por exigir 90 m)
+    # viram sugestões individuais próprias em vez de cair no pacote agregado de bordas.
+    standalone_10m: list[dict[str, Any]] = []
+    residual_patches: list[tuple[float, str, list[int]]] = []
+    slots_left = max(0, MAX_SUGGESTIONS - len(result["suggestions"]))
+    for patch_ha, target, cells in patches:
+        if slots_left <= 0 or patch_ha < 0.65:
+            residual_patches.append((patch_ha, target, cells))
+            continue
+        pairs: dict[tuple[str, str], list[tuple[int, int]]] = {}
+        for i in cells:
+            pairs.setdefault(change[i], []).append((i % fw, i // fw))
+        leftover_cells: list[int] = []
+        for (source, tgt), members in sorted(pairs.items(), key=lambda kv: -len(kv[1])):
+            mem_set = set(members)
+            # Exige ao menos 4 pixels de 10 m com vizinhança 3×3 interna completa (evita fiapos/rebarbas de 1-2 px de borda)
+            core_count = sum(
+                1 for mx, my in members
+                if all((mx + dx, my + dy) in mem_set for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+            )
+            sub_mass = sum(math.cos(math.radians(top - (my + 0.5) * fstep)) for _mx, my in members)
+            sub_ha = area_ha * sub_mass / total
+            boxes = _rects(members) if (slots_left > 0 and sub_ha >= 0.65 and core_count >= 4) else []
+            if boxes and len(boxes) <= 450:
+                slots_left -= 1
+                src, to = aa.GROUPS[aa.GROUP_INDEX[source]], aa.GROUPS[aa.GROUP_INDEX[tgt]]
+                tk = _trusted_kind(source, tgt, False)
+                direction = tk[0] if tk else "divergencia"
+                poly_in, poly_out = [], []
+                for x0, y0, x1, y1 in boxes:
+                    iw, ie = round(left + (x0 + INSET) * fstep, 7), round(left + (x1 - INSET) * fstep, 7)
+                    inn, iss = round(top - (y0 + INSET) * fstep, 7), round(top - (y1 - INSET) * fstep, 7)
+                    poly_in.append([[[iw, inn], [ie, inn], [ie, iss], [iw, iss], [iw, inn]]])
+                    ow, oe = round(left + x0 * fstep, 7), round(left + x1 * fstep, 7)
+                    onn, oss = round(top - y0 * fstep, 7), round(top - y1 * fstep, 7)
+                    poly_out.append([[[ow, onn], [oe, onn], [oe, oss], [ow, oss], [ow, onn]]])
+                x0, y0, x1, y1 = max(boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+                idx10 = len(standalone_10m) + 1
+                reason_txt = (
+                    "Parece café, pomar ou outra lavoura perene na imagem de satélite de 10 m."
+                    if direction == "pomar"
+                    else f"Talhão ou faixa contínua de {'mata' if tgt == 'vegetacao' else to['name'].lower()} vista a 10 m."
+                )
+                standalone_10m.append({
+                    "id": f"s10_{idx10}",
+                    "kind": direction,
+                    "to": tgt,
+                    "to_name": to["name"],
+                    "to_color": to["color"],
+                    "from": source,
+                    "from_name": src["name"],
+                    "from_color": src["color"],
+                    "hectares": round(sub_ha, 2),
+                    "hectares_label": f"{aa._fmt(sub_ha)} ha",
+                    "confidence": "alta",
+                    "score": 1.0,
+                    "reason": reason_txt,
+                    "center": [top - (y0 + y1) / 2 * fstep, left + (x0 + x1) / 2 * fstep],
+                    "geometry": {"type": "MultiPolygon", "coordinates": poly_in},
+                    "shape": {"type": "MultiPolygon", "coordinates": poly_out},
+                })
+            else:
+                leftover_cells.extend(my * fw + mx for mx, my in members)
+        if leftover_cells:
+            rem_mass = sum(math.cos(math.radians(top - (i // fw + 0.5) * fstep)) for i in leftover_cells)
+            residual_patches.append((area_ha * rem_mass / total, target, leftover_cells))
+
+    if standalone_10m:
+        result["suggestions"].extend(standalone_10m)
+        result["suggestions"].sort(key=lambda s: (s.get("confidence") != "alta", -float(s.get("hectares") or 0)))
+
+    # Camada 2: manchas residuais menores (< 0,65 ha) e ajustes finos de borda reunidos por par de troca
     rects: dict[tuple[str, str], list[tuple[int, int, int, int]]] = {}
     room = V6_FINE_RECTS
-    for _, _, cells in patches:  # as maiores primeiro, até o limite de desenho; o resto fica como no mapa de referência
+    for _, _, cells in residual_patches:  # as maiores primeiro, até o limite de desenho; o resto fica como no mapa de referência
         pairs: dict[tuple[str, str], list[tuple[int, int]]] = {}
         for i in cells:
             pairs.setdefault(change[i], []).append((i % fw, i // fw))
@@ -2382,7 +2456,7 @@ def _resolve_mosaic_pixels(
 
 def _native_step(reading: dict[str, Any], engine: bytearray, grid: bytes, inside: bytes, width: int, height: int, factor: int,
                  left: float, top: float, step: float, *, pre_in_scope: bool | None = None,
-                 pre_s2: Any = None) -> dict[str, Any] | None:
+                 pre_s2: Any = None, canopy: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """Mata ou pasto (Haiku com prancha de 5 pontos por mancha). Sem chave ou com falha, o motor segue como antes."""
     try:
         from app.services import area_vision_ai
@@ -2394,8 +2468,10 @@ def _native_step(reading: dict[str, Any], engine: bytearray, grid: bytes, inside
         if not scoped:
             return None
         imagery_fn = (lambda *_a: pre_s2) if pre_s2 is not None else None
+        extra_kw = {"canopy": canopy} if canopy is not None else {}
         return area_native_check.apply(
-            reading, engine, grid, inside, width, height, factor, left, top, step, api_key, model, imagery=imagery_fn
+            reading, engine, grid, inside, width, height, factor, left, top, step, api_key, model,
+            imagery=imagery_fn, **extra_kw,
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("Mata ou pasto indisponível; seguindo sem ela: %s", exc)
@@ -2403,8 +2479,8 @@ def _native_step(reading: dict[str, Any], engine: bytearray, grid: bytes, inside
 
 
 def _check_v6(geometry: Any, options: frozenset[str]) -> dict[str, Any]:
-    """Motor 6: modelo próprio sobre imagens públicas, em DAG paralelo (AlphaEarth + CBERS 2 m + Bioma/S2), com IA só onde necessário."""
-    from app.services import area_model, area_vision, area_vision_ai
+    """Motor 6: modelo próprio + Dossel 10 m (Meta/WRI) + S2/S1 2026 + CBERS 2 m em DAG paralelo, com IA nas dúvidas."""
+    from app.services import area_canopy, area_model, area_temporal_2026, area_vision, area_vision_ai
 
     started = time.monotonic()
     perimeter = aa.describe_perimeter(geometry, source="")
@@ -2415,8 +2491,9 @@ def _check_v6(geometry: Any, options: frozenset[str]) -> dict[str, Any]:
     factor = FACTOR if width * height * FACTOR * FACTOR <= MAX_FINE_PX else 1
     fw, fh, fstep = width * factor, height * factor, step / factor
     inside = _rasterize_geojson_to_grid(shape, width, height, left, top, step)
+    inside_10m = _rasterize_geojson_to_grid(shape, fw, fh, left, top, fstep)
     # As células de 30 m da divisa votam com todos os pixels de 10 m, mesmo os que passam um pouco do perímetro.
-    wanted = bytearray(_rasterize_geojson_to_grid(shape, fw, fh, left, top, fstep))
+    wanted = bytearray(inside_10m)
     for y in range(fh):
         row = inside[(y // factor) * width:(y // factor + 1) * width]
         if any(row):
@@ -2426,12 +2503,22 @@ def _check_v6(geometry: Any, options: frozenset[str]) -> dict[str, Any]:
 
     want_vision = "sem_visao" not in options
     want_ai = want_vision and ("sem_ia" not in options)
+    is_live_classify = area_model.classify is getattr(area_model, "_ORIG_CLASSIFY", None)
     can_prefetch_cbers = want_vision and (
         area_vision.analyze_cbers_vision is getattr(area_vision, "_ORIG_ANALYZE_CBERS_VISION", None)
     )
+    can_fetch_canopy = want_vision and (
+        is_live_classify or area_canopy.fetch_canopy_10m is not getattr(area_canopy, "_ORIG_FETCH_CANOPY_10M", None)
+    )
+    can_fetch_temporal = want_vision and (
+        is_live_classify or area_temporal_2026.fetch_temporal_evidence is not getattr(area_temporal_2026, "_ORIG_FETCH_TEMPORAL", None)
+    )
+    can_prefetch_native = want_ai and (
+        is_live_classify or area_native_check.in_scope is not getattr(area_native_check, "_ORIG_IN_SCOPE", None)
+    )
 
     def _prefetch_native_context() -> tuple[bool | None, Any]:
-        if not want_ai:
+        if not can_prefetch_native:
             return None, None
         try:
             api_key, _, _ = area_vision_ai.resolve_vision_ai_config()
@@ -2441,7 +2528,6 @@ def _check_v6(geometry: Any, options: frozenset[str]) -> dict[str, Any]:
             scoped = area_native_check.in_scope(cx_lon, cy_lat)
             if not scoped:
                 return False, None
-            # Pré-carrega o Sentinel-2 águas/seca enquanto o AlphaEarth baixa do GCS
             s2_pref = area_native_check.s2_images(
                 left, top - height * step, left + width * step, top, area_native_check._season_year()
             )
@@ -2450,21 +2536,35 @@ def _check_v6(geometry: Any, options: frozenset[str]) -> dict[str, Any]:
             logger.debug("Pré-busca de contexto Caatinga ignorada: %s", exc)
             return None, None
 
-    if can_prefetch_cbers or want_ai:
-        with ThreadPoolExecutor(max_workers=3) as dag_pool:
+    if can_prefetch_cbers or can_fetch_canopy or can_fetch_temporal or can_prefetch_native:
+        with ThreadPoolExecutor(max_workers=5) as dag_pool:
             f_reading = dag_pool.submit(area_model.classify, wanted, fw, fh, left, top, fstep)
             f_cbers = dag_pool.submit(area_vision.prefetch_cbers_scene, shape, year=base["year"]) if can_prefetch_cbers else None
-            f_native_ctx = dag_pool.submit(_prefetch_native_context) if want_ai else None
+            f_canopy = dag_pool.submit(area_canopy.fetch_canopy_10m, left, top, fstep, fw, fh) if can_fetch_canopy else None
+            f_temporal = dag_pool.submit(area_temporal_2026.fetch_temporal_evidence, shape) if can_fetch_temporal else None
+            f_native_ctx = dag_pool.submit(_prefetch_native_context) if can_prefetch_native else None
+
             reading = f_reading.result()
             prefetched_cbers = f_cbers.result() if f_cbers is not None else None
+            canopy_data = f_canopy.result() if f_canopy is not None else None
+            prefetched_temporal = f_temporal.result() if f_temporal is not None else None
             pre_in_scope, pre_s2 = f_native_ctx.result() if f_native_ctx is not None else (None, None)
     else:
         reading = area_model.classify(wanted, fw, fh, left, top, fstep)
         prefetched_cbers = None
+        canopy_data = None
+        prefetched_temporal = None
         pre_in_scope, pre_s2 = None, None
 
     engine = area_model.engine_pixels(reading, fw, fh, V6_MIN_PROB)
     _resolve_mosaic_pixels(reading, engine, grid, width, height, factor)
+
+    # Fase 2A/2B: Fusão física multi-bioma (Dossel 10 m + Radar S1 + Fenologia S2) para mata nativa contínua e café/pomar
+    structure_info = area_canopy.apply_physical_structure_rules(
+        reading, engine, grid, inside_10m, width, height, factor, left, top, step,
+        canopy=canopy_data, temporal_data=prefetched_temporal, engine_conf=ENGINE_CONF,
+    )
+
     hint = area_model.chance_mask(reading, "lavoura_perene", V6_ORCHARD_HINT, fw, fh).tobytes()
     rows_hint = area_model.chance_mask(reading, "lavoura_perene", V6_VISION_HINT, fw, fh).tobytes()
     # Os mesmos sinais de cultivo dos outros motores, tirados do modelo e do mapa de referência.
@@ -2480,25 +2580,57 @@ def _check_v6(geometry: Any, options: frozenset[str]) -> dict[str, Any]:
     no_dw = bytes(fw * fh)  # o motor 6 não usa o Dynamic World
     native = _native_step(
         reading, engine, grid, inside, width, height, factor, left, top, step,
-        pre_in_scope=pre_in_scope, pre_s2=pre_s2,
+        pre_in_scope=pre_in_scope, pre_s2=pre_s2, canopy=canopy_data,
     ) if want_ai else None
+
+    # Fase 2C (parte 1): se áreas lenhosas no modelo foram abertas em 2025/2026 (S1 VH + S2 BSI), rebaixa voto antigo antes de `cross`
+    clearing_pre = area_canopy.detect_post_alphaearth_clearing(
+        engine, grid, inside_10m, width, height, factor, left, top, step, area_ha, prefetched_temporal,
+        existing_items=[], inset=INSET, engine_conf=ENGINE_CONF,
+    ) if prefetched_temporal else []
+
     result = cross(grid, engine, no_dw, inside, width, height, left, top, step, area_ha, factor, evidence,
                    open_orchards=True, resolve=True, trust_engine=True)
     years = reading["years"]
     source = SOURCE_V6.format(years=" e ".join(str(y) for y in years), base=base["name"]) + f" · {area_model.CREDIT}"
+    fontes_v6 = ["alphaearth_aberto"]
+    if canopy_data and canopy_data.get("available"):
+        fontes_v6.append("dossel_10m")
+        if structure_info.get("used_canopy"):
+            source += f" · {area_canopy.CHM_ATTRIBUTION}"
+        result["canopy_10m"] = {
+            "available": True,
+            "valid_frac": canopy_data.get("valid_frac"),
+            "native_promoted_px": structure_info.get("native_promoted_px", 0),
+            "perennial_promoted_px": structure_info.get("perennial_promoted_px", 0),
+            "elapsed_s": canopy_data.get("elapsed_s"),
+        }
+    has_s1 = bool(prefetched_temporal and (prefetched_temporal.get("s1") or {}).get("available"))
     result["engine"].update({
         "overlay": engine_overlay(engine, fw, fh, shape, left, top, fstep),
         "overlay_bounds": [[top - height * step, left], [top, left + width * step]],
-        "radar": False, "fontes": ["alphaearth_aberto"], "fontes_faltando": [] if base["key"] == "mapbiomas" else ["mapbiomas"],
+        "radar": has_s1, "fontes": fontes_v6, "fontes_faltando": [] if base["key"] == "mapbiomas" else ["mapbiomas"],
         "classifier": "modelo_sisfarm", "model_version": area_model.MODEL_VERSION, "model_years": years, "base": base["key"],
         "calibrated_probability": False,
     })
     vision = None
     _add_recent_change_doubts(result, reading, grid, shape, width, height, left, top, step, area_ha, factor)
+
+    # Fase 2C (parte 2): registra dúvidas `pos26_*` para conversões pós-2024 ainda não cobertas por sugestões/dúvidas
+    if clearing_pre:
+        post_doubts = area_canopy.detect_post_alphaearth_clearing(
+            engine, grid, inside_10m, width, height, factor, left, top, step, area_ha, prefetched_temporal,
+            existing_items=[*(result.get("suggestions") or []), *(result.get("doubts") or [])],
+            inset=INSET, engine_conf=ENGINE_CONF,
+        )
+        if post_doubts:
+            result["doubts"] = list(result.get("doubts") or []) + post_doubts
+
     if want_vision:
         vision, credit = _vision_step(
             result, shape, max(years), engine, vision_signs, grid, inside, width, height, left, top, step, area_ha,
             factor, use_vlm=want_ai, locate_doubts=True, prefetched_cbers=prefetched_cbers,
+            prefetched_temporal=prefetched_temporal,
         )
         source += credit
     _fine_suggestions(result, shape, grid, engine, width, height, left, top, step, area_ha, factor)

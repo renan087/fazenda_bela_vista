@@ -15,6 +15,7 @@ Falhas de rede ou indisponibilidade degradam graciosamente sem nunca interromper
 """
 from __future__ import annotations
 
+import io
 import logging
 import math
 import struct
@@ -163,6 +164,37 @@ def _unpredict_tile(raw: bytes, th: int, tw: int, bps: int, sample_fmt: int, pre
     raise ValueError(f"Formato COG não suportado: bps={bps}, sample_fmt={sample_fmt}, predictor={predictor}")
 
 
+def _decompress_lzw_tile(payload: bytes, expected_bytes: int) -> bytes:
+    """Descompacta um bloco raw LZW (TIFF compression=5) usando o decodificador C `libtiff` nativo do Pillow."""
+    entries = (
+        (256, 4, 1, expected_bytes),
+        (257, 4, 1, 1),
+        (258, 3, 1, 8),
+        (259, 3, 1, 5),
+        (262, 3, 1, 1),
+        (273, 4, 1, 8 + 2 + 8 * 12 + 4),
+        (278, 4, 1, 1),
+        (279, 4, 1, len(payload)),
+    )
+    hdr = bytearray(struct.pack("<2sHIH", b"II", 42, 8, len(entries)))
+    for tag, typ, cnt, val in entries:
+        vbytes = struct.pack("<H2x" if typ == 3 else "<I", val)
+        hdr.extend(struct.pack("<HHI4s", tag, typ, cnt, vbytes))
+    hdr.extend(struct.pack("<I", 0))
+    hdr.extend(payload)
+    with Image.open(io.BytesIO(bytes(hdr))) as im:
+        return im.tobytes()
+
+
+def lonlat_to_web_mercator(lon: np.ndarray, lat: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Converte WGS84 (graus) para Web Mercator `EPSG:3857` (metros) em lote."""
+    r_major = 6_378_137.0
+    lat_clamped = np.clip(lat, -85.05112878, 85.05112878)
+    mx = r_major * np.radians(lon)
+    my = r_major * np.log(np.tan(np.pi / 4.0 + np.radians(lat_clamped) / 2.0))
+    return mx, my
+
+
 class _GenericCogReader:
     """Leitor leve de Cloud-Optimized GeoTIFF single-band (uint8, uint16, float32) via HTTP Range."""
 
@@ -249,7 +281,10 @@ class _GenericCogReader:
         self.origin_uy = float(tie[4]) + float(tie[1]) * self.step_y
 
         self.epsg = self._parse_epsg(read_tag(34735))
-        self.zone, self.south = av.epsg_to_utm_zone(self.epsg)
+        if self.epsg in (3857, 4326):
+            self.zone, self.south = 0, False
+        else:
+            self.zone, self.south = av.epsg_to_utm_zone(self.epsg)
 
     def _parse_epsg(self, gk: tuple[int, ...] | None) -> int | None:
         if not gk or len(gk) < 8:
@@ -281,11 +316,21 @@ class _GenericCogReader:
             import zstandard
 
             raw = zstandard.ZstdDecompressor().decompressobj().decompress(payload)
+        elif self.compression == 5:
+            expected_bytes = self.tile_h * self.tile_w * max(self.bps // 8, 1)
+            raw = _decompress_lzw_tile(payload, expected_bytes)
         elif self.compression == 1:
             raw = payload
         else:
             raise ValueError(f"Compressão TIFF não suportada: {self.compression}")
         return _unpredict_tile(raw, self.tile_h, self.tile_w, self.bps, self.sample_fmt, self.predictor)
+
+    def _project_lonlat(self, lon: np.ndarray, lat: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        if self.epsg == 3857:
+            return lonlat_to_web_mercator(lon, lat)
+        if self.epsg == 4326:
+            return lon, lat
+        return area_model.lonlat_to_utm(lon, lat, self.zone, self.south)
 
     def sample_lonlat_grid(
         self,
@@ -300,7 +345,7 @@ class _GenericCogReader:
         lons = np.linspace(west + (east - west) / (2 * grid_w), east - (east - west) / (2 * grid_w), grid_w)
         lats = np.linspace(north - (north - south) / (2 * grid_h), south + (north - south) / (2 * grid_h), grid_h)
         lon_g, lat_g = np.meshgrid(lons, lats)
-        ux, uy = area_model.lonlat_to_utm(lon_g.ravel(), lat_g.ravel(), self.zone, self.south)
+        ux, uy = self._project_lonlat(lon_g.ravel(), lat_g.ravel())
         cols = np.floor((ux - self.origin_ux) / self.step_x).astype(np.int64)
         rows = np.floor((self.origin_uy - uy) / self.step_y).astype(np.int64)
 
@@ -710,6 +755,9 @@ def fetch_temporal_evidence(
         "attribution": " · ".join(attributions),
         "elapsed_s": round(time.monotonic() - t0, 2),
     }
+
+
+_ORIG_FETCH_TEMPORAL = fetch_temporal_evidence
 
 
 def summarize_polygon_temporal(temporal: dict[str, Any], polygon_geojson: dict[str, Any]) -> dict[str, Any] | None:

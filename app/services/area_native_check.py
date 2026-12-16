@@ -146,6 +146,9 @@ def in_scope(lon: float, lat: float) -> bool:
     return matched
 
 
+_ORIG_IN_SCOPE = in_scope
+
+
 # --------------------------------------------------------------------------- manchas
 
 def candidate_patches(veg: np.ndarray, sure_native: np.ndarray, grid: bytes, inside: bytes, width: int, height: int,
@@ -487,9 +490,9 @@ def native_cells(
 
 def apply(reading: dict[str, Any], engine: bytearray, grid: bytes, inside: bytes, width: int, height: int, factor: int,
           left: float, top: float, step: float, api_key: str, model: str, asker=None, imagery=None,
-          batch_asker=None) -> dict[str, Any]:
+          batch_asker=None, canopy: dict[str, Any] | None = None) -> dict[str, Any]:
     """Confere as manchas e marca como vegetação nativa segura, no `engine` (10 m), as que passarem. Devolve o resumo."""
-    from app.services import area_model
+    from app.services import area_canopy, area_model
 
     names = area_model.model_classes()
     fw, fh = width * factor, height * factor
@@ -501,8 +504,11 @@ def apply(reading: dict[str, Any], engine: bytearray, grid: bytes, inside: bytes
     eng = np.frombuffer(bytes(engine), dtype=np.uint8).reshape(fh, fw)
     sure = np.isin(eng >> 4, list(native_codes)) & ((eng & 15) >= 9)
     sure_native = sure.reshape(height, factor, width, factor).mean(axis=(1, 3)) >= 0.5
-    patches = candidate_patches(veg, sure_native, grid, inside, width, height, step, top)
+    raw_patches = candidate_patches(veg, sure_native, grid, inside, width, height, step, top)
+    patches = area_canopy.filter_caatinga_patches_with_canopy(raw_patches, canopy, veg, factor) if canopy else raw_patches
     info: dict[str, Any] = {"manchas": len(patches), "trocadas": 0, "hectares": 0.0, "perguntas": 0, "custo_usd": 0.0}
+    if len(patches) < len(raw_patches):
+        info["descartadas_dossel"] = len(raw_patches) - len(patches)
     if not patches:
         return info
     west, east = left, left + width * step

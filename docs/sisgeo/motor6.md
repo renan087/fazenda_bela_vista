@@ -18,6 +18,8 @@ O laudo em PDF é montado no servidor Web, um por vez (`_SISGEO_REPORT_SLOT`), p
 | Parte | Fonte | Licença | Precisa do Earth Engine? |
 |---|---|---|---|
 | Leitura do motor 6 | AlphaEarth, arquivo público do Google | CC BY 4.0 | Não |
+| Altura do dossel (10 m `mean` e `p95`) | Meta e WRI Global Canopy Height v2 (AWS Open Data) | CC BY 4.0 | Não |
+| Série recente 2026 (óptico + radar) | Sentinel-2 L2A (AWS) + Sentinel-1 RTC (Planetary Computer) | CC BY 4.0 | Não |
 | Mapa de base | MapBiomas | CC BY 4.0 | Sim (só leitura de pixels) |
 | Mapa de base reserva | ESA WorldCover | CC BY 4.0 | Não |
 | Visão de 2 m | CBERS-4A, INPE | CC BY 4.0 | Não |

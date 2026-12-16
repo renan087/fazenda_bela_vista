@@ -414,6 +414,9 @@ def classify(inside: bytes | np.ndarray, width: int, height: int, left: float, t
             "agree": _years_agree(per_year, valid)}
 
 
+_ORIG_CLASSIFY = classify
+
+
 def _macro_group_map(names: list[str]) -> np.ndarray:
     """Agrupa subclasses irmãs (`vegetacao`+`campo_nativo` e `lavoura`+`lavoura_perene`) para avaliar estabilidade interanual."""
     groups: dict[str, int] = {}
