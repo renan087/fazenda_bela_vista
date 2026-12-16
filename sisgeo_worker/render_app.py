@@ -10,6 +10,10 @@ import logging
 import os
 import sys
 
+# Uma tarefa flex dispõe de até uma CPU. Evita a disputa entre threads BLAS
+# nas multiplicações das matrizes pequenas do classificador.
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+
 try:
     from render import Retry, TaskContext, Workflows
 except ModuleNotFoundError as exc:

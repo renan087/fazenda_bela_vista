@@ -1095,6 +1095,40 @@ def classify_esri_scene(
             final_prob *= 1 - grass_weight[:, None]
             final_prob[:, i_pas] += grass_weight
 
+        # O WorldCover pode descrever um uso antigo. Compare a foto com núcleos
+        # de pasto e vegetação da própria cena antes de consolidar o mapa.
+        if worldcover_base:
+            grass_core = ins & (final_prob[:, i_pas] >= 0.65) & (chm_p <= 2) & (periodic < 0.012)
+            native_core = ins & (final_prob[:, i_veg] >= 0.8) & mb_nat
+            if grass_core.sum() >= 100 and native_core.sum() >= 100:
+                grass_light = np.median(lum[grass_core])
+                native_light = np.median(lum[native_core])
+                if grass_light > native_light + 0.07:
+                    # Resume a textura por região para que árvores isoladas e solo
+                    # exposto não dividam o mesmo pasto em dezenas de manchas.
+                    def region_mean(values):
+                        return (np.bincount(labels, weights=values, minlength=n_sp) / valid_sp)[labels]
+
+                    open_light = region_mean(lum) > (grass_light + native_light) / 2
+                    low_cover = region_mean((chm_p <= 3) & (~cont_woody)) > 0.75
+                    nearby_grass = _box_mean(grass_core.reshape(fh, fw), max(1, round(400 * factor / 30))).ravel()
+                    managed = (
+                        open_light & low_cover & (nearby_grass >= 0.025)
+                        & (region_mean(periodic) < 0.013) & (region_mean(final_prob[:, i_pas]) > 0.10)
+                        & (region_mean(final_prob[:, i_lav]) < 0.58)
+                        & (final_prob[:, i_per] < 0.55) & (~vis_water) & (~vis_roof) & (~cont_woody)
+                    )
+                    # Pequenas ilhas sem fileiras consistentes dentro de uma
+                    # pastagem contínua frequentemente herdam a classe da base.
+                    surround = _box_mean(managed.reshape(fh, fw), max(1, round(100 * factor / 30))).ravel()
+                    managed |= (
+                        (surround > 0.65) & low_cover & open_light
+                        & (region_mean(periodic) < 0.013) & (final_prob[:, i_per] < 0.5)
+                        & (final_prob[:, i_wat] < 0.2) & (final_prob[:, i_bld] < 0.2) & (~cont_woody)
+                    )
+                    final_prob[managed] *= 0.32
+                    final_prob[managed, i_pas] += 0.68
+
     meta = {
         "superpixels": int(np.sum(counts_sp > 0)),
         "slic_step_px": slic_step,
