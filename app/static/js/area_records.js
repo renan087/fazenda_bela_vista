@@ -99,7 +99,7 @@
     if (fProp && DONO) fProp.hidden = data.properties.length < 2 && !ui.prop; // com um imóvel só não há o que escolher
     if (fProp) fProp.innerHTML = opt('', 'Todas as fazendas') + data.properties.map((p) => opt(p.id, p.name, String(p.id) === ui.prop)).join('');
   };
-  qEl.addEventListener('input', () => { ui.q = norm(qEl.value); renderList(); });
+  qEl.addEventListener('input', () => { ui.q = norm(qEl.value); ui.pag = 1; renderList(); });
   if (fClient) fClient.addEventListener('change', () => { ui.client = fClient.value; renderList(); });
   if (fProp) fProp.addEventListener('change', () => { ui.prop = fProp.value; renderList(); });
   const match = (...vals) => !ui.q || vals.some((v) => norm(v).includes(ui.q));
@@ -121,13 +121,13 @@
     return { st, props, docs, pend, alvo, pill, ha: props.reduce((s, p) => s + (p.area_ha || p.total_area_ha || 0), 0) };
   };
   const renderFilters = () => {
-    const box = $('[data-ri-sum]');
+    const box = $('[data-cl-tabs]') || $('[data-ri-sum]');
     const st = data.clients.map((c) => situacao(c).st);
     if (!box.children.length) {
       box.innerHTML = FILTROS.map(([k, t]) => `<button type="button" class="cl-f" data-cl-f="${k}" aria-pressed="false"><span>${k ? `<i class="is-${k}"></i>` : ''}${t}</span><strong class="ri-num"></strong></button>`).join('');
       box.addEventListener('click', (e) => {
         const b = e.target.closest('[data-cl-f]');
-        if (b) { ui.f = b.dataset.clF; renderFilters(); renderList(); }
+        if (b) { ui.f = b.dataset.clF; ui.pag = 1; renderFilters(); renderList(); }
       });
     }
     $$('[data-cl-f]').forEach((b) => {
@@ -143,7 +143,7 @@
     const props = data.properties;
     const reps = data.reports;
     let html;
-    if (VIEW === 'clientes') { renderFilters(); return; }
+    if (VIEW === 'clientes') { renderFilters(); if (window.SisgeoPainel) window.SisgeoPainel.render($('[data-pn]'), { data, situacao, propsOf }); return; }
     if (FICHA) { celTopo(); celModo(); return; }
     if (PAG) return;
     if (VIEW === 'glebas') {
@@ -233,9 +233,11 @@
       <span class="ri-av">${esc(initials(c.name))}</span>
       <div class="ri-row-t"><div class="ri-row-title">${esc(c.name)}</div><div class="ri-row-sub">${esc(sub)}</div></div>
       <div class="ri-row-t cl-im"><div class="ri-row-title">${s.props.length ? plural(s.props.length, 'imóvel', 'imóveis') : 'Nenhum imóvel'}</div><div class="ri-row-sub ri-num">${s.props.length ? (s.ha ? fmtHa(s.ha) : 'Área não informada') : 'Cadastre o primeiro'}</div></div>
-      <span class="ri-pill ${s.pill[0]}">${esc(s.pill[1])}</span>
+      <span class="cl-st"><span class="ri-pill ${s.pill[0]}">${esc(s.pill[1])}</span>${s.alvo ? `<small>${esc([s.alvo.nome, s.alvo.im].filter(Boolean).join(' · '))}</small>` : ''}</span>
+      <span class="cl-ld ri-num">${esc(ultimoLaudo(c.id) || 'Nenhum')}</span>
       <span class="cl-ch" aria-hidden="true">${ic('chev', 18)}</span></div>`;
   };
+  const ultimoLaudo = (id) => (data.reports.filter((r) => r.client_id === id && r.created_iso).sort((a, b) => (a.created_iso < b.created_iso ? 1 : -1))[0] || {}).created_at || '';
   const cidade = (c, props) => (c.city ? [c.city, c.state].filter(Boolean).join(', ') : ((props.find((p) => p.location) || {}).location || ''));
   const rowReport = (r) => {
     const sub = [DONO ? r.purpose : r.client_name || 'Sem cliente', r.created_at].filter(Boolean).join(' · ');
@@ -297,16 +299,55 @@
     } else if (!rows.length) {
       html = empty(k === 'report' ? 'doc' : k === 'client' ? 'user' : 'home', k === 'client' ? 'Nenhum cliente encontrado' : 'Nada com esse filtro', k === 'client' ? 'Confira a busca ou toque em Todos.' : 'Troque a busca ou os filtros.');
     } else {
-      html = rows.map({ report: rowReport, client: rowClient, prop: rowProp }[k]).join('');
+      html = (k === 'client' ? pagina(rows) : rows).map({ report: rowReport, client: rowClient, prop: rowProp }[k]).join('');
     }
     list.innerHTML = html;
+    if (k === 'client') paginador(rows.length);
     // no computador o painel sempre mostra um item (o escolhido ou o primeiro da lista)
-    if (wide()) {
+    if (wide() && k !== 'client') { // Clientes: a linha abre o cliente; não há painel ao lado
       if (!ui.sel || ui.sel.kind !== k || !rows.some((x) => x.id === ui.sel.id)) ui.sel = rows.length ? { kind: k, id: rows[0].id } : null;
       $$('[data-row]').forEach((r) => r.classList.toggle('is-on', !!ui.sel && Number(r.dataset.id) === ui.sel.id));
       renderSide(parado === true);
     }
   };
+  // ------------------------------------------------------------ paginação da lista de clientes (mesma do Estoque e das Máquinas)
+  const pgBox = $('[data-cl-pg]');
+  const porPag = () => ui.por || 10;
+  const nPags = (n) => Math.max(1, Math.ceil(n / porPag()));
+  const pagina = (rows) => { ui.pag = Math.min(Math.max(1, ui.pag || 1), nPags(rows.length)); return rows.slice((ui.pag - 1) * porPag(), ui.pag * porPag()); };
+  const numsPag = (total, atual) => {
+    if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+    const out = [1];
+    for (let n = Math.max(2, atual - 1); n <= Math.min(total - 1, atual + 1); n += 1) out.push(n);
+    out.push(total);
+    return out.flatMap((n, i) => (i && n - out[i - 1] > 1 ? [0, n] : [n]));
+  };
+  const paginador = (total) => {
+    if (!pgBox) return;
+    pgBox.hidden = !total;
+    if (!total) return;
+    const pags = nPags(total);
+    const ini = (ui.pag - 1) * porPag();
+    pgBox.querySelector('[data-cl-pg-info]').innerHTML = `Mostrando <b>${ini + 1}–${Math.min(ini + porPag(), total)}</b> de <b>${plural(total, 'cliente', 'clientes')}</b>`;
+    const nums = pgBox.querySelector('[data-cl-pg-nums]');
+    nums.hidden = pags <= 1;
+    nums.innerHTML = pags <= 1 ? '' : [
+      `<button type="button" data-cl-pg-ir="${ui.pag - 1}" aria-label="Página anterior"${ui.pag === 1 ? ' disabled' : ''}>‹</button>`,
+      ...numsPag(pags, ui.pag).map((n) => (n === 0 ? '<span class="is-gap" aria-hidden="true">…</span>'
+        : `<button type="button" data-cl-pg-ir="${n}"${n === ui.pag ? ' class="is-on" aria-current="page"' : ''} aria-label="Página ${n}">${n}</button>`)),
+      `<button type="button" data-cl-pg-ir="${ui.pag + 1}" aria-label="Próxima página"${ui.pag === pags ? ' disabled' : ''}>›</button>`,
+    ].join('');
+  };
+  if (pgBox) {
+    pgBox.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-cl-pg-ir]');
+      if (!b || b.disabled) return;
+      ui.pag = Number(b.dataset.clPgIr);
+      renderList();
+      list.closest('.ri-card').scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+    });
+    pgBox.querySelector('[data-cl-pg-size]').addEventListener('change', (e) => { ui.por = Number(e.target.value) || 10; ui.pag = 1; renderList(); });
+  }
   const renderAll = () => { fillFilters(); renderSummary(); renderList(); if (!wide() && sideOpen) renderSide(); };
 
   // ------------------------------------------------------------ painel de detalhes

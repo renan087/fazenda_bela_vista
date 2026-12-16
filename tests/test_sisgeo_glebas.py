@@ -289,3 +289,22 @@ def test_cadastro_do_imovel_guarda_livro_folha_e_data_do_registro(conta):
     assert (p["registration_book"], p["registration_sheet"], p["registration_date"]) == ("2-T", "88", "20/03/2017")
     erro = conta.post("/sisgeo/imoveis/salvar", id=str(pid), registration_date="2017")
     assert erro.status_code == 422 and "data do registro" in erro.json()["message"]
+
+
+def test_pagina_inicial_e_o_painel_dos_clientes(conta):
+    """Clientes virou Painel: números do painel junto da lista, paginação padrão e a ficha antiga leva à página do cliente."""
+    import json as _json
+
+    ana = conta.post("/sisgeo/clientes/salvar", name="Ana Prado", document="12345678909").json()["id"]
+    page = conta.client.get("/sisgeo/clientes").text
+    assert "data-pn" in page and "/static/js/sisgeo_painel.js" in page
+    assert "Painel" in page and "data-cl-pg" in page and '<option value="100">100</option>' in page
+    data = _json.loads(page.split('id="ri-data">', 1)[1].split("</script>", 1)[0])
+    painel = data["painel"]
+    assert set(painel) == {"avaliados", "clientes_novos_mes", "uso", "atividade"}
+    assert painel["clientes_novos_mes"] == 1 and painel["avaliados"] == [] and painel["uso"]["grupos"] == []
+    assert painel["atividade"][0]["texto"] == "Novo cliente cadastrado" and painel["atividade"][0]["quem"] == "Ana Prado"
+    # a ficha do cliente agora é a página dele; editar e excluir continuam abrindo por cima do painel
+    ir = conta.client.get(f"/sisgeo/clientes?ficha={ana}", follow_redirects=False)
+    assert ir.headers["location"] == f"/sisgeo/clientes/{ana}/imoveis"
+    assert conta.client.get(f"/sisgeo/clientes?ficha={ana}&editar=1", follow_redirects=False).status_code == 200

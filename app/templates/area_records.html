@@ -1,6 +1,6 @@
 {% extends "area_analysis_layout.html" %}
 {% block title %}{{ title }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=16"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_certidoes.css') }}?v=5"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_busca.css') }}?v=3"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_cessao.css') }}?v=4"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_documentos.css') }}?v=1">{% if ar_view == 'clientes' %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_clientes.css') }}?v=3">{% endif %}{% if ar_view == 'imoveis' and ar_owner %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_cliente_imoveis.css') }}?v=4">{% endif %}{% if (ar_view in ('documentos', 'contratos', 'analises') or (ar_view == 'laudos' and ar_owner)) %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_cliente_paginas.css') }}?v=2">{% endif %}{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=16"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_certidoes.css') }}?v=5"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_busca.css') }}?v=3"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_cessao.css') }}?v=4"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_documentos.css') }}?v=1">{% if ar_view == 'clientes' %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_clientes.css') }}?v=4">{% endif %}{% if ar_view == 'imoveis' and ar_owner %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_cliente_imoveis.css') }}?v=4">{% endif %}{% if (ar_view in ('documentos', 'contratos', 'analises') or (ar_view == 'laudos' and ar_owner)) %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_cliente_paginas.css') }}?v=2">{% endif %}{% endblock %}
 {% block body_class %} ax-rola{% endblock %}
 {% block content %}
 <style>
@@ -181,7 +181,7 @@ button.ri-li{cursor:pointer}a.ri-li:hover,button.ri-li:hover{background:var(--ri
     <header class="ri-head">
       <div style="min-width:0">
         {% if ar_view == 'clientes' %}
-        <p class="ri-sub">Escolha um cliente para continuar ou cadastre um novo.</p>
+        <p class="ri-sub">Como estão os clientes, os imóveis e os laudos da equipe.</p>
         {% elif ar_view == 'imoveis' %}
         <p class="ri-sub">{% if ar_owner %}Só os imóveis de {{ ar_owner.name }}.{% else %}Fazendas cadastradas para análise.{% endif %}</p>
         {% else %}
@@ -190,6 +190,7 @@ button.ri-li{cursor:pointer}a.ri-li:hover,button.ri-li:hover{background:var(--ri
       </div>
       <div class="ri-head-act">
         {% if ar_view == 'clientes' %}
+        <a class="ri-btn" href="/sisgeo?nova=1"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Nova análise</a>
         <button type="button" class="ri-btn is-primary" data-ri-new-client><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6"/></svg>Novo cliente</button>
         {% elif ar_view == 'imoveis' %}
         <a class="ri-btn is-primary" href="/sisgeo/imoveis/novo{% if ar_owner %}?cliente={{ ar_owner.id }}{% endif %}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Novo imóvel</a>
@@ -203,6 +204,7 @@ button.ri-li{cursor:pointer}a.ri-li:hover,button.ri-li:hover{background:var(--ri
     </header>
 
     <section class="ri-card ri-sum" data-ri-sum aria-label="Resumo"></section>
+    {% if ar_view == 'clientes' %}<div class="pn" data-pn aria-label="Painel dos clientes"></div>{% endif %}
 
     {% if ar_view == 'clientes' %}
     <section class="ri-card cl-ini" aria-labelledby="cl-ini-t">
@@ -223,11 +225,20 @@ button.ri-li{cursor:pointer}a.ri-li:hover,button.ri-li:hover{background:var(--ri
       <section class="ri-card" aria-labelledby="ri-list-title">
         <div class="ri-list-head">
           <h2 id="ri-list-title" data-ri-list-title></h2>
+          {% if ar_view == 'clientes' %}<div class="cl-tabs" data-cl-tabs role="group" aria-label="Filtrar clientes por situação"></div>{% endif %}
           <input class="ri-search" type="search" data-ri-q placeholder="{{ {'clientes': 'Nome, CPF ou imóvel', 'glebas': 'Buscar por gleba, cultivo ou imóvel'}.get(ar_view, 'Buscar por nome, município ou CAR') }}" aria-label="Buscar">
           {% if ar_view != 'clientes' and not ar_owner %}<select class="ri-sel" data-ri-f-client aria-label="Filtrar por cliente"></select>{% endif %}
           {% if ar_view in ('laudos', 'glebas') %}<select class="ri-sel" data-ri-f-prop aria-label="Filtrar por fazenda"></select>{% endif %}
         </div>
+        {% if ar_view == 'clientes' %}<div class="cl-cab" aria-hidden="true"><span></span><span>Cliente</span><span>Imóveis</span><span>Situação</span><span>Último laudo</span><span></span></div>{% endif %}
         <div class="ri-rows" data-ri-list role="{{ 'tablist' if ar_view == 'imoveis' and ar_owner else 'list' }}"{% if ar_view == 'imoveis' and ar_owner %} aria-label="Imóveis de {{ ar_owner.name }}"{% endif %}></div>
+        {% if ar_view == 'clientes' %}<nav class="mb-pg" aria-label="Páginas de clientes" data-cl-pg hidden>
+          <span class="mb-pg-info" data-cl-pg-info></span>
+          <div class="mb-pg-nums" data-cl-pg-nums></div>
+          <label class="mb-pg-size"><span>Por página</span>
+            <select data-cl-pg-size aria-label="Clientes por página"><option value="10" selected>10</option><option value="30">30</option><option value="50">50</option><option value="100">100</option></select>
+          </label>
+        </nav>{% endif %}
         {% if ar_view == 'imoveis' and ar_owner %}<a class="ci-novo" href="/sisgeo/imoveis/novo?cliente={{ ar_owner.id }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Novo imóvel</span></a>{% endif %}
       </section>
       <div class="ri-side-scrim" data-ri-side-scrim hidden></div>
@@ -254,5 +265,6 @@ button.ri-li{cursor:pointer}a.ri-li:hover,button.ri-li:hover{background:var(--ri
 <script src="/static/js/sisgeo_cessao.js?v=4"></script>
 <script src="/static/js/sisgeo_documentos.js?v=1"></script>
 {% if ar_view == 'documentos' %}<script src="/static/js/sisgeo_cliente_docs.js?v=2"></script>{% elif ar_view == 'contratos' %}<script src="/static/js/sisgeo_cliente_contratos.js?v=2"></script>{% elif ar_view == 'analises' %}<script src="/static/js/sisgeo_cliente_analises.js?v=2"></script>{% elif ar_view == 'laudos' and ar_owner %}<script src="/static/js/sisgeo_cliente_laudos.js?v=1"></script>{% endif %}
-<script src="/static/js/area_records.js?v=49"></script>
+{% if ar_view == 'clientes' %}<script src="/static/js/sisgeo_painel.js?v=1"></script>{% endif %}
+<script src="/static/js/area_records.js?v=50"></script>
 {% endblock %}

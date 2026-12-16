@@ -26943,6 +26943,15 @@ async def _area_report_response(db: Session, user: User, payload: dict, summary:
     return Response(pdf, media_type="application/pdf", headers=headers)
 
 
+def _sisgeo_painel_data(db: Session, scope) -> dict:
+    """Página inicial do SiSGeo: a lista de clientes de sempre mais os números do painel."""
+    from app.services import area_painel, area_records
+
+    data = area_records.reports_overview(db, scope)
+    data["painel"] = area_painel.painel(db, scope)
+    return data
+
+
 @router.get("/sisgeo/clientes")
 def area_records_clients_page(
     request: Request,
@@ -26953,12 +26962,16 @@ def area_records_clients_page(
     denied = _require_sisgeo(request, user)
     if denied:
         return denied
+    qp = request.query_params
+    ficha = qp.get("ficha") or ""
+    if ficha.isdigit() and not (qp.get("editar") or qp.get("excluir")):
+        return _redirect(f"/sisgeo/clientes/{ficha}/imoveis")  # a ficha do cliente agora é a página dele
     from app.services import area_records
 
     return templates.TemplateResponse(
         "area_records.html",
-        _base_context(request, user, csrf_token, "area_analysis", title="Clientes", ax_active="clientes", ar_view="clientes", **_sisgeo_ctx(user),
-                      ar_data=area_records.reports_overview(db, _area_scope(user))),
+        _base_context(request, user, csrf_token, "area_analysis", title="Painel", ax_active="clientes", ar_view="clientes", **_sisgeo_ctx(user),
+                      ar_data=_sisgeo_painel_data(db, _area_scope(user))),
     )
 
 

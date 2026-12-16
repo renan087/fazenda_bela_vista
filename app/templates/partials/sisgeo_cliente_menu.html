@@ -79,7 +79,6 @@
         <a role="menuitem" href="/sisgeo/clientes?ficha={{ cid }}&amp;editar=1" data-cm-editar>{{ cm_ic('M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', 17) }}Editar cadastro</a>
         <a role="menuitem" href="/sisgeo/imoveis/novo?cliente={{ cid }}">{{ cm_ic(I['mais'], 17, 2.2) }}Novo imóvel</a>
         <button type="button" role="menuitem" data-cm-copy="{{ tudo|select|join('\n') }}" data-cm-copy-tudo>{{ cm_ic('M9 9h10v10H9zM5 15V5h10', 17) }}Copiar todos os dados</button>
-        <a role="menuitem" href="/sisgeo/clientes?ficha={{ cid }}">{{ cm_ic('M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21c0-4 3-6 7-6s7 2 7 6', 17) }}Abrir a ficha do cliente</a>
         <hr>
         <a role="menuitem" class="is-danger" href="/sisgeo/clientes?ficha={{ cid }}&amp;excluir=1">{{ cm_ic('M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', 17) }}Excluir cliente</a>
       </div>
@@ -106,5 +105,4 @@
     <p class="cm-vazio">Nascimento, documento e endereço ainda não preenchidos. <a href="/sisgeo/clientes?ficha={{ cid }}&amp;editar=1" data-cm-editar>Completar cadastro</a></p>
     {% endfor %}
   </div>
-  <div class="cm-res-pe"><a class="cm-bt" href="/sisgeo/clientes?ficha={{ cid }}">{{ cm_ic('M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21c0-4 3-6 7-6s7 2 7 6', 17) }}Abrir a ficha do cliente</a></div>
 </aside>
