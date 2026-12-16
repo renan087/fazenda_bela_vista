@@ -19,7 +19,7 @@ class AreaLivestockSheet(Base):
     client_id: Mapped[int] = mapped_column(Integer, ForeignKey("area_clients.id", ondelete="CASCADE"), unique=True)
     brand_image: Mapped[bytes | None] = deferred(mapped_column(LargeBinary, nullable=True))  # sempre PNG
     brand_version: Mapped[int] = mapped_column(Integer, default=0)  # 0 = sem desenho; sobe a cada troca
-    brand_place: Mapped[str] = mapped_column(String(10), default="")  # perna, paleta ou cara
+    brand_place: Mapped[str] = mapped_column(String(10), default="")  # cara, pescoco, paleta, costela, quarto ou perna
     brand_side: Mapped[str] = mapped_column(String(10), default="")  # direita ou esquerda
     ear_mark: Mapped[str] = mapped_column(String(80), default="")
     brand_registry: Mapped[str] = mapped_column(String(60), default="")

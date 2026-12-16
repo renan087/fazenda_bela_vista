@@ -1,0 +1,37 @@
+/* SiSGeo · onde fica a marca a ferro (prefixo boi-): Nelore com seis pontos e o lado do animal. */
+.boi{display:flex;flex-direction:column;gap:10px}
+.boi-h{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px}
+.boi-lados{display:flex;gap:2px;padding:3px;border:1px solid #E3E8E2;border-radius:12px;background:#F3F5F2}
+.boi-lados button{min-width:96px;min-height:40px;padding:0 14px;border:0;border-radius:9px;background:transparent;color:#5B6660;font:600 13.5px/1 Inter,system-ui,sans-serif;cursor:pointer;transition:background-color .18s,color .18s,box-shadow .18s}
+.boi-lados button:hover{color:#16201A}
+.boi-lados button[aria-checked="true"]{background:#FFFFFF;color:#294127;box-shadow:0 1px 2px rgba(15,21,19,.08),0 0 0 1px #E3E8E2}
+.boi-lados button:focus-visible,.boi-ch:focus-visible{outline:2px solid #446A36;outline-offset:2px}
+.boi-pn{position:relative;display:grid;place-items:center;min-height:200px;padding:6px 10px;border:1px solid #E3E8E2;border-radius:16px;background:#F6F8F5}
+.boi-pn svg{display:block;width:100%;max-width:560px;height:auto;overflow:visible}
+.boi-carrega{width:28px;height:28px;border:3px solid #DDE6D8;border-top-color:#446A36;border-radius:50%;animation:boiGira .8s linear infinite}
+@keyframes boiGira{to{transform:rotate(360deg)}}
+.boi-erro{margin:0;color:#B42318;font-size:13.5px}
+.boi-pt{cursor:pointer;outline:none;-webkit-tap-highlight-color:transparent}
+.boi-pt .boi-al{fill:transparent}
+.boi-pt .boi-fo{fill:none;stroke:#446A36;stroke-width:2.6;opacity:0}
+.boi-pt:focus-visible .boi-fo{opacity:1}
+.boi-pt .boi-di{fill:#FFFFFF;stroke:#446A36;stroke-width:2.2;transition:fill .15s}
+.boi-pt:hover .boi-di{fill:#EEF3EB}
+.boi-pt .boi-nu{fill:#294127;font:700 16px Inter,system-ui,sans-serif;text-anchor:middle}
+.boi-pt .boi-gu,.boi-pt .boi-on,.boi-pt .boi-cb{pointer-events:none}
+.boi-pt .boi-on,.boi-pt .boi-cb{transform-box:fill-box;transform-origin:center}
+.boi-pt .boi-on{fill:none;stroke:#446A36;stroke-width:2.4;opacity:0}
+.boi-pt .boi-cb{visibility:hidden;fill:#16201A;stroke:#F6F8F5;stroke-width:1.65;paint-order:stroke;stroke-linejoin:round}
+.boi-pt .boi-cb-f{fill:rgba(246,248,245,.86);stroke:#16201A;stroke-width:2.2}
+.boi-pt .boi-cb image{mix-blend-mode:multiply}
+.boi-pt[aria-pressed="true"] .boi-gu{visibility:hidden}
+.boi-pt[aria-pressed="true"] .boi-cb{visibility:visible}
+.boi-rg{display:flex;flex-wrap:wrap;gap:6px}
+.boi-ch{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:0 12px 0 8px;border:1px solid #E3E8E2;border-radius:11px;background:#FFFFFF;color:#16201A;font:500 13.5px/1 Inter,system-ui,sans-serif;cursor:pointer;transition:background-color .15s,border-color .15s,color .15s}
+.boi-ch:hover{border-color:#C9D2C6}
+.boi-ch span{display:grid;place-items:center;min-width:22px;height:22px;border-radius:50%;background:#EEF3EB;color:#294127;font-size:12px;font-weight:700;transition:background-color .15s,color .15s}
+.boi-ch[aria-pressed="true"]{border-color:#446A36;background:#EEF3EB;color:#294127;font-weight:600;box-shadow:inset 0 0 0 1px #446A36}
+.boi-ch[aria-pressed="true"] span{background:#446A36;color:#FFFFFF}
+.boi-st{margin:0;color:#5B6660;font-size:13px}
+@media (max-width:639px){.boi-lados{width:100%}.boi-lados button{flex:1;min-width:0;min-height:44px}.boi-ch{flex:1 1 calc(50% - 6px);justify-content:flex-start}}
+@media (prefers-reduced-motion:reduce){.boi-carrega{animation:none}.boi-lados button,.boi-ch,.boi-ch span,.boi-pt .boi-di{transition:none}}

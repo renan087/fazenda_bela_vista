@@ -106,8 +106,9 @@ body.ax-rola{height:auto;min-height:100%;overflow:visible;background:#F3F5F2}
 @media (prefers-reduced-motion:reduce){.ax-rec-bt svg,.ax-side,.ax-scrim,.ax-it,.ax-pop,.ax-user-btn>svg,.ax-sw,.ax-sw::after{transition:none!important}}
     </style>
     <link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_topo.css') }}?v=1">
+    {% if cm %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_cliente_menu.css') }}?v=1">{% endif %}
     {% block head_extra %}{% endblock %}
-    <script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark.css" href="{{ url_for('static', path='css/dark.css') }}?v=182">');</script>
+    <script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark.css" href="{{ url_for('static', path='css/dark.css') }}?v=184">');</script>
 </head>
 <body class="ax-body{% block body_class %}{% endblock %}">
 <a class="ax-skip" href="#ax-conteudo">Pular para o conteúdo</a>
@@ -182,6 +183,7 @@ body.ax-rola{height:auto;min-height:100%;overflow:visible;background:#F3F5F2}
     <button type="button" class="ax-scrim" aria-label="Fechar o menu" tabindex="-1" data-ax-close></button>
     <main class="ax-main{% block main_class %} tem-topo{% endblock %}" id="ax-conteudo" tabindex="-1">
         {% block topo %}{% include "partials/sisgeo_topo.html" %}{% endblock %}
+        {% if cm %}{% include "partials/sisgeo_cliente_menu.html" %}{% endif %}
         {% block content %}{% endblock %}
     </main>
 </div>
@@ -224,6 +226,7 @@ body.ax-rola{height:auto;min-height:100%;overflow:visible;background:#F3F5F2}
 })();
 </script>
 <script src="/static/js/sisgeo_topo.js?v=3"></script>
+{% if cm %}<script src="/static/js/sisgeo_cliente_menu.js?v=1"></script>{% endif %}
 {% include "partials/theme_switch.html" %}
 {% block scripts_extra %}{% endblock %}
 </body>

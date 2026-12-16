@@ -1,0 +1,78 @@
+/* SiSGeo · Imóveis do cliente (prefixo ci-): faixa com os imóveis no alto e a ficha inteira do escolhido. */
+.ci .ri-head,.ci .ri-sum,.ci .ri-list-head,.ci .ri-side-scrim{display:none!important}
+.ci .ri-wrap{gap:16px;padding-top:20px}
+.ci .ri-body{display:flex;flex-direction:column;gap:16px;min-width:0}.ci .ri-body>*{min-width:0;max-width:100%}
+/* faixa de imóveis */
+.ci .ri-body>.ri-card:first-child{display:flex;align-items:stretch;gap:8px;padding:6px;border-radius:18px;background:#FFFFFF}
+.ci .ri-rows{flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#9BCB6B transparent;padding:0}
+.ci .ri-rows::-webkit-scrollbar{height:6px}.ci .ri-rows::-webkit-scrollbar-thumb{background:#9BCB6B;border-radius:99px}
+.ci .ri-rows .ri-empty{flex:1}
+.ci-im{flex:0 0 auto;display:flex;align-items:center;gap:10px;min-width:220px;max-width:300px;min-height:60px;padding:8px 14px 8px 8px;border:1px solid transparent;border-radius:13px;background:transparent;color:#16201A;font:inherit;text-align:left;cursor:pointer;transition:background-color .18s,border-color .18s,box-shadow .18s}
+.ci-im:hover{background:#F6F8F5}
+.ci-im.is-on{border-color:#446A36;background:#EEF3EB;box-shadow:inset 0 0 0 1px #446A36}
+.ci-im:focus-visible{outline:2px solid #446A36;outline-offset:2px}
+.ci-im-ic{flex:none;display:grid;place-items:center;width:42px;height:42px;border-radius:11px;background:#EEF3EB;color:#446A36}
+.ci-im.is-on .ci-im-ic{background:#446A36;color:#FFFFFF}
+.ci-im-ic.is-sem{background:#FFF6E5;color:#B47700}
+.ci-im-t{min-width:0}.ci-im-t b{display:block;overflow:hidden;font-size:14px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
+.ci-im-t small{display:block;overflow:hidden;color:#5B6660;font-size:12.5px;text-overflow:ellipsis;white-space:nowrap}
+.ci-novo{flex:none;display:flex;align-items:center;justify-content:center;gap:8px;min-height:60px;padding:0 16px;border:1px dashed #C9D2C6;border-radius:13px;color:#446A36;font-size:14px;font-weight:600;text-decoration:none;white-space:nowrap;transition:background-color .15s,border-color .15s}
+.ci-novo:hover{border-color:#446A36;background:#EEF3EB}
+/* a ficha ocupa a largura toda, sem rolagem própria */
+.ri.ci .ri-side{position:static;z-index:auto;max-height:none;overflow:visible;border:0;background:transparent;box-shadow:none;transform:none;visibility:visible;transition:none}
+.ri.ci .ri-side-in{padding:0;overflow:visible;gap:16px}
+.ri.ci .ri-side-in.is-swap{opacity:0;transform:translateY(6px)}
+.ri.ci .ri-side-in{transition:opacity .18s ease-out,transform .22s ease-out}
+.ci-hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);overflow:hidden;border:1px solid #E3E8E2;border-radius:18px;background:#FFFFFF}
+.ci-mapa{position:relative;z-index:0;isolation:isolate;min-height:340px;background:#E4ECDF}
+.ci-map{position:absolute;inset:0}
+.ci-map .leaflet-control-attribution{font-size:10px}
+.ci-map-sem{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:24px;color:#5B6660;text-align:center}
+.ci-map-sem b{color:#16201A;font-size:15px}.ci-map-sem span{max-width:280px;font-size:13px}.ci-map-sem svg{color:#7A857E}
+.ci-mapbt{position:absolute;right:12px;top:12px;z-index:500;display:inline-flex;align-items:center;gap:6px;height:40px;padding:0 14px;border-radius:11px;background:rgba(255,255,255,.94);color:#16201A;font-size:13px;font-weight:600;text-decoration:none;box-shadow:0 4px 14px rgba(15,21,19,.18);transition:background-color .15s}
+.ci-mapbt:hover{background:#FFFFFF;color:#294127}
+.ci-info{display:flex;flex-direction:column;gap:12px;min-width:0;padding:20px 22px}
+.ci-info-h{display:flex;align-items:flex-start;gap:8px}
+.ci-kick{margin:0;overflow:hidden;color:#5B6660;font-size:13px;text-overflow:ellipsis;white-space:nowrap}
+.ci-nome{display:-webkit-box;margin:2px 0 0;overflow:hidden;font-size:22px;line-height:1.2;font-weight:700;letter-spacing:-.01em;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ci-area{display:flex;align-items:baseline;gap:8px}.ci-area b{font-size:34px;line-height:1;font-weight:700;letter-spacing:-.02em}.ci-area span{color:#5B6660;font-size:14px}
+.ci-barra{display:flex;height:10px;overflow:hidden;border-radius:99px;background:#EEF1ED}
+.ci-barra i{display:block;height:100%;transition:width .5s cubic-bezier(.2,.8,.2,1)}
+.ci-uso{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0}
+.ci-uso div{min-width:0}.ci-uso dt{display:flex;align-items:center;gap:6px;color:#5B6660;font-size:12.5px}.ci-uso dt i{flex:none;width:9px;height:9px;border-radius:3px}
+.ci-uso dd{margin:2px 0 0;font-size:14px;font-weight:600}
+.ci-acts{display:flex;gap:8px;margin-top:auto}.ci-acts .ri-btn{flex:1 1 0;min-width:0}
+.ci-lk{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;min-height:40px;margin:-4px 0 -6px -8px;padding:0 8px;border:0;border-radius:10px;background:transparent;color:#446A36;font:600 13px/1 Inter,system-ui,sans-serif;cursor:pointer}.ci-lk:hover{background:#EEF3EB}
+/* situação: 4 quadros */
+.ci-sit{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.ci-tile{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;padding:14px;border:1px solid #E3E8E2;border-radius:16px;background:#FFFFFF;color:#16201A;font:inherit;text-align:left;text-decoration:none;cursor:pointer;transition:border-color .2s,box-shadow .2s,transform .2s}
+.ci-tile:hover{border-color:#C9D2C6;box-shadow:0 6px 18px rgba(15,21,19,.06);transform:translateY(-1px)}
+.ci-tile-top{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;margin-bottom:8px}
+.ci-tile-ic{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:10px}
+.ci-tile-ic.is-ok{background:#E6F4E2;color:#1F7A3A}.ci-tile-ic.is-warn{background:#FFF6E5;color:#B47700}.ci-tile-ic.is-err{background:#FDECEA;color:#B42318}.ci-tile-ic.is-info{background:#E8F1FB;color:#1F5FA8}
+.ci-tile b{font-size:14px;font-weight:600}.ci-tile small{display:block;max-width:100%;overflow:hidden;color:#5B6660;font-size:12.5px;text-overflow:ellipsis;white-space:nowrap}
+.ci-tile .ri-pill{max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* blocos da ficha em cartões */
+.ci-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.ci-card{min-width:0;padding:6px 18px 16px;border:1px solid #E3E8E2;border-radius:16px;background:#FFFFFF}
+.ci-card>.ri-bl:first-child,.ci-card>section:first-child{border-top:0}
+.ci-card .ri-sec{margin-top:12px}
+@media (min-width:1400px){.ci-cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:1023px){
+  .ci-hero{grid-template-columns:minmax(0,1fr)}.ci-mapa{min-height:240px}
+  .ci-sit{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ci-cards{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:639px){
+  .ci .ri-wrap{padding:12px 12px 80px}
+  .ci .ri-body>.ri-card:first-child{flex-direction:column}
+  .ci-im{min-width:200px}
+  .ci-novo{min-height:44px}
+  .ci-mapa{min-height:200px}
+  .ci-info{padding:16px}
+  .ci-nome{font-size:19px}.ci-area b{font-size:28px}
+  .ci-acts{flex-direction:column}
+  .ci-sit{gap:8px}.ci-tile{padding:12px}
+  .ci-card{padding:4px 14px 14px}
+}
+@media (prefers-reduced-motion:reduce){.ci-im,.ci-tile,.ci-barra i,.ri.ci .ri-side-in{transition:none!important}.ci-tile:hover{transform:none}}

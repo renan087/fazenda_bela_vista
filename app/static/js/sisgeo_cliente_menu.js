@@ -1,0 +1,96 @@
+/* SiSGeo · Menu do cliente: submenus (um por vez; fecham com Esc, clique fora ou ao escolher) e o resumo do cliente numa gaveta. */
+(() => {
+  const nav = document.querySelector('[data-cm]');
+  if (!nav) return;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const estreito = () => matchMedia('(max-width: 899px)').matches;
+  const veu = document.querySelector('[data-cm-veu]');
+  const res = document.querySelector('[data-cm-res]');
+  const resBt = nav.querySelector('[data-cm-res-bt]');
+  const boxes = Array.from(nav.querySelectorAll('[data-cm-box]'));
+  let ultimo = null;
+
+  // véu: só no celular para o submenu; sempre para o resumo
+  const veuLiga = (on) => {
+    if (on) { veu.hidden = false; requestAnimationFrame(() => veu.classList.add('is-on')); return; }
+    veu.classList.remove('is-on');
+    setTimeout(() => { if (!veu.classList.contains('is-on')) veu.hidden = true; }, reduce ? 0 : 200);
+  };
+  const aberto = () => boxes.find((b) => b.classList.contains('is-open'));
+  const set = (box, on, foco) => {
+    const bt = box.querySelector('[data-cm-bt]');
+    box.classList.toggle('is-open', on);
+    bt.setAttribute('aria-expanded', String(on));
+    if (estreito()) veuLiga(on);
+    if (on) {
+      const pop = box.querySelector('[data-cm-pop]');
+      // não deixa o submenu passar da borda direita da tela
+      if (!estreito()) { pop.style.left = ''; const r = pop.getBoundingClientRect(); if (r.right > innerWidth - 12) pop.style.left = `${innerWidth - 12 - r.right - 4}px`; }
+      if (foco) (pop.querySelector('a[role=menuitem]') || pop.querySelector('[role=menuitem]')).focus({ preventScroll: true });
+    } else if (foco) bt.focus({ preventScroll: true });
+  };
+  boxes.forEach((box) => {
+    const bt = box.querySelector('[data-cm-bt]');
+    bt.addEventListener('click', (e) => {
+      const on = !box.classList.contains('is-open');
+      const outro = aberto();
+      if (outro && outro !== box) set(outro, false);
+      set(box, on, on && !e.detail);
+    });
+    box.querySelector('[data-cm-x]').addEventListener('click', () => set(box, false, true));
+    box.addEventListener('keydown', (e) => {
+      if (!['ArrowDown', 'ArrowUp'].includes(e.key) || !box.classList.contains('is-open')) return;
+      e.preventDefault();
+      const it = [...box.querySelectorAll('a[role=menuitem]')];
+      if (!it.length) return;
+      it[(it.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1) + it.length) % it.length].focus();
+    });
+  });
+  document.addEventListener('pointerdown', (e) => {
+    const b = aberto();
+    if (b && !b.contains(e.target)) set(b, false);
+  });
+
+  // resumo do cliente
+  const resumo = (on) => {
+    resBt.setAttribute('aria-expanded', String(on));
+    veuLiga(on);
+    if (on) {
+      ultimo = document.activeElement;
+      res.hidden = false;
+      requestAnimationFrame(() => res.classList.add('is-on'));
+      setTimeout(() => res.querySelector('[data-cm-res-x]').focus({ preventScroll: true }), 60);
+      return;
+    }
+    res.classList.remove('is-on');
+    setTimeout(() => { if (!res.classList.contains('is-on')) res.hidden = true; }, reduce ? 0 : 260);
+    if (ultimo && document.contains(ultimo)) ultimo.focus({ preventScroll: true });
+  };
+  resBt.addEventListener('click', () => resumo(true));
+  res.querySelector('[data-cm-res-x]').addEventListener('click', () => resumo(false));
+  veu.addEventListener('click', () => { if (res.classList.contains('is-on')) resumo(false); const b = aberto(); if (b) set(b, false); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (res.classList.contains('is-on')) { e.stopPropagation(); resumo(false); return; }
+    const b = aberto();
+    if (b) { e.stopPropagation(); set(b, false, true); }
+  });
+  // foco preso no resumo enquanto aberto
+  res.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const f = [...res.querySelectorAll('a[href],button')].filter((x) => x.offsetParent !== null);
+    if (!f.length) return;
+    if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+  });
+  res.querySelectorAll('[data-cm-copy]').forEach((b) => b.addEventListener('click', () => {
+    const ok = () => { b.classList.add('is-ok'); setTimeout(() => b.classList.remove('is-ok'), 1400); };
+    if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.cmCopy).then(ok).catch(() => {}); else ok();
+  }));
+  addEventListener('resize', () => { const b = aberto(); if (b) set(b, false); });
+
+  // a página de imóveis avisa qual imóvel está aberto: "Avaliação do imóvel" vai para ele
+  window.SisgeoClienteMenu = {
+    imovel: (id) => nav.querySelectorAll('[data-cm-aval]').forEach((a) => { a.href = `/sisgeo/imoveis/${id}/avaliacao`; }),
+  };
+})();

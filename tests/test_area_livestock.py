@@ -347,3 +347,17 @@ def test_brand_page_opens_without_login():
     from app.core.path_access import is_public_web_prefix
 
     assert is_public_web_prefix("/marca/1-abc") and not is_public_web_prefix("/marcas")
+
+
+def test_brand_place_names_cover_the_six_points_of_the_drawing():
+    """O desenho do Nelore tem seis pontos; o documento escreve cada um por extenso, com o lado certo."""
+    from app.models.area_livestock import AreaLivestockSheet
+    from app.services.area_livestock import PLACES, brand_label
+
+    assert set(PLACES) == {"cara", "pescoco", "paleta", "costela", "quarto", "perna"}
+    label = lambda place, side: brand_label(AreaLivestockSheet(brand_place=place, brand_side=side))  # noqa: E731
+    assert label("quarto", "esquerda") == "quarto esquerdo"
+    assert label("pescoco", "direita") == "pescoço direito"
+    assert label("costela", "esquerda") == "costela esquerda"
+    assert label("cara", "direita") == "cara, lado direito"
+    assert label("perna", "direita") == "perna direita"

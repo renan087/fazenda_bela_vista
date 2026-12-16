@@ -355,7 +355,7 @@
     const el = janela({
       titulo: 'Marca a ferro', sub: 'Sai desenhada no documento, para identificar o rebanho.', foco: '[data-smv-marca]', aoFechar: () => { clearTimeout(relogio); modo = ''; if (url) URL.revokeObjectURL(url); },
       corpo: `<div data-quadro></div><input type="file" accept="image/png,image/jpeg,image/webp" hidden data-arq aria-label="Imagem da marca">
-        <div class="smv-f"><span class="smv-lb">Em que parte do animal?</span>${segm('place', 'Em que parte do animal?', [['perna', 'Perna'], ['paleta', 'Paleta'], ['cara', 'Cara']], b.place)}</div><div class="smv-f"><span class="smv-lb">De que lado?</span>${segm('side', 'De que lado?', [['direita', 'Direito'], ['esquerda', 'Esquerdo']], b.side)}</div>
+        <div class="smv-f" data-boi></div>
         <div class="smv-g">${campo('ear_mark', 'Sinal na orelha <i>(se tiver)</i>', b.ear_mark, { c: 'is-3 is-m', ph: 'Ex.: corte na ponta da direita', max: 80 })}${campo('registry', 'Registro da marca <i>(se tiver)</i>', b.registry, { c: 'is-3 is-m', ph: 'Número na prefeitura', max: 60 })}</div>`,
       pe: '<button type="button" class="ct-b" data-cancela>Cancelar</button><button type="button" class="ct-b is-p" data-salva>Salvar marca</button>',
     });
@@ -431,13 +431,14 @@
     quadro.addEventListener('dragover', (e) => e.preventDefault());
     quadro.addEventListener('drop', (e) => { e.preventDefault(); guarda(e.dataTransfer.files[0]); });
     el.querySelectorAll('[data-seg]').forEach((s) => s.addEventListener('click', (e) => { const x = e.target.closest('button'); if (x) { erro(el, ''); s.querySelectorAll('button').forEach((y) => y.setAttribute('aria-pressed', String(y === x))); } }));
-    const v = (k) => (el.querySelector(`[data-seg=${k}] [aria-pressed=true]`) || { dataset: {} }).dataset.v || '';
+    // onde fica: o Nelore com os pontos; a marca do cliente vira o carimbo
+    const boi = window.SisgeoBoi.monta(el.querySelector('[data-boi]'), { lado: b.side, regiao: b.place, marca: b.version ? `${base}/marca?v=${b.version}` : '', aoMudar: () => erro(el, '') });
     el.querySelector('[data-cancela]').addEventListener('click', () => fecha());
     el.querySelector('[data-salva]').addEventListener('click', () => {
       if (pad && pad.vazio()) { erro(el, 'Desenhe a marca no quadro ou escolha outro jeito.'); return; }
       if (arq && vai === 'digital' && !desenho) { erro(el, 'Espere o desenho digital ficar pronto ou escolha a foto.'); return; }
-      if (!v('place') || !v('side')) { erro(el, 'Informe em que parte do animal e de que lado fica a marca.'); return; }
-      grava(el, async () => { const r = await envia('/marca', { place: v('place'), side: v('side'), ear_mark: el.querySelector('[name=ear_mark]').value, registry: el.querySelector('[name=registry]').value, digital: !pad && vai === 'digital', turns: pad ? 0 : giro, link_id: modo === 'recebido' ? chegou.id : null, link_version: modo === 'recebido' ? chegou.version : null }, { imagem: pad ? await pad.arquivo() : arq }); fecha(); recebe(r); if (depois) depois(); });
+      const onde = boi.valor(); if (!onde) { erro(el, 'Toque no ponto do animal onde fica a marca.'); return; }
+      grava(el, async () => { const r = await envia('/marca', { place: onde.place, side: onde.side, ear_mark: el.querySelector('[name=ear_mark]').value, registry: el.querySelector('[name=registry]').value, digital: !pad && vai === 'digital', turns: pad ? 0 : giro, link_id: modo === 'recebido' ? chegou.id : null, link_version: modo === 'recebido' ? chegou.version : null }, { imagem: pad ? await pad.arquivo() : arq }); fecha(); recebe(r); if (depois) depois(); });
     });
     abreModo(chegou ? 'recebido' : '', false);
   }

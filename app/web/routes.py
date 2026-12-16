@@ -27008,10 +27008,15 @@ def area_records_client_page(
         from app.services import area_glebas
 
         data["glebas"] = area_glebas.client_glebas(db, _area_scope(user), client_id)
+    if view == "imoveis":
+        # o mapa da ficha de cada imóvel desenha o contorno guardado
+        ids = {p["id"] for p in data["properties"]}
+        data["geometries"] = {str(p.id): p.geometry for p in area_records.list_properties(db, _area_scope(user)) if p.id in ids and p.geometry}
+    cm = area_records.client_menu(db, _area_scope(user), client_id, data["properties"])
     return templates.TemplateResponse(
         "area_records.html",
         _base_context(request, user, csrf_token, "area_analysis", title={"laudos": "Laudos", "glebas": "Glebas"}.get(view, "Imóveis"), ax_active="clientes", ar_view=view,
-                      **_sisgeo_ctx(user), ar_owner=data["owner"], ar_data=data),
+                      **_sisgeo_ctx(user), ar_owner=data["owner"], ar_data=data, cm=cm, cm_on={"laudos": "laudos/todos", "glebas": "imoveis/glebas"}.get(view, "imoveis/lista")),
     )
 
 
@@ -28397,7 +28402,8 @@ def area_livestock_page(
     return templates.TemplateResponse(
         "area_livestock.html",
         _base_context(request, user, csrf_token, "area_analysis", title="Relação de semoventes", ax_active="clientes" if request.query_params.get("de") == "cliente" else "semoventes", **_sisgeo_ctx(user),
-                      smv_from_client=request.query_params.get("de") == "cliente", smv_data=data, smv_options=area_livestock.options()),
+                      smv_from_client=request.query_params.get("de") == "cliente", smv_data=data, smv_options=area_livestock.options(),
+                      cm=area_records.client_menu(db, _area_scope(user), client_id) if request.query_params.get("de") == "cliente" else None, cm_on="semoventes/relacao"),
     )
 
 

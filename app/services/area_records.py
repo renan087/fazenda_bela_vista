@@ -782,3 +782,28 @@ def get_property_cnd_itr_pdf(db: Session, org_id: int | None, property_id: Any) 
     if row is None or not row.pdf_bytes:
         return None
     return row.pdf_bytes, row.content_type or "application/pdf", row.file_name or "cnd_itr.pdf"
+
+
+# --------------------------------------------------------------------------- menu do cliente
+
+def client_menu(db: Session, org_id: int | None, client_id: Any, props: list[dict] | None = None) -> dict | None:
+    """Faixa "Menu do cliente" no alto das páginas dele: nome, documento, contato e quantos imóveis, laudos e animais tem.
+    `props` (os imóveis que ele usa) vem pronto quando a página já carregou; senão é contado aqui."""
+    client = get_client(db, org_id, client_id)
+    if client is None:
+        return None
+    from app.services import area_livestock
+
+    if props is None:
+        props = [p for p in overview(db, org_id)["properties"] if is_used_by(p, client.id)]
+    reports = _org_filter(db.query(func.count(AreaSavedReport.id)), AreaSavedReport, org_id).filter(AreaSavedReport.client_id == client.id).scalar() or 0
+    animals = (area_livestock.counts(db, org_id).get(client.id) or {}).get("animals", 0)
+    words = [w for w in client.name.split() if len(w) > 2] or [client.name or "?"]
+    return {
+        "id": client.id, "name": client.name, "document_label": fmt_document(client.document),
+        "document_kind": "CNPJ" if len(digits(client.document)) == 14 else "CPF",
+        "phone": client.phone or "", "phone_digits": digits(client.phone), "email": client.email or "",
+        "initials": "".join(w[0] for w in words[:2]).upper(),
+        "properties": len(props), "reports": int(reports), "animals": int(animals),
+        "first_property": props[0]["id"] if props else None,
+    }

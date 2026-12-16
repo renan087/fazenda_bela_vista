@@ -7,7 +7,9 @@
   const VIEW = root.dataset.view;
   const csrf = root.dataset.csrf;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const wide = () => matchMedia('(min-width: 1024px)').matches;
+  // Imóveis de um cliente: faixa de imóveis no alto e a ficha inteira embaixo (sem lista ao lado)
+  const FICHA = root.classList.contains('ci');
+  const wide = () => FICHA || matchMedia('(min-width: 1024px)').matches;
   let data = JSON.parse(document.getElementById('ri-data').textContent || '{}');
   data.reports = data.reports || [];
   // página dos imóveis ou dos laudos de um cliente: o que volta do servidor depois de salvar também fica só com os dele
@@ -139,6 +141,7 @@
     const reps = data.reports;
     let html;
     if (VIEW === 'clientes') { renderFilters(); return; }
+    if (FICHA) return;
     if (VIEW === 'glebas') {
       const gs = data.glebas;
       const env = gs.filter((g) => g.sent_at).length;
@@ -188,6 +191,11 @@
     return t ? `<div class="ri-row-sub ${d.some((x) => x.st === 'falta') ? 'is-falta' : 'is-vence'}">${esc(t)}</div>` : '';
   };
   const rowProp = (p) => {
+    if (FICHA) {
+      const st = p.has_geometry ? p.area_label : 'Sem perímetro';
+      return `<button type="button" role="tab" class="ci-im${isOn('prop', p.id) ? ' is-on' : ''}" aria-selected="${isOn('prop', p.id)}" data-row="prop" data-id="${p.id}">
+        <span class="ci-im-ic${p.has_geometry ? '' : ' is-sem'}">${ic(p.has_geometry ? 'area' : 'home', 20)}</span><span class="ci-im-t"><b>${esc(p.name)}</b><small>${esc([st, p.location].filter(Boolean).join(' · '))}</small></span></button>`;
+    }
     const sub = [DONO ? '' : p.client_name || 'Sem cliente', p.location || (DONO ? 'Município não informado' : '')].filter(Boolean).join(' · ');
     const per = p.has_geometry ? `<span class="ri-pill is-ok">${ic('check', 12, 2.6)}${esc(p.area_label)}</span>` : '<span class="ri-pill is-warn">Sem perímetro</span>';
     const go = p.has_geometry || p.car_number
@@ -367,6 +375,79 @@
       <p class="ri-sec">Laudos <span>${reps.length}</span></p>
       ${miniReports(reps)}`;
   };
+  // ------------------------------------------------------------ ficha do imóvel (página de imóveis do cliente)
+  const n2 = (n) => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const tile = (attrs, icon, cor, selo, nome, sub, tag = 'button') => `<${tag} ${tag === 'button' ? 'type="button" ' : ''}class="ci-tile" ${attrs}>
+      <span class="ci-tile-top"><span class="ci-tile-ic is-${cor}">${ic(icon, 18)}</span><span class="ri-pill is-${cor === 'ok' ? 'ok' : cor === 'err' ? 'err' : cor === 'warn' ? 'warn' : 'info'}">${esc(selo)}</span></span>
+      <b>${esc(nome)}</b><small>${esc(sub)}</small></${tag}>`;
+  const tileDoc = (k, nome, p) => {
+    const r = window.SisgeoCertidoes.resumo(k, p, data);
+    const e = window.SisgeoCertidoes.estado(k, p, data);
+    const cor = !e ? 'info' : e.st === 'falta' || e.ruim ? 'err' : e.st === 'vence' ? 'warn' : 'ok';
+    const selo = e ? e.selo : r.selo || 'Ver';
+    return tile(`aria-haspopup="dialog" data-act="doc" data-kind="${k}" data-id="${p.id}"`, 'doc', cor, selo, nome, r.texto || '');
+  };
+  const fichaProp = (p) => {
+    const reps = data.reports.filter((r) => r.property_id === p.id);
+    const canGo = p.has_geometry || p.car_number;
+    const total = p.total_area_ha || p.area_ha || 0;
+    const rl = p.legal_reserve_ha || 0;
+    const app = p.app_ha || 0;
+    const prod = Math.max(total - rl - app, 0);
+    const pc = (v) => (total ? Math.max(0, Math.min(100, (v / total) * 100)) : 0);
+    const geo = (data.geometries || {})[String(p.id)];
+    const acao = canGo ? `<a class="ri-btn is-primary" href="/sisgeo?imovel=${p.id}">${ic('map', 17)}${p.analysis ? 'Ver análise' : 'Analisar'}</a>`
+      : `<button type="button" class="ri-btn is-primary" data-act="edit-prop" data-part="perimetro" data-id="${p.id}">${ic('up', 17)}Informar perímetro</button>`;
+    const laudo = canGo ? `<a class="ri-btn" href="/sisgeo?imovel=${p.id}&gerar=laudo">${ic('doc', 16)}Gerar laudo</a>`
+      : `<button type="button" class="ri-btn" data-act="edit-prop" data-part="imovel" data-buscar data-id="${p.id}">${ic('search', 16)}Buscar pelo CAR</button>`;
+    return `<article class="ci-hero" aria-label="${esc(p.name)}">
+        <div class="ci-mapa">${geo ? `<div class="ci-map" data-ci-map data-id="${p.id}" role="img" aria-label="Mapa com o contorno de ${esc(p.name)}"></div>`
+    : `<div class="ci-map-sem">${ic('area', 30, 1.6)}<b>Sem perímetro</b><span>Informe o CAR ou envie o arquivo do mapa para ver o contorno aqui.</span></div>`}
+          ${canGo ? `<a class="ci-mapbt" href="/sisgeo?imovel=${p.id}">${ic('map', 16)}Abrir no mapa</a>` : ''}</div>
+        <div class="ci-info">
+          <div class="ci-info-h"><div style="flex:1;min-width:0"><p class="ci-kick">${esc([p.location || 'Município não informado', p.activities_label].filter(Boolean).join(' · '))}</p>
+            <div class="ri-side-nm"><h2 class="ci-nome">${esc(p.name)}</h2>${copyIcon(p.name, 'Nome do imóvel')}</div></div>${menuProp(p, reps, canGo)}</div>
+          <div class="ci-area"><b class="ri-num">${total ? n2(total) : '—'}</b><span>hectares</span></div>
+          ${total && (rl || app) ? `<div class="ci-barra" role="img" aria-label="Para produzir ${n2(prod)} ha, reserva legal ${n2(rl)} ha, APP ${n2(app)} ha"><i style="width:${pc(prod)}%;background:#9BCB6B"></i><i style="width:${pc(rl)}%;background:#294127"></i><i style="width:${pc(app)}%;background:#1F5FA8"></i></div>
+          <dl class="ci-uso"><div><dt><i style="background:#9BCB6B"></i>Para produzir</dt><dd class="ri-num">${n2(prod)} ha</dd></div><div><dt><i style="background:#294127"></i>Reserva legal</dt><dd class="ri-num">${rl ? `${n2(rl)} ha` : '—'}</dd></div><div><dt><i style="background:#1F5FA8"></i>APP</dt><dd class="ri-num">${app ? `${n2(app)} ha` : '—'}</dd></div></dl>` : ''}
+          <div class="ci-acts">${acao}${laudo}</div>
+          <button type="button" class="ci-lk" data-act="edit-prop" data-part="imovel" data-id="${p.id}">${ic('edit', 15)}Editar imóvel</button>
+        </div>
+      </article>
+      <section class="ci-sit" aria-label="Situação do imóvel">
+        ${tileDoc('ccir', 'CCIR', p)}${tileDoc('cnd_itr', 'Certidão do ITR', p)}
+        ${canGo ? tile(`href="/sisgeo?imovel=${p.id}"`, 'map', p.analysis ? (p.analysis.fresh ? 'ok' : 'warn') : 'warn', p.analysis ? (p.analysis.fresh ? 'Em dia' : 'Refazer') : 'Falta', 'Uso do solo', p.analysis ? `Análise de ${p.analysis.date}` : 'Ainda não analisado', 'a')
+    : tile(`data-act="edit-prop" data-part="perimetro" data-id="${p.id}"`, 'map', 'warn', 'Falta', 'Uso do solo', 'Informe o perímetro primeiro')}
+        ${p.has_geometry ? tile(`href="/sisgeo/imoveis/${p.id}/glebas?de=cliente"`, 'gleba', p.glebas ? 'ok' : 'info', p.glebas ? plural(p.glebas, 'gleba', 'glebas') : 'Nenhuma', 'Glebas', p.glebas ? 'Para o banco' : 'Marque as áreas financiadas', 'a')
+    : tile(`href="/sisgeo/imoveis/${p.id}/avaliacao"`, 'balanca', 'info', 'Abrir', 'Avaliação', 'Terra nua e benfeitorias', 'a')}
+      </section>
+      <div class="ci-cards">
+        <section class="ci-card">${block('Registros do imóvel', row('Matrícula', p.registration) + cartorio(p.registry_office) + row('CCIR', p.ccir_number) + row('ITR / NIRF / CIB', p.itr_number))}</section>
+        <section class="ci-card">${block('CAR e áreas', row('Número do CAR', p.car_number, { mono: true }) + row('Reserva legal', ha(p.legal_reserve_ha), { copy: false }) + row('APP', ha(p.app_ha), { copy: false }) + row('Área no mapa', p.has_geometry ? p.area_label : '', { copy: false, none: 'Sem perímetro' }) + (p.has_geometry ? row('Origem do contorno', p.geometry_source, { copy: false }) : ''))}</section>
+        <section class="ci-card">${block('Documentos do imóvel', docRow('ccir', 'Certificado do INCRA (CCIR)', p) + docRow('cnd_itr', 'Certidão do ITR', p) + window.SisgeoDocumentos.bloco(p))}</section>
+        ${window.SisgeoCessao.blocos(p) ? `<section class="ci-card">${window.SisgeoCessao.blocos(p)}</section>` : ''}
+        <section class="ci-card">${block('Avaliação do imóvel', `<p class="ri-av-tx">Terra nua, benfeitorias e o laudo de avaliação para o banco.</p><a class="ri-btn ri-glebas" href="/sisgeo/imoveis/${p.id}/avaliacao">${ic('balanca', 17)}Abrir avaliação</a>`)}</section>
+        <section class="ci-card"><p class="ri-sec">Laudos <span>${reps.length}</span></p>${miniReports(reps)}</section>
+        ${p.notes ? `<section class="ci-card"><div class="ri-note">${esc(p.notes)}</div></section>` : ''}
+      </div>`;
+  };
+  // mapa da ficha: foto de satélite com o contorno guardado
+  const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+  let mapa = null;
+  function mapaFicha() {
+    if (!FICHA) return;
+    if (mapa) { mapa.remove(); mapa = null; }
+    const el = sideIn.querySelector('[data-ci-map]');
+    if (ui.sel && window.SisgeoClienteMenu) window.SisgeoClienteMenu.imovel(ui.sel.id);
+    if (!el || !window.L) return;
+    const g = (data.geometries || {})[el.dataset.id];
+    if (!g) return;
+    mapa = L.map(el, { zoomControl: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, dragging: false, touchZoom: false });
+    mapa.attributionControl.setPrefix('').setPosition('bottomleft');
+    L.tileLayer(ESRI, { maxNativeZoom: 17, maxZoom: 19, attribution: 'Imagens &copy; Esri' }).addTo(mapa);
+    const camada = L.geoJSON(g, { style: { color: '#FFFFFF', weight: 2.5, fillColor: '#9BCB6B', fillOpacity: 0.22 } }).addTo(mapa);
+    mapa.fitBounds(camada.getBounds(), { padding: [28, 28] });
+  }
   // edição: um modal com o cadastro inteiro, ou só o do perímetro
   const openPart = (part, p, buscar) => window.SisgeoImovel.abrir(part, {
     csrf, buscar, centro: true, imovel: p, clientes: data.clients, avisa: toast,
@@ -468,12 +549,12 @@
   function renderSide(parado) {
     const s = ui.sel;
     const item = s && byId({ gleba: data.glebas, prop: data.properties, client: data.clients, report: data.reports }[s.kind] || [], s.id);
-    const html = item ? { gleba: sideGleba, prop: sideProp, client: sideClient, report: sideReport }[s.kind](item)
-      : `<div class="ri-side-empty">${{ gleba: data.properties.length ? 'As glebas aparecem aqui. Toque em “Nova gleba” no imóvel para marcar a primeira.' : 'Os detalhes da gleba aparecem aqui.', report: 'Escolha um laudo na lista para ver os detalhes.', client: 'Escolha um cliente na lista para ver os imóveis e laudos dele.', prop: 'Escolha um imóvel na lista para ver os detalhes.' }[kind()]}</div>`;
-    if (parado) { const y = sideIn.scrollTop; sideIn.innerHTML = html; sideIn.scrollTop = y; temMais(); return; }
-    if (reduce || !wide()) { sideIn.innerHTML = html; temMais(); return; }
+    const html = item ? { gleba: sideGleba, prop: FICHA ? fichaProp : sideProp, client: sideClient, report: sideReport }[s.kind](item)
+      : FICHA ? '' : `<div class="ri-side-empty">${{ gleba: data.properties.length ? 'As glebas aparecem aqui. Toque em “Nova gleba” no imóvel para marcar a primeira.' : 'Os detalhes da gleba aparecem aqui.', report: 'Escolha um laudo na lista para ver os detalhes.', client: 'Escolha um cliente na lista para ver os imóveis e laudos dele.', prop: 'Escolha um imóvel na lista para ver os detalhes.' }[kind()]}</div>`;
+    if (parado) { const y = sideIn.scrollTop; sideIn.innerHTML = html; sideIn.scrollTop = y; temMais(); mapaFicha(); return; }
+    if (reduce || !wide()) { sideIn.innerHTML = html; temMais(); mapaFicha(); return; }
     sideIn.classList.add('is-swap');
-    setTimeout(() => { sideIn.innerHTML = html; sideIn.classList.remove('is-swap'); sideIn.scrollTop = 0; temMais(); }, 90);
+    setTimeout(() => { sideIn.innerHTML = html; sideIn.classList.remove('is-swap'); sideIn.scrollTop = 0; temMais(); mapaFicha(); }, FICHA ? 140 : 90);
   }
   // sem barra de rolagem: um esmaecido no pé mostra que a ficha continua
   // e uma linha sob o cabeçalho, que fica fixo, mostra que há conteúdo por trás dele
@@ -563,9 +644,9 @@
     const row = e.target.closest('[data-row]');
     if (!row || e.target !== row) return;
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(row.dataset.row, Number(row.dataset.id)); }
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
       e.preventDefault();
-      const sib = e.key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling;
+      const sib = ['ArrowDown', 'ArrowRight'].includes(e.key) ? row.nextElementSibling : row.previousElementSibling;
       if (sib && sib.dataset.row) { sib.focus(); if (wide()) select(sib.dataset.row, Number(sib.dataset.id), false); }
     }
   });

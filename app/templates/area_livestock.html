@@ -1,6 +1,6 @@
 {% extends "area_analysis_layout.html" %}
 {% block title %}{{ title }} · {{ smv_data.client.name }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_certidoes.css') }}?v=5"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_semoventes.css') }}?v=4"><link rel="stylesheet" href="{{ url_for('static', path='css/marca_desenho.css') }}?v=1">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_certidoes.css') }}?v=5"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_semoventes.css') }}?v=4"><link rel="stylesheet" href="{{ url_for('static', path='css/marca_desenho.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_boi.css') }}?v=1">{% endblock %}
 {% block body_class %} ax-rola{% endblock %}
 {% block content %}
 <div class="smv" data-smv data-csrf="{{ csrf_token }}">
@@ -10,5 +10,6 @@
 <script type="application/json" id="smv-data">{{ smv_data|tojson }}</script>
 <script type="application/json" id="smv-opcoes">{{ smv_options|tojson }}</script>
 <script src="/static/js/marca_desenho.js?v=1"></script>
-<script src="/static/js/sisgeo_semoventes.js?v=7"></script>
+<script src="/static/js/sisgeo_boi.js?v=1"></script>
+<script src="/static/js/sisgeo_semoventes.js?v=8"></script>
 {% endblock %}

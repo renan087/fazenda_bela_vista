@@ -1,0 +1,179 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="500" viewBox="0 0 960 500" role="img" aria-labelledby="boi-ferragem-titulo boi-ferragem-descricao">
+  <title id="boi-ferragem-titulo">Boi Nelore adulto em vista lateral</title>
+  <desc id="boi-ferragem-descricao">Nelore mocho de perfil esquerdo, com pelagem branca acinzentada, cupim arredondado, barbela pregueada e focinho escuro.</desc>
+  <!-- As âncoras são opcionais. Consulte data-regiao, cx e cy e remova display="none" para exibi-las.
+       Para espelhar o desenho e as âncoras juntos, aplique translate(960 0) scale(-1 1) em [data-perfil].
+       Ao repetir o SVG inline no mesmo documento, atribua IDs únicos a cada instância e ajuste suas referências. -->
+  <defs>
+    <linearGradient id="boi-ferragem-pelo" x1="209" y1="137" x2="229" y2="423" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f5f4ee"/>
+      <stop offset=".39" stop-color="#eae9e2"/>
+      <stop offset=".71" stop-color="#dedfd7"/>
+      <stop offset="1" stop-color="#c6c9c3"/>
+    </linearGradient>
+    <linearGradient id="boi-ferragem-dorso" x1="175" y1="139" x2="177" y2="244" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fffcf4" stop-opacity=".88"/>
+      <stop offset="1" stop-color="#fffcf4" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="boi-ferragem-sombra" x1="189" y1="217" x2="190" y2="343" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#9caaa6" stop-opacity="0"/>
+      <stop offset="1" stop-color="#7e8a86" stop-opacity=".57"/>
+    </linearGradient>
+    <linearGradient id="boi-ferragem-pescoco" x1="374" y1="110" x2="361" y2="329" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#c9cbc5"/>
+      <stop offset=".55" stop-color="#c4c8c1"/>
+      <stop offset="1" stop-color="#a0a7a1"/>
+    </linearGradient>
+    <linearGradient id="boi-ferragem-prega" x1="332" y1="235" x2="451" y2="258" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#66736e" stop-opacity=".69"/>
+      <stop offset="1" stop-color="#919c96" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="boi-ferragem-cara" x1="470" y1="90" x2="467" y2="216" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#faf7ef"/>
+      <stop offset=".48" stop-color="#ecece3"/>
+      <stop offset="1" stop-color="#b1bbb4"/>
+    </linearGradient>
+    <linearGradient id="boi-ferragem-membros" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#939c96"/>
+      <stop offset=".5" stop-color="#b3bbb3"/>
+      <stop offset="1" stop-color="#d0d0c5"/>
+    </linearGradient>
+    <linearGradient id="boi-ferragem-focinho" x1="523" y1="172" x2="525" y2="201" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#636e69"/>
+      <stop offset="1" stop-color="#303937"/>
+    </linearGradient>
+    <linearGradient id="boi-ferragem-casco" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#65706b"/>
+      <stop offset="1" stop-color="#2d3634"/>
+    </linearGradient>
+
+    <path id="boi-ferragem-contorno" d="M55 157
+      C67 140 89 135 113 132 C132 127 145 125 166 131
+      C196 138 218 143 250 146 C273 148 295 146 309 136
+      C325 109 342 104 358 108 C372 111 382 119 391 128
+      C403 129 416 119 433 116 C444 115 454 120 461 135
+      C468 151 477 177 490 193 C486 209 477 215 466 223
+      C460 229 454 229 450 235 C448 241 447 248 440 251
+      C436 254 435 260 433 265 C431 271 427 274 424 276
+      C421 280 421 286 415 290 C414 296 411 302 404 303
+      C402 311 397 315 391 316 C386 319 385 326 380 329
+      C376 330 374 336 368 338 C363 340 358 337 350 332
+      C347 346 338 362 337 377 C338 384 339 390 338 397
+      C337 409 338 419 343 431 C344 435 344 439 347 443
+      L348 453 L321 454 C319 448 321 443 317 439
+      C313 435 315 430 316 425 C318 408 315 394 312 382
+      C309 375 307 359 307 347 C307 334 305 326 301 320
+      C287 316 276 309 266 308 C245 315 226 323 213 332
+      C206 337 207 343 202 345 C195 345 189 330 181 325
+      C172 317 157 309 145 302 C139 299 133 301 130 306
+      C127 310 123 311 118 307 C109 309 102 329 96 342
+      C89 353 81 359 76 371 C72 381 71 396 70 407
+      C68 420 70 431 76 441 L76 451 L49 454
+      C47 448 51 442 47 437 C45 437 42 435 44 429
+      C48 417 47 402 48 387 C49 377 51 367 46 360
+      C43 354 44 346 46 337 C52 319 47 293 46 272
+      C44 248 41 224 44 194 C46 175 49 167 55 157 Z"/>
+    <clipPath id="boi-ferragem-recorte">
+      <use href="#boi-ferragem-contorno"/>
+    </clipPath>
+  </defs>
+
+  <g data-perfil="" stroke-linecap="round" stroke-linejoin="round">
+    <g data-ilustracao="" transform="matrix(-1.155 0 0 1.155 803 -68)">
+      <g data-parte="cauda">
+        <path d="M68 146 C46 149 38 172 36 199 C34 226 39 246 36 271 C34 289 30 308 24 324 L29 339 L38 326 C39 309 43 293 44 276 C47 252 42 225 44 201 C46 176 56 159 72 157 Z" fill="#c8cdc3" stroke="#363e3a" stroke-width="2.2"/>
+        <path d="M30 314 C28 322 18 329 19 342 C21 351 19 359 16 366 C20 365 23 362 25 358 C26 366 24 371 22 376 C35 367 39 354 37 345 C35 338 38 331 38 324 Z" fill="#4f5a54" stroke="#363e3a" stroke-width="2.1"/>
+        <path d="M30 328 C22 341 27 347 22 356 M33 340 C34 350 32 358 27 365" fill="none" stroke="#a2aca2" stroke-width="1.15"/>
+      </g>
+
+      <g data-parte="membros-distantes" stroke="#373e3b" stroke-width="2.3">
+        <path d="M79 288 C96 281 120 286 141 299 C138 318 122 338 121 355 C119 371 122 385 125 402 C126 415 131 426 138 438 L146 451 L122 452 C120 446 118 442 116 439 C111 439 110 434 111 429 C108 416 105 403 102 393 C97 377 91 369 87 356 C84 342 76 324 79 288 Z" fill="url(#boi-ferragem-membros)"/>
+        <path d="M317 281 C332 280 350 286 366 299 C365 323 362 340 358 354 C357 365 359 372 357 381 C354 398 355 415 362 429 C366 434 367 441 369 444 L351 451 C348 444 345 440 342 436 C338 434 338 430 340 426 C338 414 338 406 336 395 C334 380 333 371 335 357 C333 339 326 327 322 316 Z" fill="url(#boi-ferragem-membros)"/>
+        <path d="M116 441 C123 437 133 437 138 438 C140 444 145 449 149 454 C141 456 130 456 120 455 C121 450 118 446 116 441 Z M349 443 C354 439 362 439 368 441 C371 447 374 451 377 454 C371 457 362 457 353 456 C354 452 350 447 349 443 Z" fill="url(#boi-ferragem-casco)"/>
+        <path d="M101 345 C104 357 111 365 112 375 M118 413 Q121 426 127 434 M350 380 C347 400 350 421 356 430" fill="none" stroke="#647169" stroke-width="1.1" opacity=".72"/>
+        <path d="M130 442 L138 452 M360 444 L366 454" fill="none" stroke="#2b3331" stroke-width="1.25"/>
+      </g>
+
+      <g data-parte="tronco">
+        <use href="#boi-ferragem-contorno" fill="url(#boi-ferragem-pelo)"/>
+        <g clip-path="url(#boi-ferragem-recorte)">
+          <path d="M42 203 C53 177 71 169 91 165 C124 158 143 137 165 137 C204 143 242 153 279 152 C305 152 316 141 329 130 C317 162 299 180 274 182 C230 179 197 174 165 183 C128 194 103 222 71 228 Z" fill="url(#boi-ferragem-dorso)"/>
+          <path d="M58 227 C77 256 93 267 116 260 C141 251 157 251 175 263 C200 280 215 290 248 285 C277 279 288 250 304 234 C304 265 299 297 322 327 L264 351 L207 360 L143 322 L106 315 C87 333 90 345 75 366 C63 383 70 423 64 454 L45 458 L38 356 Z" fill="url(#boi-ferragem-sombra)"/>
+          <path d="M279 150 C306 143 310 119 333 110 C361 97 377 119 390 127 C410 126 430 110 444 115 C466 123 477 159 490 195 C464 259 414 304 379 335 C368 346 355 335 345 329 C338 307 352 284 358 252 C366 215 351 187 329 169 C313 153 297 150 279 150 Z" fill="url(#boi-ferragem-pescoco)"/>
+          <path d="M314 137 C329 114 349 109 364 116 C376 122 382 128 387 132 C366 121 353 124 340 134 C330 141 319 143 308 144 Z" fill="#f5f5ed" opacity=".48"/>
+          <path d="M358 210 C372 226 378 252 373 273 C370 290 362 313 383 322 C374 348 358 340 346 330 C350 303 363 242 358 210 Z" fill="url(#boi-ferragem-prega)"/>
+          <path d="M418 141 C408 164 412 192 414 207 C419 243 401 280 389 305 C383 318 376 325 371 329 C376 314 383 289 392 271 C400 248 407 215 401 190 C397 168 408 151 418 141 Z" fill="#e8ede4" opacity=".38"/>
+          <path d="M437 132 C423 158 423 179 430 202 C438 230 424 257 418 273 C430 255 444 225 437 206 C431 185 430 164 440 148 Z" fill="#f4f5ec" opacity=".36"/>
+          <path d="M285 298 C298 310 304 323 306 343 C310 365 310 373 319 386 C325 398 325 421 324 443 C318 442 312 444 310 437 L290 333 L258 324 Z" fill="#8d9a93" opacity=".44"/>
+          <path d="M324 318 C331 306 336 298 345 288 C341 307 334 332 329 353 C326 363 325 372 329 381 C329 384 328 389 326 391 C319 380 318 353 324 318 Z" fill="#f7f6ee" opacity=".69"/>
+          <path d="M57 368 C61 369 63 375 63 383 C62 398 58 415 59 428 C52 419 55 403 55 386 Z" fill="#f7f6ed" opacity=".65"/>
+        </g>
+        <use href="#boi-ferragem-contorno" fill="none" stroke="#343c39" stroke-width="2.5"/>
+      </g>
+
+      <g data-parte="relevo-anatomico" fill="none">
+        <g stroke="#606e67">
+          <path d="M57 174 C66 156 82 150 94 149 M122 138 Q139 134 155 139" stroke-width="1.25" opacity=".76"/>
+          <path d="M160 164 C161 181 149 196 151 216 C153 235 164 257 177 272" stroke-width="1.5" opacity=".64"/>
+          <path d="M102 173 C107 170 112 165 117 160 M77 191 Q71 199 69 208 M143 239 C139 259 125 269 114 274" stroke-width="1.2" opacity=".61"/>
+          <path d="M63 270 C61 286 63 302 60 314 C57 327 53 336 54 348 M74 322 Q72 338 62 348 M63 358 Q59 366 60 374" stroke-width="1.25" opacity=".63"/>
+          <path d="M173 157 C186 164 202 166 222 161 M181 173 Q194 188 196 197 M227 178 Q217 194 212 207 M251 185 Q238 206 234 219" stroke-width="1.18" opacity=".54"/>
+          <path d="M199 290 C214 297 233 300 254 295 M218 319 Q249 310 266 305" stroke-width="1.35" opacity=".65"/>
+          <path d="M298 174 C293 196 295 211 287 239 C279 264 284 288 301 304" stroke-width="1.45" opacity=".72"/>
+          <path d="M311 145 C317 145 325 151 331 158 M322 141 Q331 143 338 152 M346 176 C361 198 366 231 360 251" stroke-width="1.35" opacity=".65"/>
+          <path d="M311 236 C301 264 299 285 309 309 C314 325 311 345 317 359 M339 252 C351 267 353 284 347 303 C343 316 339 324 338 331" stroke-width="1.55" opacity=".73"/>
+          <path d="M322 383 C325 398 326 414 324 425 M337 408 Q336 424 342 431 M351 322 C354 313 365 304 369 297" stroke-width="1.3" opacity=".62"/>
+        </g>
+        <g stroke="#52605a">
+          <path d="M407 139 C394 153 393 176 395 198 C400 228 393 260 385 284 C377 307 373 321 379 327" stroke-width="1.45" opacity=".82"/>
+          <path d="M418 138 C405 151 404 174 407 198 C412 230 401 265 393 291 C390 303 390 311 393 314" stroke-width="1.35" opacity=".78"/>
+          <path d="M426 148 C418 164 416 183 420 204 C425 232 414 259 408 278 C404 290 402 299 405 301" stroke-width="1.3" opacity=".72"/>
+          <path d="M438 157 C429 176 429 198 433 216 C436 235 427 258 420 275 C417 283 416 287 416 289" stroke-width="1.25" opacity=".66"/>
+          <path d="M445 189 C443 201 448 212 446 227 C444 240 438 243 438 251 M461 201 C461 211 457 215 452 219" stroke-width="1.2" opacity=".62"/>
+        </g>
+        <g stroke="#78847b" stroke-width=".9" opacity=".64">
+          <path d="M75 167 L70 176 M79 166 L74 178 M86 164 L80 174 M108 190 L100 195 M112 187 L102 198 M116 185 L108 194 M121 180 L113 191"/>
+          <path d="M155 206 L156 220 M159 211 L161 224 M164 215 L167 231 M172 250 L180 263 M175 252 L184 265 M181 258 L187 267"/>
+          <path d="M279 231 L273 248 M281 236 L276 250 M282 243 L279 254 M281 251 L277 264 M283 259 L280 268 M285 276 L287 286 M288 281 L291 291"/>
+          <path d="M333 262 L339 272 M333 266 L339 277 M338 270 L343 282 M343 276 L346 284 M355 320 L364 325 M356 317 L366 323 M358 314 L368 320 M363 312 L370 315"/>
+        </g>
+      </g>
+
+      <g data-parte="cascos-proximos">
+        <path d="M48 446 C55 442 66 442 76 442 C78 447 80 452 83 457 C71 460 58 460 47 458 C47 452 49 450 48 446 Z M318 448 C324 444 337 443 347 444 C349 449 351 453 356 458 C346 461 329 461 318 459 C319 454 320 452 318 448 Z" fill="url(#boi-ferragem-casco)" stroke="#343c39" stroke-width="2.2"/>
+        <path d="M56 448 Q62 445 69 446 M324 450 Q333 446 340 448" fill="none" stroke="#b6bdb3" stroke-width="1.35"/>
+        <path d="M66 448 L72 457 M335 449 L341 458" fill="none" stroke="#242d2b" stroke-width="1.55"/>
+      </g>
+
+      <g data-parte="cabeca">
+        <path d="M498 125 C510 113 525 112 544 128 C540 134 532 141 519 145 C510 149 505 142 498 135 Z" fill="#bbc3bb" stroke="#343c39" stroke-width="2.2"/>
+        <path d="M507 127 C518 119 529 121 537 128 C530 128 521 131 516 137 Z" fill="#545f58"/>
+        <path d="M441 119 C444 114 449 111 451 106 C448 102 448 97 452 93 C458 86 471 90 481 96 C498 106 505 120 513 137 C521 153 531 165 539 174 C544 179 544 189 539 196 C534 200 528 202 522 202 C513 204 503 202 494 200 C484 200 476 203 466 198 C455 194 446 189 442 179 C438 169 442 154 441 146 C441 138 437 128 441 119 Z" fill="url(#boi-ferragem-cara)" stroke="#343c39" stroke-width="2.5"/>
+        <path d="M459 105 C473 99 490 113 500 128 C509 143 517 158 525 166 C514 163 501 149 492 138 C483 125 472 118 459 119 Z" fill="#fffcf4" opacity=".8"/>
+        <path d="M448 140 C448 155 444 169 453 182 C462 193 479 199 494 196 C483 194 468 187 466 179 C460 167 460 152 461 143 Z" fill="#91a198" opacity=".42"/>
+        <path d="M457 96 Q453 102 460 108 M457 119 C454 130 456 140 452 150 M466 126 C470 122 477 122 482 126 M484 139 Q491 146 497 151" fill="none" stroke="#6d7971" stroke-width="1.32"/>
+        <path d="M466 135 C472 131 480 131 485 137 C479 140 471 141 466 135 Z" fill="#f0efe4" stroke="#48564f" stroke-width="1.25"/>
+        <path d="M467 134 C472 130 480 130 484 135 C478 134 473 134 469 137 Z" fill="#37423d"/>
+        <ellipse cx="476" cy="136" rx="4.1" ry="4.4" fill="#313b37"/>
+        <circle cx="475" cy="134.5" r="1.2" fill="#f9f7eb"/>
+        <path d="M469 144 Q478 147 484 144 M471 156 Q473 161 479 165" fill="none" stroke="#748078" stroke-width="1.05" opacity=".82"/>
+        <path d="M536 173 C530 174 525 169 520 172 C515 174 515 179 518 184 C521 188 518 193 521 197 C527 198 536 197 540 193 C544 188 544 179 541 176 Z" fill="url(#boi-ferragem-focinho)" stroke="#343c39" stroke-width="1.6"/>
+        <path d="M522 176 C526 175 533 176 536 181 C537 184 533 188 529 187 C524 185 524 182 521 180 C519 178 520 177 522 176 Z" fill="#202927"/>
+        <path d="M524 174 Q532 174 537 179 M536 187 Q537 190 534 192" fill="none" stroke="#aebbb1" stroke-width="1.15"/>
+        <path d="M502 195 C514 196 525 199 537 195" fill="none" stroke="#3b4641" stroke-width="1.4"/>
+        <path d="M449 126 C444 116 437 109 429 111 C422 113 417 120 412 127 C416 134 422 139 428 141 C437 144 445 137 449 131 Z" fill="#dce0d5" stroke="#343c39" stroke-width="2.15"/>
+        <path d="M444 127 C438 118 428 115 420 125 C424 124 429 125 431 128 C428 129 426 131 426 133 C433 137 441 135 444 127 Z" fill="#525f58"/>
+        <path d="M420 126 C424 123 428 124 431 125 M432 137 C436 137 440 135 442 134" fill="none" stroke="#a9b5a9" stroke-width="1.1"/>
+      </g>
+    </g>
+
+    <g data-marcacoes="" display="none" fill="#ffcf76" stroke="#4d3427" stroke-width="3">
+      <circle data-regiao="cara" cx="242" cy="121" r="11"><title>Cara</title></circle>
+      <circle data-regiao="pescoco" cx="325" cy="165" r="11"><title>Pescoço</title></circle>
+      <circle data-regiao="paleta" cx="418" cy="215" r="11"><title>Paleta</title></circle>
+      <circle data-regiao="costela" cx="527" cy="187" r="11"><title>Costela</title></circle>
+      <circle data-regiao="quarto" cx="685" cy="188" r="11"><title>Quarto</title></circle>
+      <circle data-regiao="perna" cx="716" cy="292" r="11"><title>Perna traseira</title></circle>
+    </g>
+  </g>
+</svg>

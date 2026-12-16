@@ -40,7 +40,8 @@ BLOODS = ["Puro de origem", "Puro por cruza", "3/4 sangue", "1/2 sangue", "Mesti
 COLORS = ["Branca", "Vermelha", "Preta", "Amarela", "Cinza", "Malhada", "Variada"]
 PURPOSES = ["Cria", "Recria", "Engorda", "Leite", "Reprodução", "Trabalho"]
 LIENS = {"nao": "Não", "interno": "Interno", "externo": "Externo"}
-PLACES = ("perna", "paleta", "cara")
+PLACES = ("cara", "pescoco", "paleta", "costela", "quarto", "perna")  # pontos do desenho do Nelore, da frente para trás
+PLACE_NAMES = {"cara": "cara", "pescoco": "pescoço", "paleta": "paleta", "costela": "costela", "quarto": "quarto", "perna": "perna"}
 SIDES = ("direita", "esquerda")
 
 
@@ -282,12 +283,15 @@ def brand_image(db: Session, scope: Any, client_id: Any) -> bytes | None:
 
 
 def brand_label(sheet: AreaLivestockSheet | None) -> str:
-    """"perna direita", "paleta esquerda", "cara, lado direito"."""
+    """"perna direita", "quarto esquerdo", "cara, lado direito"."""
     if sheet is None or not sheet.brand_place:
         return ""
+    nome = PLACE_NAMES.get(sheet.brand_place, sheet.brand_place)
     if sheet.brand_place == "cara":
         return f"cara, lado {'direito' if sheet.brand_side == 'direita' else 'esquerdo'}"
-    return f"{sheet.brand_place} {sheet.brand_side}"
+    if sheet.brand_place in ("pescoco", "quarto"):  # masculinos: "quarto esquerdo"
+        return f"{nome} {'direito' if sheet.brand_side == 'direita' else 'esquerdo'}"
+    return f"{nome} {sheet.brand_side}"
 
 
 # --------------------------------------------------------------------------- declaração do rebanho
