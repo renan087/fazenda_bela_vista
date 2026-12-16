@@ -276,3 +276,5 @@ def test_resumo_do_cliente_tem_menu_e_dados_do_cadastro_para_copiar(conta):
     assert f"/sisgeo/imoveis/novo?cliente={ana}" in page and "data-cm-copy-tudo" in page
     assert 'data-cm-copy="12/03/1970"' in page and 'data-cm-copy="Casada"' in page and 'data-cm-copy="João Prado"' in page
     assert "Estado civil: Casada" in page
+    # Editar cadastro abre o formulário na própria página: os dados do cliente e o que carregar vão junto
+    assert "data-cm-editar" in page and "data-cm-cliente" in page and "/static/js/sisgeo_imovel.js" in page and 'data-csrf="' in page

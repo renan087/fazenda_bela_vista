@@ -808,6 +808,7 @@ def client_menu(db: Session, org_id: int | None, client_id: Any, props: list[dic
         "properties": len(props), "reports": int(reports), "animals": int(animals),
         "first_property": props[0]["id"] if props else None,
         "cadastro": _client_registration_rows(client),
+        "cliente": client_dict(client),  # o formulário "Editar cadastro" abre na própria página
     }
 
 

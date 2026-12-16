@@ -110,7 +110,9 @@
   .cm-tab::after{content:"";position:absolute;left:10px;right:10px;bottom:0;height:2.5px;border-radius:2px 2px 0 0;background:#446A36;transform:scaleX(0);transition:transform .2s ease}
   .cm-tab.is-on{color:#294127}.cm-tab.is-on::after{transform:scaleX(1)}
 }
-@media (prefers-reduced-motion:reduce){.cm-mn-p,.cm-pop,.cm-res,.cm-veu,.cm-tab,.cm-tab::after,.cm-tab>svg,.cm-cp>span,.cm-wa svg{transition:none!important}}
+.cm-toast{position:fixed;left:50%;bottom:24px;z-index:1500;max-width:calc(100% - 32px);padding:12px 16px;border-radius:12px;background:#16201A;color:#FFFFFF;font:500 13.5px/1.4 Inter,system-ui,sans-serif;opacity:0;transform:translate(-50%,12px);transition:opacity .2s,transform .2s;pointer-events:none}
+.cm-toast.is-on{opacity:1;transform:translate(-50%,0)}
+@media (prefers-reduced-motion:reduce){.cm-toast,.cm-mn-p,.cm-pop,.cm-res,.cm-veu,.cm-tab,.cm-tab::after,.cm-tab>svg,.cm-cp>span,.cm-wa svg{transition:none!important}}
 /* o menu do cliente fica preso logo abaixo do topo ao rolar; uma sombra leve aparece quando a página passa por baixo */
 .cm.is-preso{box-shadow:0 6px 16px rgba(15,21,19,.06)}
 .cm{transition:box-shadow .2s ease}

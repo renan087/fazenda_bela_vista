@@ -65,6 +65,7 @@
 .gi-scrim{position:fixed;inset:0;z-index:1300;background:rgba(10,16,13,.4);opacity:0}
 .gi-dr{position:fixed;top:0;right:0;bottom:0;z-index:1301;width:min(520px,100%);display:flex;flex-direction:column;background:#fff;box-shadow:-20px 0 60px rgba(10,16,13,.2);transform:translateX(104%)}
 .gi-dr.is-wide{width:min(720px,100%)}
+.gi:has(>.gi-dr.is-centro)>.gi-scrim{background:rgba(10,16,13,.32);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 .gi-scrim.is-on{opacity:1}.gi-dr.is-on{transform:none}
 .gi-dr-h{display:flex;align-items:flex-start;gap:12px;padding:18px 14px 14px 22px;border-bottom:1px solid #EEF1ED}.gi-dr-h h2{font-size:18px}
 .gi-dr-b{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 22px 24px;display:flex;flex-direction:column;gap:16px}

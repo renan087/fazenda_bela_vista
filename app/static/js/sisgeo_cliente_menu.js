@@ -131,6 +131,43 @@
   }));
   addEventListener('resize', () => { const b = aberto(); if (b) set(b, false); });
 
+  // Editar cadastro: o mesmo formulário da ficha abre por cima da página em que se está (carrega o que faltar)
+  const carrega = (url) => new Promise((ok, falha) => {
+    const css = url.includes('.css');
+    if (document.querySelector(css ? `link[href^="${url.split('?')[0]}"]` : `script[src^="${url.split('?')[0]}"]`)) { ok(); return; }
+    const el = document.createElement(css ? 'link' : 'script');
+    if (css) { el.rel = 'stylesheet'; el.href = url; } else { el.src = url; el.async = false; }
+    el.onload = ok; el.onerror = falha;
+    document.head.append(el);
+  });
+  const toast = (msg) => {
+    const t = document.createElement('div');
+    t.className = 'cm-toast'; t.setAttribute('role', 'status'); t.textContent = msg;
+    document.body.append(t);
+    requestAnimationFrame(() => t.classList.add('is-on'));
+    setTimeout(() => { t.classList.remove('is-on'); setTimeout(() => t.remove(), 300); }, 2600);
+  };
+  try { const m = sessionStorage.getItem('cm-salvo'); if (m) { sessionStorage.removeItem('cm-salvo'); toast(m); } } catch { /* sem sessionStorage */ }
+  const dadosCli = document.querySelector('[data-cm-cliente]');
+  const csrf = nav.dataset.csrf;
+  document.querySelectorAll('[data-cm-editar]').forEach((a) => a.addEventListener('click', async (e) => {
+    if (!csrf || !dadosCli) return; // sem como salvar aqui: segue o link para a ficha
+    e.preventDefault();
+    mnSet(false);
+    try {
+      const deps = nav.dataset.cmDeps.split(' ').filter(Boolean);
+      for (const u of deps) await carrega(u); // em ordem: o endereço antes do formulário
+    } catch { location.href = a.href; return; }
+    resumo(false);
+    window.SisgeoImovel.abrir('cliente', {
+      csrf, cliente: JSON.parse(dadosCli.textContent),
+      aoSalvar: (out) => {
+        try { sessionStorage.setItem('cm-salvo', out.message || 'Cadastro salvo.'); } catch { /* segue */ }
+        location.reload(); // nome, resumo e páginas mostram o que mudou
+      },
+    });
+  }));
+
   // a página de imóveis avisa qual imóvel está aberto: "Avaliação do imóvel" vai para ele
   window.SisgeoClienteMenu = {
     imovel: (id) => nav.querySelectorAll('[data-cm-aval]').forEach((a) => { a.href = `/sisgeo/imoveis/${id}/avaliacao`; }),

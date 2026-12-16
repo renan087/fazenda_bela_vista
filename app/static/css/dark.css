@@ -11677,6 +11677,7 @@ html[data-sf-theme="dark"] .cm-bt:hover { background: #5A8A48; color: #FFFFFF; }
   html[data-sf-theme="dark"] .cm-tab::after { background: #4E7A3E; }
   html[data-sf-theme="dark"] .cm-tab.is-on { color: #9BCB6B; }
 }
+html[data-sf-theme="dark"] .cm-toast { background: #294127; color: #FFFFFF; }
 html[data-sf-theme="dark"] .cm.is-preso { box-shadow: 0 6px 16px rgba(0, 0, 0, 0.13); }
 /* sisgeo_cliente_paginas.css */
 html[data-sf-theme="dark"] .cd-card, html[data-sf-theme="dark"] .cc-card, html[data-sf-theme="dark"] .ca-card { background: #121916; border: 1px solid #222C27; }
@@ -12168,6 +12169,7 @@ html[data-sf-theme="dark"] .gi-drop svg { color: #9BCB6B; }
 html[data-sf-theme="dark"] .gi-drop:hover, html[data-sf-theme="dark"] .gi-drop.is-drag { border-color: #446A36; background: #1D2A1D; }
 html[data-sf-theme="dark"] .gi-scrim { background: rgba(10,16,13,.4); }
 html[data-sf-theme="dark"] .gi-dr { background: #121916; }
+html[data-sf-theme="dark"] .gi:has(>.gi-dr.is-centro)>.gi-scrim { background: rgba(10,16,13,.32); }
 html[data-sf-theme="dark"] .gi-dr-h { border-bottom: 1px solid #222C27; }
 html[data-sf-theme="dark"] .gi-dr-f { border-top: 1px solid #222C27; }
 html[data-sf-theme="dark"] .gi-page { background: #1A231F; }

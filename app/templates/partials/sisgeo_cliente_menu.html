@@ -34,7 +34,7 @@
   ]),
 ] %}
 {% set on_g, on_i = (cm_on or 'imoveis/lista').split('/') %}
-<nav class="cm" aria-label="Menu do cliente" data-cm>
+<nav class="cm" aria-label="Menu do cliente" data-cm data-csrf="{{ csrf_token or '' }}" data-cm-deps="/static/css/sisgeo_imovel.css?v=14 /static/js/sisgeo_endereco.js?v=4 /static/js/sisgeo_imovel.js?v=13">
   <div class="cm-tabs">
     {% for g, nome, ico, itens in M %}
     <div class="cm-box" data-cm-box>
@@ -65,6 +65,7 @@
   </button>
 </nav>
 <div class="cm-veu" data-cm-veu hidden></div>
+<script type="application/json" data-cm-cliente>{{ cm.cliente|tojson }}</script>
 <aside class="cm-res" id="cm-res" role="dialog" aria-modal="true" aria-labelledby="cm-res-t" data-cm-res hidden>
   <div class="cm-res-h">
     <span class="cm-av is-g" aria-hidden="true">{{ cm.initials }}</span>
@@ -75,7 +76,7 @@
     <div class="cm-mn" data-cm-mn>
       <button type="button" class="cm-x" aria-haspopup="menu" aria-expanded="false" aria-controls="cm-mn-p" aria-label="Mais ações do cliente" title="Mais ações" data-cm-mn-bt>{{ cm_ic('M5 12h.01M12 12h.01M19 12h.01', 20, 3) }}</button>
       <div class="cm-mn-p" id="cm-mn-p" role="menu" aria-label="Mais ações do cliente" data-cm-mn-p hidden>
-        <a role="menuitem" href="/sisgeo/clientes?ficha={{ cid }}&amp;editar=1">{{ cm_ic('M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', 17) }}Editar cadastro</a>
+        <a role="menuitem" href="/sisgeo/clientes?ficha={{ cid }}&amp;editar=1" data-cm-editar>{{ cm_ic('M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', 17) }}Editar cadastro</a>
         <a role="menuitem" href="/sisgeo/imoveis/novo?cliente={{ cid }}">{{ cm_ic(I['mais'], 17, 2.2) }}Novo imóvel</a>
         <button type="button" role="menuitem" data-cm-copy="{{ tudo|select|join('\n') }}" data-cm-copy-tudo>{{ cm_ic('M9 9h10v10H9zM5 15V5h10', 17) }}Copiar todos os dados</button>
         <a role="menuitem" href="/sisgeo/clientes?ficha={{ cid }}">{{ cm_ic('M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21c0-4 3-6 7-6s7 2 7 6', 17) }}Abrir a ficha do cliente</a>
@@ -102,7 +103,7 @@
     {% for rot, val in cm.cadastro %}
     <div class="cm-kv"><span class="cm-kv-t"><small>{{ rot }}</small><b>{{ val }}</b></span>{{ cm_cp(val, rot|lower) }}</div>
     {% else %}
-    <p class="cm-vazio">Nascimento, documento e endereço ainda não preenchidos. <a href="/sisgeo/clientes?ficha={{ cid }}&amp;editar=1">Completar cadastro</a></p>
+    <p class="cm-vazio">Nascimento, documento e endereço ainda não preenchidos. <a href="/sisgeo/clientes?ficha={{ cid }}&amp;editar=1" data-cm-editar>Completar cadastro</a></p>
     {% endfor %}
   </div>
   <div class="cm-res-pe"><a class="cm-bt" href="/sisgeo/clientes?ficha={{ cid }}">{{ cm_ic('M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21c0-4 3-6 7-6s7 2 7 6', 17) }}Abrir a ficha do cliente</a></div>
