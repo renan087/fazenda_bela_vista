@@ -1,6 +1,6 @@
 {% extends "area_analysis_layout.html" %}
 {% block title %}{{ title }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=15"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_empresa.css') }}?v=1">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=16"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_empresa.css') }}?v=1">{% endblock %}
 {% block body_class %} ax-rola{% endblock %}
 {% block content %}
 <div class="ep" data-ep data-csrf="{{ csrf_token }}">
@@ -9,7 +9,7 @@
 </div>
 <script type="application/json" id="ep-data">{{ emp_data|tojson }}</script>
 <script src="/static/js/sisgeo_endereco.js?v=4"></script>
-<script src="/static/js/sisgeo_imovel.js?v=14"></script>
+<script src="/static/js/sisgeo_imovel.js?v=15"></script>
 <script src="/static/js/sisgeo_logotipo.js?v=1"></script>
 <script src="/static/js/sisgeo_empresa.js?v=1"></script>
 {% endblock %}

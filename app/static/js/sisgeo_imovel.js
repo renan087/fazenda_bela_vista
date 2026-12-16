@@ -83,7 +83,7 @@ window.SisgeoImovel = (() => {
   let seq = 0;
   const campo = (name, label, value, o = {}) => {
     const id = `gi-${name}-${seq += 1}`;
-    return `<div class="gi-f"><label class="gi-lab" for="${id}">${esc(label)}${o.obrig ? ' <i aria-hidden="true">*</i>' : ''}${o.doCar ? '<span class="gi-src" data-gi-docar hidden>Do CAR</span>' : ''}</label>`
+    return `<div class="gi-f${o.cls ? ` ${o.cls}` : ''}"><label class="gi-lab" for="${id}">${esc(label)}${o.obrig ? ' <i aria-hidden="true">*</i>' : ''}${o.doCar ? '<span class="gi-src" data-gi-docar hidden>Do CAR</span>' : ''}</label>`
       + `<input id="${id}" class="gi-in${o.mono ? ' is-mono' : ''}" name="${name}" value="${esc(value || '')}" ${o.attrs || ''}${o.obrig ? ' required' : ''}>${o.ajuda ? `<span class="gi-help">${esc(o.ajuda)}</span>` : ''}</div>`;
   };
   const haAttr = 'inputmode="numeric" maxlength="18" placeholder="0,0000" autocomplete="off" data-gi-ha';
@@ -103,12 +103,17 @@ window.SisgeoImovel = (() => {
       <div class="gi-f"><label class="gi-lab" for="gi-mun-${n}">Município${req}${src}</label><input class="gi-in" id="gi-mun-${n}" name="municipio" value="${esc(v.municipio || '')}" maxlength="120" autocomplete="off" list="gi-cid-${n}" placeholder="Escolha o município" data-gi-mun${soNome ? '' : ' required'}><datalist id="gi-cid-${n}" data-gi-cidades></datalist></div></div>
       <div class="gi-g2">${campo('declared_area_ha', 'Área total (ha)', v.declared_area_ha ? num4(v.declared_area_ha) : '', { obrig: !soNome, doCar, ajuda: ajudaArea, attrs: haAttr })}</div>`;
   };
-  const camposRegistro = (v, doCar) => campo('ccir_number', 'CCIR', v.ccir_number, { doCar, ajuda: 'Certificado de Cadastro de Imóvel Rural, emitido pelo Incra.', attrs: 'maxlength="80" placeholder="000.000.000.000-0" autocomplete="off"' })
-    + campo('itr_number', 'ITR / NIRF / CIB', v.itr_number, { doCar, ajuda: 'Número do imóvel na Receita Federal.', attrs: 'maxlength="100" placeholder="0.000.000-0" autocomplete="off"' })
-    + campo('registration', 'Matrícula', v.registration, { doCar, attrs: 'maxlength="120" placeholder="Número da matrícula" autocomplete="off"' })
-    // livro, folha e data do registro da matrícula: saem no contrato de cessão; a leitura da certidão preenche quando estão vazios
-    + `<div class="gi-g3">${campo('registration_book', 'Livro', v.registration_book, { attrs: 'maxlength="20" placeholder="Ex.: 2-VV" autocomplete="off"' })}${campo('registration_sheet', 'Folha', v.registration_sheet, { attrs: 'maxlength="20" placeholder="Ex.: 054" autocomplete="off"' })}${campo('registration_date', 'Data do registro', v.registration_date, { attrs: 'inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off" data-gi-data' })}</div>`
-    + campo('registry_office', 'Cartório de registro', v.registry_office, { doCar, attrs: 'maxlength="180" placeholder="Ex.: Registro de Imóveis de…" autocomplete="off"' });
+  // grade própria (12 colunas): CCIR e ITR lado a lado; matrícula com livro, folha e data na mesma linha; cartório na largura toda
+  const camposRegistro = (v, doCar) => `<div class="gi-reg">`
+    + campo('ccir_number', 'CCIR', v.ccir_number, { doCar, cls: 'is-6', ajuda: 'Certificado de Cadastro de Imóvel Rural, do Incra.', attrs: 'maxlength="80" placeholder="000.000.000.000-0" autocomplete="off"' })
+    + campo('itr_number', 'ITR / NIRF / CIB', v.itr_number, { doCar, cls: 'is-6', ajuda: 'Número do imóvel na Receita Federal.', attrs: 'maxlength="100" placeholder="0.000.000-0" autocomplete="off"' })
+    + campo('registration', 'Matrícula', v.registration, { doCar, cls: 'is-4', attrs: 'maxlength="120" placeholder="Número" autocomplete="off"' })
+    // livro, folha e data do registro: saem no contrato de cessão; a leitura da certidão preenche quando estão vazios
+    + campo('registration_book', 'Livro', v.registration_book, { cls: 'is-2', attrs: 'maxlength="20" placeholder="2-VV" autocomplete="off"' })
+    + campo('registration_sheet', 'Folha', v.registration_sheet, { cls: 'is-2', attrs: 'maxlength="20" placeholder="054" autocomplete="off"' })
+    + campo('registration_date', 'Data do registro', v.registration_date, { cls: 'is-4', attrs: 'inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off" data-gi-data' })
+    + campo('registry_office', 'Cartório de registro', v.registry_office, { doCar, cls: 'is-12', attrs: 'maxlength="180" placeholder="Ex.: Registro de Imóveis de…" autocomplete="off"' })
+    + '</div>';
   const camposArea = (v, doCar) => `<div class="gi-g2">${campo('legal_reserve_ha', 'Reserva legal (ha)', v.legal_reserve_ha ? num4(v.legal_reserve_ha) : '', { doCar, ajuda: 'Conforme o recibo do CAR', attrs: haAttr })}${campo('app_ha', 'APP (ha)', v.app_ha ? num4(v.app_ha) : '', { doCar, ajuda: 'Conforme o recibo do CAR', attrs: haAttr })}</div>`;
   const camposAtividade = (v) => {
     const on = String(v.activities || '').split(',');
@@ -702,7 +707,7 @@ window.SisgeoImovel = (() => {
           <div class="gi-inl" style="margin-top:12px"><input class="gi-in is-mono" name="car_number" value="${esc(im.car_number || '')}" aria-label="Número do CAR" maxlength="80" spellcheck="false" autocomplete="off" placeholder="UF-0000000-XXXX…"><button type="button" class="gi-btn" data-gi-busca>Buscar dados</button></div></div>
         <div class="gi-col"><h3 class="gi-h2">Identificação</h3>${campoCliente(o.clientes || [], im.client_id)}${camposIdent({ ...im, ...separaLocal(im.location), declared_area_ha: im.total_area_ha }, true, im.has_geometry ? `A análise usa a área do mapa: ${im.area_label}.` : '', true)}</div>
         <div class="gi-grp gi-per-l" style="margin:4px 0 0" data-gi-linha-per></div>
-        <div class="gi-grp" style="margin:4px 0 0"><h3 class="gi-h2" style="margin-bottom:12px">Registros do imóvel</h3><div class="gi-g2">${camposRegistro(im, true)}</div></div>
+        <div class="gi-grp" style="margin:4px 0 0"><h3 class="gi-h2" style="margin-bottom:12px">Registros do imóvel</h3>${camposRegistro(im, true)}</div>
         <div class="gi-grp" style="margin:4px 0 0"><h3 class="gi-h2" style="margin-bottom:12px">Áreas do CAR</h3>${camposArea(im, true)}</div>
         <div class="gi-grp gi-col" style="margin:4px 0 0">${camposAtividade(im)}${campoObs(im)}</div>`,
       pronto: (g) => {

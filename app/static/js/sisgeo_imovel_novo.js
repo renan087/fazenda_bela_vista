@@ -27,7 +27,7 @@
     <h2 class="gi-h2" style="margin:24px 0 12px">Identificação</h2><div class="gi-col">${S.campos.identificacao({}, true, 'Também pode ser calculada pelo mapa.')}</div>`;
   passo(3).innerHTML = `<h2 class="gi-h2" tabindex="-1">Dados para o laudo</h2><p class="gi-desc">Tudo aqui é opcional. Preencha só o que você quer usar no laudo; dá para completar depois.</p>
     <div data-pn-auto aria-live="polite"></div>
-    <div class="gi-grp" style="margin-top:16px"><h3 class="gi-h3">Registros do imóvel</h3><p class="gi-desc" style="margin-bottom:12px">Números oficiais da propriedade.</p><div class="gi-g2">${S.campos.registros({}, true)}</div></div>
+    <div class="gi-grp" style="margin-top:16px"><h3 class="gi-h3">Registros do imóvel</h3><p class="gi-desc" style="margin-bottom:12px">Números oficiais da propriedade.</p>${S.campos.registros({}, true)}</div>
     <div class="gi-grp"><h3 class="gi-h3">Áreas do CAR</h3><p class="gi-desc" style="margin-bottom:12px">Os dois números estão no recibo do CAR.</p>${S.campos.areas({}, true)}</div>
     <div class="gi-grp gi-col">${S.campos.atividades({})}${S.campos.observacoes({})}</div>`;
   S.liga(passo(1), { csrf, clientes: (c) => { data.clients = c; }, avisa: toast });
