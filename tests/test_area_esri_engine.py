@@ -30,10 +30,21 @@ def _jpeg_tile(rgb: tuple[int, int, int]) -> bytes:
 def test_pick_zoom_adapts_to_property_size():
     # ~150 ha -> zoom 17
     assert v7.pick_zoom(-40.50, -18.90, -40.49, -18.89) == 17
-    # ~1.500 ha -> zoom 16
-    assert v7.pick_zoom(-48.30, -18.60, -48.26, -18.56) == 16
+    # ~600 ha -> zoom 16
+    assert v7.pick_zoom(-48.30, -18.60, -48.275, -18.575) == 16
+    # ~2.000 ha -> zoom 15 (respeita teto MAX_TILES=64 para baixa memória)
+    assert v7.pick_zoom(-48.30, -18.60, -48.26, -18.56) == 15
     # Área imensa -> recua até zoom 14
     assert v7.pick_zoom(-50.0, -20.0, -48.0, -18.0) == 14
+
+
+def test_pick_v7_factor_caps_memory():
+    # Pequena/média (<= 850 ha) -> 10 m (fator 3)
+    assert v7._pick_v7_factor(80, 80) == 3
+    # Grande (~1.500 ha) -> 15 m (fator 2)
+    assert v7._pick_v7_factor(140, 140) == 2
+    # Muito grande (~4.000 ha) -> 30 m (fator 1)
+    assert v7._pick_v7_factor(220, 220) == 1
 
 
 def test_fetch_esri_mosaic_downloads_and_caches_tiles():

@@ -26648,6 +26648,11 @@ async def area_analysis_check(
             denied = await run_in_threadpool(_sisgeo_query_denied, db, user, monthly_quotas.SISGEO_BACKUP, limits["org_limit"])
             if denied:
                 return denied
+        elif version == 7:
+            # Garante no máximo 1 análise local do Motor 7 por vez no servidor Web para manter folga de RAM no Render
+            web_slot = await run_in_threadpool(_SISGEO_WEB_ENGINE.acquire, True, 20.0)
+            if not web_slot:
+                return JSONResponse({"ok": False, "message": "O serviço de análise está ocupado agora. Tente de novo em alguns minutos."}, status_code=503)
         data = await run_in_threadpool(area_check.check_land_use, geometry, version,
                                        bool(diag.strip()) and admin,  # calibração: só o administrador
                                        sources, bool(perfil.strip()) and admin,

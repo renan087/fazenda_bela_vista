@@ -648,14 +648,20 @@ def parse_corrections(value: Any) -> list[dict[str, Any]]:
     return out
 
 
+_READ_CACHE_LOCK = threading.Lock()
+
+
 def _cached_read(west: float, south: float, east: float, north: float, reader: Any) -> tuple[Any, ...]:
     key = (round(west, 7), round(south, 7), round(east, 7), round(north, 7), reader)
-    if key in _READ_CACHE:
-        return _READ_CACHE[key]
+    with _READ_CACHE_LOCK:
+        hit = _READ_CACHE.get(key)
+    if hit is not None:
+        return hit
     value = reader(west, south, east, north)
-    while len(_READ_CACHE) >= _READ_CACHE_MAX:
-        _READ_CACHE.pop(next(iter(_READ_CACHE)))
-    _READ_CACHE[key] = value
+    with _READ_CACHE_LOCK:
+        while len(_READ_CACHE) >= _READ_CACHE_MAX:
+            _READ_CACHE.pop(next(iter(_READ_CACHE)), None)
+        _READ_CACHE[key] = value
     return value
 
 

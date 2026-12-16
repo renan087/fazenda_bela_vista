@@ -1921,8 +1921,8 @@ def check_land_use(geometry: Any, version: int = 1, diag: bool = False, sources:
 
 
 def _v7_fallback(geometry: Any, error: Exception, profile_ids: list[str] | None) -> dict[str, Any]:
-    """Reserva do motor 7 (Esri Local): tenta motor 6 (aberto) e, se falhar, cai para 5 -> 4 -> 1."""
-    logger.warning("Motor 7 (Esri Local) falhou (%s); tentando reserva no motor 6", error)
+    """Reserva do motor 7 (Esri Local): registra o erro completo e tenta reserva no motor 6 -> 5 -> 4 -> 1."""
+    logger.warning("Motor 7 (Esri Local) falhou (%s: %s); tentando reserva no motor 6", type(error).__name__, error, exc_info=error)
     try:
         result = _check_land_use(geometry, 6, False, frozenset(), profile_ids, False)
         result["engine"]["reserva"] = True

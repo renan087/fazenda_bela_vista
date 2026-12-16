@@ -23,6 +23,7 @@ sem CBERS-4A do INPE e sem chamadas lentas a LLMs), com consumo típico de memó
 
 from __future__ import annotations
 
+import gc
 import io
 import logging
 import math
@@ -50,13 +51,23 @@ NOTE_V7 = (
     "de 10 m. Sugere ajustes colados às bordas visíveis na foto; confira e confirme antes de salvar no laudo."
 )
 
-# Limites operacionais para manter tempo ≤ 8 s e pico de RAM < 60 MB no servidor Web
-MAX_TILES = 144
-MAX_MOSAIC_SIDE = 1024
-TILE_WORKERS = 24
-TILE_CACHE_MAX = 1536
+# Limites operacionais para manter tempo ≤ 8 s e pico de RAM seguro no servidor Web (Render 512 MB)
+MAX_TILES = 64
+MAX_MOSAIC_SIDE = 896
+TILE_WORKERS = 10
+TILE_CACHE_MAX = 96
+V7_MAX_FINE_PX = 95_000
 ENGINE_CONF = 9
 WC_CODES = (10, 20, 30, 40, 50, 60, 80, 90)
+_INFER_BATCH = 32_768
+
+
+def _pick_v7_factor(width: int, height: int) -> int:
+    """Escolhe o maior fator (3 = 10 m, 2 = 15 m, 1 = 30 m) que mantém a grade dentro de `V7_MAX_FINE_PX`."""
+    for f in (3, 2, 1):
+        if width * height * f * f <= V7_MAX_FINE_PX:
+            return f
+    return 1
 
 # Classes preditas pelo Motor 7 (alinhadas a `aa.GROUP_INDEX`)
 V7_CLASSES = (
@@ -121,24 +132,31 @@ def _load_national_esri_model() -> dict[str, Any] | None:
 
 
 def predict_national_esri(features: np.ndarray) -> np.ndarray | None:
-    """Roda inferência do ensemble MLP nacional Esri + Dossel + WorldCover em NumPy puro."""
+    """Roda inferência do ensemble MLP nacional Esri + Dossel + WorldCover em mini-batches (baixo pico de RAM)."""
     bundle = _load_national_esri_model()
     if bundle is None or features.shape[1] != len(bundle["mu"]):
         return None
-    xs = np.clip((features - bundle["mu"]) / bundle["sd"], -4.5, 4.5).astype(np.float32)
+    n = len(features)
+    mu, sd = bundle["mu"], bundle["sd"]
     models = bundle["models"]
     # Em imóveis muito extensos (> 200k px = > 2.000 ha), usa os 3 primeiros membros do ensemble para ficar < 0,4 s
-    active_models = models[:3] if len(xs) > 200_000 and len(models) > 3 else models
-    acc = np.zeros((len(xs), len(V7_CLASSES)), dtype=np.float32)
-    for m in active_models:
-        a1 = np.maximum(xs @ m["W1"] + m["b1"], 0.0)
-        a2 = np.maximum(a1 @ m["W2"] + m["b2"], 0.0)
-        logits = a2 @ m["W3"] + m["b3"]
-        logits -= logits.max(axis=1, keepdims=True)
-        ex = np.exp(logits)
-        acc += ex / np.maximum(ex.sum(axis=1, keepdims=True), 1e-9)
-    acc *= 1.0 / float(len(active_models))
-    return acc
+    active_models = models[:3] if n > 200_000 and len(models) > 3 else models
+    inv_m = np.float32(1.0 / float(len(active_models)))
+    out = np.zeros((n, len(V7_CLASSES)), dtype=np.float32)
+
+    for start in range(0, n, _INFER_BATCH):
+        end = min(start + _INFER_BATCH, n)
+        xs = np.clip((features[start:end] - mu) / sd, -4.5, 4.5).astype(np.float32)
+        acc = out[start:end]
+        for m in active_models:
+            a1 = np.maximum(xs @ m["W1"] + m["b1"], 0.0)
+            a2 = np.maximum(a1 @ m["W2"] + m["b2"], 0.0)
+            logits = a2 @ m["W3"] + m["b3"]
+            logits -= logits.max(axis=1, keepdims=True)
+            ex = np.exp(logits)
+            acc += ex / np.maximum(ex.sum(axis=1, keepdims=True), 1e-9)
+        acc *= inv_m
+    return out
 
 
 def clear_tile_cache() -> None:
@@ -188,7 +206,7 @@ def _download_tile(client: httpx.Client, z: int, x: int, y: int) -> bytes | None
                 _TILE_CACHE.move_to_end(key)
                 return hit
     url = ESRI_TILE_URL.format(z=z, x=x, y=y)
-    for attempt in range(2):
+    for attempt in range(3):
         try:
             r = client.get(url)
             if r.status_code == 200 and r.content:
@@ -201,8 +219,8 @@ def _download_tile(client: httpx.Client, z: int, x: int, y: int) -> bytes | None
                 return r.content
         except Exception:  # noqa: BLE001
             pass
-        if attempt == 0:
-            time.sleep(0.25)
+        if attempt < 2:
+            time.sleep(0.2 * (attempt + 1))
     return None
 
 
@@ -235,8 +253,8 @@ def fetch_esri_mosaic(
 
     own = client is None
     http = client or httpx.Client(
-        timeout=httpx.Timeout(10.0, connect=5.0),
-        headers={"User-Agent": "SiSFarm-SiSGeo/7"},
+        timeout=httpx.Timeout(12.0, connect=6.0),
+        headers={"User-Agent": "SiSFarm-SiSGeo"},
         limits=httpx.Limits(max_connections=TILE_WORKERS, max_keepalive_connections=TILE_WORKERS),
     )
     try:
@@ -247,8 +265,8 @@ def fetch_esri_mosaic(
             http.close()
 
     ok_count = sum(1 for b in raws if b is not None)
-    if ok_count < max(1, int(0.6 * len(coords))):
-        raise RuntimeError(f"Mosaico Esri incompleto ({ok_count}/{len(coords)} tiles).")
+    if ok_count < max(1, int(0.4 * len(coords))):
+        raise RuntimeError(f"Mosaico Esri incompleto ({ok_count}/{len(coords)} tiles, zoom {z}).")
 
     canvas = Image.new("RGB", (nx * 256, ny * 256), (120, 120, 110))
     for (tx, ty), blob in zip(coords, raws):
@@ -278,7 +296,8 @@ def fetch_esri_mosaic(
 
     mx0, my0 = _tile_xy_to_mercator(tx0 + px0 / 256.0, ty0 + py0 / 256.0, z)
     mx1, my1 = _tile_xy_to_mercator(tx0 + px1 / 256.0, ty0 + py1 / 256.0, z)
-    rgb = np.asarray(cropped, dtype=np.uint8)
+    rgb = np.asarray(cropped, dtype=np.uint8).copy()
+    del cropped, canvas, raws
     mpp = (mx1 - mx0) / max(rgb.shape[1], 1) * cos_lat  # metros reais no solo por pixel
 
     return {
@@ -358,91 +377,131 @@ def _box_std(arr: np.ndarray, radius: int, mean: np.ndarray | None = None) -> np
     return np.sqrt(np.maximum(m2 - m1 * m1, 0.0)).astype(np.float32)
 
 
-def compute_hi_feature_maps(rgb_u8: np.ndarray, mpp: float) -> list[np.ndarray]:
+def compute_hi_feature_maps(
+    rgb_u8: np.ndarray,
+    mpp: float,
+    idx_2d: tuple[np.ndarray, np.ndarray] | None = None,
+) -> list[np.ndarray]:
     """Calcula os 21 mapas de atributos visuais de alta resolução sobre um recorte RGB da Esri.
 
-    Usada de forma idêntica na inferência (mosaico completo) e no treino nacional (tiles individuais) para
-    garantir alinhamento exato das features.
+    Quando `idx_2d` é passado (inferência na grade 10 m), cada canal de alta resolução é amostrado imediatamente
+    e liberado da RAM antes do próximo cálculo — derrubando o pico de memória em ~10× (cabe folgado no Render 512 MB).
     """
-    rgb = rgb_u8.astype(np.float32) * (1.0 / 255.0)
+    take = (lambda arr: arr[idx_2d].copy()) if idx_2d is not None else (lambda arr: arr)
     mpp = max(float(mpp), 0.5)
-    r, g, b = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
-
-    # 1) Cor perceptual + índices espectrais RGB agronômicos
-    lum = (0.299 * r + 0.587 * g + 0.114 * b).astype(np.float32)
-    a_rg = (r - g).astype(np.float32)
-    b_yb = (0.5 * (r + g) - b).astype(np.float32)
-    cmax = np.maximum(np.maximum(r, g), b)
-    cmin = np.minimum(np.minimum(r, g), b)
-    sat = ((cmax - cmin) / np.maximum(cmax, 1e-4)).astype(np.float32)
-
-    exg = (2.0 * g - r - b).astype(np.float32)
-    vari = np.clip((g - r) / np.maximum(g + r - b + 0.08, 0.05), -1.5, 1.5).astype(np.float32)
-    gli = np.clip((2.0 * g - r - b) / np.maximum(2.0 * g + r + b + 0.05, 0.05), -1.0, 1.0).astype(np.float32)
-    red_soil = np.clip((r - g) / np.maximum(r + g + 0.05, 0.05), -1.0, 1.0).astype(np.float32)
-    water_idx = np.clip((b - r) / np.maximum(b + r + 0.05, 0.05), -1.0, 1.0).astype(np.float32)
-    dark_green = (exg * (1.0 - lum)).astype(np.float32)
-
-    # 2) Rugosidade multi-escala (3 m, 9 m, 21 m) + micro-sombras de copa + brilho de telhado
     r3 = max(1, int(round(1.5 / mpp)))
     r9 = max(2, int(round(4.5 / mpp)))
     r21 = max(4, int(round(10.5 / mpp)))
     r10 = max(1, int(round(4.0 / mpp)))
 
+    r = rgb_u8[:, :, 0].astype(np.float32) * np.float32(1.0 / 255.0)
+    g = rgb_u8[:, :, 1].astype(np.float32) * np.float32(1.0 / 255.0)
+    b = rgb_u8[:, :, 2].astype(np.float32) * np.float32(1.0 / 255.0)
+
+    # 1) Cor perceptual + índices espectrais (amostra e descarta imediatamente cada plano intermediário!)
+    lum = (np.float32(0.299) * r + np.float32(0.587) * g + np.float32(0.114) * b)
+    exg = (np.float32(2.0) * g - r - b)
+
+    out_a_rg = take(_box_mean(r - g, r10))
+    out_b_yb = take(_box_mean(np.float32(0.5) * (r + g) - b, r10))
+    cmax = np.maximum(np.maximum(r, g), b)
+    cmin = np.minimum(np.minimum(r, g), b)
+    sat = (cmax - cmin) / np.maximum(cmax, np.float32(1e-4))
+    del cmax, cmin
+    out_sat = take(_box_mean(sat, r10))
+
+    bright_px = ((lum > np.float32(0.72)) & (sat < np.float32(0.16))).astype(np.float32)
+    del sat
+    out_bright = take(_box_mean(bright_px, r9))
+    del bright_px
+
+    out_vari = take(_box_mean(np.clip((g - r) / np.maximum(g + r - b + np.float32(0.08), np.float32(0.05)), -1.5, 1.5), r10))
+    out_gli = take(_box_mean(np.clip(exg / np.maximum(np.float32(2.0) * g + r + b + np.float32(0.05), np.float32(0.05)), -1.0, 1.0), r10))
+    out_red = take(_box_mean(np.clip((r - g) / np.maximum(r + g + np.float32(0.05), np.float32(0.05)), -1.0, 1.0), r10))
+    out_water = take(_box_mean(np.clip((b - r) / np.maximum(b + r + np.float32(0.05), np.float32(0.05)), -1.0, 1.0), r10))
+    del r, g, b
+    out_dark_green = take(_box_mean(exg * (np.float32(1.0) - lum), r10))
+
+    # 2) Rugosidade multi-escala (3 m, 9 m, 21 m) + micro-sombras de copa
     lum_m10 = _box_mean(lum, r10)
+    out_lum = take(lum_m10)
+    out_std_3 = take(_box_std(lum, r3))
+    out_std_9 = take(_box_std(lum, r9, mean=lum_m10 if r9 == r10 else None))
+    del lum_m10
+
     lum_m21 = _box_mean(lum, r21)
-    exg_m10 = _box_mean(exg, r10)
+    out_std_21 = take(_box_std(lum, r21, mean=lum_m21))
+    shadow_px = (lum < (lum_m21 - np.float32(0.065))).astype(np.float32)
+    del lum_m21
+    out_shadow = take(_box_mean(shadow_px, r9))
+    del shadow_px
 
-    std_3 = _box_std(lum, r3)
-    std_9 = _box_std(lum, r9, mean=lum_m10 if r9 == r10 else None)
-    std_21 = _box_std(lum, r21, mean=lum_m21)
-    exg_std_9 = _box_std(exg, r9, mean=exg_m10 if r9 == r10 else None)
-
-    shadow_frac = _box_mean((lum < (lum_m21 - 0.065)).astype(np.float32), r9)
-    bright_frac = _box_mean(((lum > 0.72) & (sat < 0.16)).astype(np.float32), r9)
-
-    # 3) Gradiente + Structure Tensor direcional (luminância + canal verde ExG para fileiras de café/citros!)
+    # 3) Gradiente + Structure Tensor direcional na luminância
     lum_pad = np.pad(lum, 1, mode="edge")
-    gx = (lum_pad[1:-1, 2:] - lum_pad[1:-1, :-2]) * 0.5
-    gy = (lum_pad[2:, 1:-1] - lum_pad[:-2, 1:-1]) * 0.5
-    grad_mean = _box_mean(np.hypot(gx, gy).astype(np.float32), r9)
+    del lum
+    gx = (lum_pad[1:-1, 2:] - lum_pad[1:-1, :-2]) * np.float32(0.5)
+    gy = (lum_pad[2:, 1:-1] - lum_pad[:-2, 1:-1]) * np.float32(0.5)
+    del lum_pad
 
-    jxx_9, jyy_9, jxy_9 = _box_mean(gx * gx, r9), _box_mean(gy * gy, r9), _box_mean(gx * gy, r9)
-    coh_9 = (np.hypot(jxx_9 - jyy_9, 2.0 * jxy_9) / (jxx_9 + jyy_9 + 1e-5)).astype(np.float32)
+    grad_mean = _box_mean(np.hypot(gx, gy), r9)
+    out_grad = take(grad_mean)
 
-    jxx_21, jyy_21, jxy_21 = _box_mean(gx * gx, r21), _box_mean(gy * gy, r21), _box_mean(gx * gy, r21)
-    coh_21 = (np.hypot(jxx_21 - jyy_21, 2.0 * jxy_21) / (jxx_21 + jyy_21 + 1e-5)).astype(np.float32)
-    row_strength = (coh_21 * grad_mean).astype(np.float32)
+    jxx_9 = _box_mean(gx * gx, r9)
+    jyy_9 = _box_mean(gy * gy, r9)
+    jxy_9 = _box_mean(gx * gy, r9)
+    out_coh_9 = take(np.hypot(jxx_9 - jyy_9, np.float32(2.0) * jxy_9) / (jxx_9 + jyy_9 + np.float32(1e-5)))
+    del jxx_9, jyy_9, jxy_9
 
-    # Coerência direcional no canal ExG (imune a estradas/cercas marrons — responde especificamente a fileiras vegetadas)
+    jxx_21 = _box_mean(gx * gx, r21)
+    jyy_21 = _box_mean(gy * gy, r21)
+    jxy_21 = _box_mean(gx * gy, r21)
+    del gx, gy
+    coh_21 = np.hypot(jxx_21 - jyy_21, np.float32(2.0) * jxy_21) / (jxx_21 + jyy_21 + np.float32(1e-5))
+    del jxx_21, jyy_21, jxy_21
+    out_coh_21 = take(coh_21)
+    out_row = take(coh_21 * grad_mean)
+    del coh_21, grad_mean
+
+    # 4) ExG média, rugosidade e coerência direcional (fileiras vegetadas de café/citros)
+    exg_m10 = _box_mean(exg, r10)
+    out_exg = take(exg_m10)
+    out_exg_std_9 = take(_box_std(exg, r9, mean=exg_m10 if r9 == r10 else None))
+    del exg_m10
+
     exg_pad = np.pad(exg, 1, mode="edge")
-    egx = (exg_pad[1:-1, 2:] - exg_pad[1:-1, :-2]) * 0.5
-    egy = (exg_pad[2:, 1:-1] - exg_pad[:-2, 1:-1]) * 0.5
-    ejxx, ejyy, ejxy = _box_mean(egx * egx, r21), _box_mean(egy * egy, r21), _box_mean(egx * egy, r21)
-    coh_exg_21 = (np.hypot(ejxx - ejyy, 2.0 * ejxy) / (ejxx + ejyy + 1e-5)).astype(np.float32)
+    del exg
+    egx = (exg_pad[1:-1, 2:] - exg_pad[1:-1, :-2]) * np.float32(0.5)
+    egy = (exg_pad[2:, 1:-1] - exg_pad[:-2, 1:-1]) * np.float32(0.5)
+    del exg_pad
+    ejxx = _box_mean(egx * egx, r21)
+    ejyy = _box_mean(egy * egy, r21)
+    ejxy = _box_mean(egx * egy, r21)
+    del egx, egy
+    out_coh_exg_21 = take(np.hypot(ejxx - ejyy, np.float32(2.0) * ejxy) / (ejxx + ejyy + np.float32(1e-5)))
+    del ejxx, ejyy, ejxy
 
     return [
-        lum_m10,                  # 0: lum
-        _box_mean(a_rg, r10),     # 1: a_rg
-        _box_mean(b_yb, r10),     # 2: b_yb
-        _box_mean(sat, r10),      # 3: sat
-        exg_m10,                  # 4: exg
-        _box_mean(vari, r10),     # 5: vari
-        _box_mean(gli, r10),      # 6: gli
-        _box_mean(red_soil, r10), # 7: red_soil
-        _box_mean(water_idx, r10),# 8: water_idx
-        _box_mean(dark_green, r10),# 9: dark_green
-        std_3,                    # 10: std_3
-        std_9,                    # 11: std_9 (já suavizado em r9 ≈ 9m)
-        std_21,                   # 12: std_21
-        exg_std_9,                # 13: exg_std_9
-        shadow_frac,              # 14: shadow_frac
-        bright_frac,              # 15: bright_frac
-        grad_mean,                # 16: grad_mean
-        coh_9,                    # 17: coh_9
-        coh_21,                   # 18: coh_21
-        row_strength,             # 19: row_strength
-        coh_exg_21,               # 20: coh_exg_21
+        out_lum,        # 0: lum
+        out_a_rg,       # 1: a_rg
+        out_b_yb,       # 2: b_yb
+        out_sat,        # 3: sat
+        out_exg,        # 4: exg
+        out_vari,       # 5: vari
+        out_gli,        # 6: gli
+        out_red,        # 7: red_soil
+        out_water,      # 8: water_idx
+        out_dark_green, # 9: dark_green
+        out_std_3,      # 10: std_3
+        out_std_9,      # 11: std_9
+        out_std_21,     # 12: std_21
+        out_exg_std_9,  # 13: exg_std_9
+        out_shadow,     # 14: shadow_frac
+        out_bright,     # 15: bright_frac
+        out_grad,       # 16: grad_mean
+        out_coh_9,      # 17: coh_9
+        out_coh_21,     # 18: coh_21
+        out_row,        # 19: row_strength
+        out_coh_exg_21, # 20: coh_exg_21
     ]
 
 
@@ -457,19 +516,17 @@ def extract_esri_features_10m(
     worldcover: np.ndarray | None = None,
 ) -> tuple[np.ndarray, dict[str, np.ndarray]]:
     """Extrai 35 (ou 51 com ESA WorldCover 10 m) atributos visuais de alta resolução + dossel na grade 10 m `(fh, fw)`."""
-    hi_planes = compute_hi_feature_maps(mosaic["rgb"], mosaic["mpp"])
-
-    # 4) Amostra na grade 10 m WGS84 via Web Mercator vetorizado
+    # Calcula a grade de amostragem 10 m ANTES para rodar `compute_hi_feature_maps` em modo streaming de baixa memória!
     lons = left + (np.arange(fw, dtype=np.float64) + 0.5) * fstep
     lats = top - (np.arange(fh, dtype=np.float64) + 0.5) * fstep
     mx, _ = at.lonlat_to_web_mercator(lons, np.zeros_like(lons))
     _, my = at.lonlat_to_web_mercator(np.zeros_like(lats), lats)
-    h_hi, w_hi = hi_planes[0].shape
+    h_hi, w_hi = mosaic["rgb"].shape[:2]
     cx = np.clip(np.floor((mx - mosaic["mx0"]) / max(mosaic["mx1"] - mosaic["mx0"], 1e-6) * w_hi).astype(np.int64), 0, w_hi - 1)
     cy = np.clip(np.floor((mosaic["my0"] - my) / max(mosaic["my0"] - mosaic["my1"], 1e-6) * h_hi).astype(np.int64), 0, h_hi - 1)
     idx_2d = np.ix_(cy, cx)
 
-    g10 = [plane[idx_2d] for plane in hi_planes]
+    g10 = compute_hi_feature_maps(mosaic["rgb"], mosaic["mpp"], idx_2d=idx_2d)
     # Contexto espacial 30 m e 50 m diretamente na grade 10 m (custo ~0,01 s)
     lum_30 = _box_mean(g10[0], 1)
     exg_50 = _box_mean(g10[4], 2)
@@ -528,37 +585,47 @@ def extract_esri_features_10m(
         lon_grid,                               # 34: lon_norm
     ])
     wc_avail = worldcover is not None and worldcover.shape == (fh, fw)
-    if wc_avail:
-        wc_planes_oh = [(worldcover == code).astype(np.float32) for code in WC_CODES]
-        wc_planes_3x3 = [_box_mean_3x3(p) for p in wc_planes_oh]
-        g10.extend(wc_planes_oh)
-        g10.extend(wc_planes_3x3)
+    n_px = fh * fw
+    n_cols = 35 + (len(WC_CODES) * 2 if wc_avail else 0)
+    features = np.empty((n_px, n_cols), dtype=np.float32)
 
-    features = np.stack(g10, axis=-1).reshape(fh * fw, -1).astype(np.float32)
-
+    # Copia os canais auxiliares (usados no SLIC e nas regras físicas) antes de descartar `g10`
     aux = {
-        "lum": g10[0].ravel(),
-        "a_rg": g10[1].ravel(),
-        "b_yb": g10[2].ravel(),
-        "sat": g10[3].ravel(),
-        "exg": g10[4].ravel(),
-        "water_idx": g10[8].ravel(),
-        "std_9": g10[11].ravel(),
-        "shadow_frac": g10[14].ravel(),
-        "bright_frac": g10[15].ravel(),
-        "grad_mean": g10[16].ravel(),
-        "coh_21": g10[18].ravel(),
-        "row_strength": g10[19].ravel(),
-        "coh_exg_21": g10[20].ravel(),
+        "lum": g10[0].ravel().copy(),
+        "a_rg": g10[1].ravel().copy(),
+        "b_yb": g10[2].ravel().copy(),
+        "sat": g10[3].ravel().copy(),
+        "exg": g10[4].ravel().copy(),
+        "water_idx": g10[8].ravel().copy(),
+        "std_9": g10[11].ravel().copy(),
+        "shadow_frac": g10[14].ravel().copy(),
+        "bright_frac": g10[15].ravel().copy(),
+        "grad_mean": g10[16].ravel().copy(),
+        "coh_21": g10[18].ravel().copy(),
+        "row_strength": g10[19].ravel().copy(),
+        "coh_exg_21": g10[20].ravel().copy(),
         "chm_mean": cm.ravel(),
         "chm_p95": cp.ravel(),
         "chm_dense_3": chm_dense_2.ravel(),
         "chm_dense_5": chm_dense_5.ravel(),
         "cont_woody": cont_woody.ravel(),
-        "chm_avail": np.full(fh * fw, chm_avail, dtype=bool),
-        "wc_avail": np.full(fh * fw, wc_avail, dtype=bool),
-        "wc_crop": (worldcover == 40).ravel() if wc_avail else np.zeros(fh * fw, dtype=bool),
+        "chm_avail": np.full(n_px, chm_avail, dtype=bool),
+        "wc_avail": np.full(n_px, wc_avail, dtype=bool),
+        "wc_crop": (worldcover == 40).ravel() if wc_avail else np.zeros(n_px, dtype=bool),
     }
+
+    # Preenche `features` coluna a coluna descartando cada plano imediatamente (elimina pico duplo do np.stack)
+    for col_i, plane in enumerate(g10):
+        features[:, col_i] = plane.ravel()
+    del g10
+    if wc_avail:
+        col = 35
+        for code in WC_CODES:
+            oh = (worldcover == code).astype(np.float32)
+            features[:, col] = oh.ravel()
+            features[:, col + len(WC_CODES)] = _box_mean_3x3(oh).ravel()
+            del oh
+            col += 1
     return features, aux
 
 
@@ -612,6 +679,7 @@ def segment_superpixels_slic(
     xx_flat = xx_f.ravel()
 
     labels = np.zeros((fh, fw), dtype=np.int32)
+    f0, f1, f2, f3, f4 = feat[:, :, 0], feat[:, :, 1], feat[:, :, 2], feat[:, :, 3], feat[:, :, 4]
     for _ in range(iterations):
         best_dist = np.full((fh, fw), np.inf, dtype=np.float32)
         for dy in (-1, 0, 1):
@@ -619,10 +687,13 @@ def segment_superpixels_slic(
             for dx in (-1, 0, 1):
                 ngx = np.clip(base_gx + dx, 0, nx_c - 1)
                 cid = ngy * nx_c + ngx
-                diff = feat - cf[cid]
-                d_app = (diff * diff).sum(axis=2)
-                d_sp = (yy_f - cy[cid]) ** 2 + (xx_f - cx[cid]) ** 2
-                dist = d_app + sp_weight * d_sp
+                # Acumula canal a canal sem alocar buffer 3D (fh, fw, 5) — 5× menos pico de RAM
+                dist = (f0 - cf[cid, 0]) ** 2
+                dist += (f1 - cf[cid, 1]) ** 2
+                dist += (f2 - cf[cid, 2]) ** 2
+                dist += (f3 - cf[cid, 3]) ** 2
+                dist += (f4 - cf[cid, 4]) ** 2
+                dist += np.float32(sp_weight) * ((yy_f - cy[cid]) ** 2 + (xx_f - cx[cid]) ** 2)
                 better = dist < best_dist
                 best_dist = np.where(better, dist, best_dist)
                 labels = np.where(better, cid, labels)
@@ -686,27 +757,32 @@ def _fit_local_ridge_prototypes(
 
     w_mat = weights[:-1].astype(np.float32)
     b_vec = weights[-1].astype(np.float32)
-    x_f32 = x_std.astype(np.float32, copy=False)
-    logits_ridge = (x_f32 @ w_mat + b_vec) * np.float32(3.2)
-    logits_ridge -= logits_ridge.max(axis=1, keepdims=True)
-    p_ridge = np.exp(logits_ridge)
-    p_ridge /= np.maximum(p_ridge.sum(axis=1, keepdims=True), 1e-9)
-
     # 2) Protótipos normalizados por cosseno (robusto a caudas longas, em float32)
     protos = np.zeros((c, d), dtype=np.float32)
     for local_i in range(c):
         m = x_tr[y_tr == local_i].mean(axis=0).astype(np.float32)
         protos[local_i] = m / max(float(np.linalg.norm(m)), 1e-6)
-    x_norm = x_f32 / np.maximum(np.linalg.norm(x_f32, axis=1, keepdims=True), 1e-6)
-    logits_cos = (x_norm @ protos.T) * np.float32(4.5)
-    logits_cos -= logits_cos.max(axis=1, keepdims=True)
-    p_cos = np.exp(logits_cos)
-    p_cos /= np.maximum(p_cos.sum(axis=1, keepdims=True), 1e-9)
 
-    p_comb = np.float32(0.65) * p_ridge + np.float32(0.35) * p_cos
-    out = np.zeros((len(x_std), len(V7_CLASSES)), dtype=np.float32)
-    for local_i, cls_id in enumerate(active):
-        out[:, cls_id] = p_comb[:, local_i]
+    # Inferência em mini-batches de 32k px para manter pico de RAM mínimo no servidor Web
+    n_all = len(x_std)
+    out = np.zeros((n_all, len(V7_CLASSES)), dtype=np.float32)
+    for start in range(0, n_all, _INFER_BATCH):
+        end = min(start + _INFER_BATCH, n_all)
+        xb_f = x_std[start:end].astype(np.float32, copy=False)
+        logits_r = (xb_f @ w_mat + b_vec) * np.float32(3.2)
+        logits_r -= logits_r.max(axis=1, keepdims=True)
+        pr = np.exp(logits_r)
+        pr /= np.maximum(pr.sum(axis=1, keepdims=True), 1e-9)
+
+        xn = xb_f / np.maximum(np.linalg.norm(xb_f, axis=1, keepdims=True), 1e-6)
+        logits_c = (xn @ protos.T) * np.float32(4.5)
+        logits_c -= logits_c.max(axis=1, keepdims=True)
+        pc = np.exp(logits_c)
+        pc /= np.maximum(pc.sum(axis=1, keepdims=True), 1e-9)
+
+        p_comb = np.float32(0.65) * pr + np.float32(0.35) * pc
+        for local_i, cls_id in enumerate(active):
+            out[start:end, cls_id] = p_comb[:, local_i]
     return out, active
 
 
@@ -808,12 +884,16 @@ def classify_esri_scene(
     seeds[i_wat] = seed_wat
     seeds[i_bld] = seed_bld
 
-    # Padroniza features da cena para a adaptação local
+    # Padroniza features da cena in-place para a adaptação local (zero cópia extra na RAM)
     mu = features.mean(axis=0, keepdims=True)
-    sd = np.maximum(features.std(axis=0, keepdims=True), 1e-4)
-    x_std = np.clip((features - mu) / sd, -4.5, 4.5)
+    sd = np.maximum(features.std(axis=0, keepdims=True), np.float32(1e-4))
+    x_std = features if features.flags.writeable else features.copy()
+    x_std -= mu
+    x_std /= sd
+    np.clip(x_std, -4.5, 4.5, out=x_std)
 
     p_local, active = _fit_local_ridge_prototypes(x_std, seeds)
+    del x_std
 
     if has_nat and len(active) >= 2:
         # Ensemble 60% Modelo Nacional Esri+CHM + 40% Adaptação Local à iluminação da cena
@@ -981,12 +1061,12 @@ def check_land_use_v7(geometry: Any, options: frozenset[str] = frozenset()) -> d
         or fetch_worldcover_10m is not _ORIG_FETCH_WC
     )
 
-    # Pré-calcula a grade determinística de 30 m / 10 m para disparar TODOS os 4 downloads em paralelo no t=0!
+    # Pré-calcula a grade determinística de 30 m / 10–15–30 m para disparar TODOS os 4 downloads em paralelo no t=0!
     step_est = aa.MAPBIOMAS_STEP
     col0, row0 = math.floor(west / step_est), math.floor(-north / step_est)
     w_est, h_est = math.ceil(east / step_est) - col0, math.ceil(-south / step_est) - row0
     left_est, top_est = col0 * step_est, -row0 * step_est
-    factor_est = ac.FACTOR if w_est * h_est * ac.FACTOR * ac.FACTOR <= ac.MAX_FINE_PX else 1
+    factor_est = _pick_v7_factor(w_est, h_est)
     fw_est, fh_est, fstep_est = w_est * factor_est, h_est * factor_est, step_est / factor_est
 
     # Etapa 1: baixa em paralelo mapa base + mosaico Esri + Dossel 10 m + ESA WorldCover 10 m (~1,2–2,5 s total!)
@@ -1001,7 +1081,7 @@ def check_land_use_v7(geometry: Any, options: frozenset[str] = frozenset()) -> d
         base = f_base.result()
         grid, width, height = base["grid"], base["width"], base["height"]
         left, top, step = base["left"], base["top"], base["step"]
-        factor = ac.FACTOR if width * height * ac.FACTOR * ac.FACTOR <= ac.MAX_FINE_PX else 1
+        factor = _pick_v7_factor(width, height)
         fw, fh, fstep = width * factor, height * factor, step / factor
         inside_30 = ac._rasterize_geojson_to_grid(shape, width, height, left, top, step)
         inside_10 = ac._rasterize_geojson_to_grid(shape, fw, fh, left, top, fstep)
@@ -1015,16 +1095,23 @@ def check_land_use_v7(geometry: Any, options: frozenset[str] = frozenset()) -> d
         )
 
     # Etapa 2: atributos multi-escala + SLIC + classificação local em NumPy puro
+    esri_meta = {
+        "esri_zoom": mosaic["zoom"],
+        "esri_mpp": round(float(mosaic["mpp"]), 2),
+        "esri_tiles": mosaic["tiles"],
+        "esri_elapsed_s": mosaic["elapsed_s"],
+    }
     features, aux = extract_esri_features_10m(mosaic, left, top, fstep, fw, fh, canopy=canopy, worldcover=worldcover)
+    del mosaic  # libera o mosaico RGB imediatamente antes do classificador!
     probs, _labels, clf_meta = classify_esri_scene(features, aux, grid, width, height, factor, inside_10)
-    engine = probabilities_to_engine_bytes(
-        probs, grid, width, height, factor,
-        wc_crop=aux["wc_crop"] if bool(aux["wc_avail"][0]) else None,
-    )
+    wc_crop = aux["wc_crop"] if bool(aux["wc_avail"][0]) else None
+    del features, aux, _labels
+    engine = probabilities_to_engine_bytes(probs, grid, width, height, factor, wc_crop=wc_crop)
 
     # Sinais de pomar para o cruzamento (vetorizado em NumPy: < 0,002 s mesmo em 4.000 ha!)
     i_per = _V7_INDEX["lavoura_perene"]
     per_hint = probs[:, i_per] >= 0.35
+    del probs, wc_crop
     signs_lut = np.array(
         [(ac.EV_PERENNIAL if c in ac.PERENNIAL_MB else 0) | (ac.EV_HISTORY if c in ac.ANTHROPIC_MB else 0) for c in range(256)],
         dtype=np.uint8,
@@ -1034,6 +1121,8 @@ def check_land_use_v7(geometry: Any, options: frozenset[str] = frozenset()) -> d
     base_ev = signs_lut[grid_30[np.minimum(height - 1, yy_10 // factor), np.minimum(width - 1, xx_10 // factor)]]
     ev_arr = np.where(per_hint, base_ev | np.uint8(ac.EV_STABLE | ac.EV_HISTORY), base_ev).astype(np.uint8)
     evidence = bytearray(ev_arr.tobytes())
+    del per_hint, grid_30, yy_10, xx_10, base_ev, ev_arr
+    gc.collect()
 
     no_dw = bytes(fw * fh)
     result = ac.cross(
@@ -1057,10 +1146,7 @@ def check_land_use_v7(geometry: Any, options: frozenset[str] = frozenset()) -> d
         "fontes": fontes,
         "fontes_faltando": [] if base["key"] == "mapbiomas" else ["mapbiomas"],
         "classifier": "motor_esri_local_slic",
-        "esri_zoom": mosaic["zoom"],
-        "esri_mpp": round(float(mosaic["mpp"]), 2),
-        "esri_tiles": mosaic["tiles"],
-        "esri_elapsed_s": mosaic["elapsed_s"],
+        **esri_meta,
         "superpixels": clf_meta["superpixels"],
         "seed_classes": clf_meta["seed_classes"],
         "base": base["key"],
