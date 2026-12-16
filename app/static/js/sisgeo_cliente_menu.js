@@ -3,6 +3,13 @@
   const nav = document.querySelector('[data-cm]');
   if (!nav) return;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // menu preso no alto ao rolar: a sombra aparece só quando a página passa por baixo dele
+  const marco = document.createElement('div');
+  marco.setAttribute('aria-hidden', 'true');
+  nav.before(marco);
+  const preso = () => nav.classList.toggle('is-preso', marco.getBoundingClientRect().top < nav.getBoundingClientRect().top - 1);
+  addEventListener('scroll', preso, { capture: true, passive: true });
+  preso();
   const estreito = () => matchMedia('(max-width: 899px)').matches;
   const veu = document.querySelector('[data-cm-veu]');
   const res = document.querySelector('[data-cm-res]');

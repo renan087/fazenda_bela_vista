@@ -1,6 +1,6 @@
 /* SiSGeo · Menu do cliente (prefixo cm-): faixa com as seções do cliente e o resumo dele numa gaveta. */
 .cm,.cm *,.cm-res,.cm-res *{box-sizing:border-box}
-.cm{position:relative;z-index:40;display:flex;align-items:center;gap:12px;padding:10px 24px;border-bottom:1px solid #E3E8E2;background:#FFFFFF;color:#16201A;font:400 14px/1.45 Inter,system-ui,sans-serif}
+.cm{position:sticky;top:68px;z-index:45;display:flex;align-items:center;gap:12px;padding:10px 24px;border-bottom:1px solid #E3E8E2;background:#FFFFFF;color:#16201A;font:400 14px/1.45 Inter,system-ui,sans-serif}
 .cm :is(a,button):focus-visible,.cm-res :is(a,button):focus-visible{outline:2px solid #446A36;outline-offset:2px}
 .cm button,.cm-res button{font-family:inherit;cursor:pointer}
 .cm-tabs{display:flex;align-items:center;gap:2px;min-width:0;padding:4px;border:1px solid #E8ECE6;border-radius:15px;background:#F3F5F2}
@@ -92,3 +92,8 @@
   .cm-tab.is-on{color:#294127}.cm-tab.is-on::after{transform:scaleX(1)}
 }
 @media (prefers-reduced-motion:reduce){.cm-pop,.cm-res,.cm-veu,.cm-tab,.cm-tab::after,.cm-tab>svg,.cm-cp>span,.cm-wa svg{transition:none!important}}
+/* o menu do cliente fica preso logo abaixo do topo ao rolar; uma sombra leve aparece quando a página passa por baixo */
+.cm.is-preso{box-shadow:0 6px 16px rgba(15,21,19,.06)}
+.cm{transition:box-shadow .2s ease}
+@media (max-width:1023px){.cm{top:60px}}
+@media (prefers-reduced-motion:reduce){.cm{transition:none}}
