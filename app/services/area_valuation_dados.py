@@ -163,6 +163,9 @@ def read(db: Session, scope: Any, property_id: Any, *, upload: bytes | None = No
     except cr.CertidaoError as exc:
         raise AreaRecordError(str(exc)) from exc
     r["fonte"] = meta
+    from app.services.area_records import fill_registry_from_certidao
+
+    fill_registry_from_certidao(prop, r)  # livro, folha e data do registro entram no cadastro se estavam vazios
     v = av.current(db, scope, prop, create=True)
     d = dict(v.data or {})
     d["leitura"] = r

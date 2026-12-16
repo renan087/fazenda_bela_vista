@@ -88,6 +88,74 @@ def clean_parcels(value: Any) -> list[dict]:
     return out
 
 
+_REGISTRY_FORM = {"registration_book": "book", "registration_sheet": "sheet", "registration_date": "date"}
+
+
+def _main_parcel(prop: AreaProperty, registration: str = "", create: bool = False) -> tuple[list[dict], dict | None]:
+    """A linha das matrículas que corresponde à matrícula informada (ou à principal do imóvel)."""
+    rows = [dict(r) for r in (prop.parcels or []) if isinstance(r, dict)]
+    num = digits(registration or prop.registration or "")
+    row = next((r for r in rows if num and digits(r.get("registration")) == num), None)
+    if row is None and len(rows) == 1 and not registration:
+        row = rows[0]
+    if row is None and create and (registration or prop.registration):
+        row = {k: "" for k in _PARCEL_KEYS}
+        row.update(registration=_clean(registration or prop.registration, 60), office=_clean(prop.registry_office, 180))
+        principal = not registration or not prop.registration or digits(registration) == digits(prop.registration)
+        rows.insert(0, row) if principal else rows.append(row)  # outra matrícula do mesmo imóvel vira mais uma parcela
+    return rows, row
+
+
+def registry_fields(prop: AreaProperty) -> dict[str, str]:
+    """Livro, folha e data do registro da matrícula principal (vão no cadastro e no contrato de cessão)."""
+    _, row = _main_parcel(prop)
+    return {form: str((row or {}).get(key) or "") for form, key in _REGISTRY_FORM.items()}
+
+
+def fill_registry(prop: AreaProperty, *, registration: str = "", book: str = "", sheet: str = "", date: str = "", office: str = "",
+                  only_empty: bool = True) -> bool:
+    """Guarda livro, folha, data do registro e cartório na linha da matrícula. Vindo da leitura de uma certidão,
+    só preenche o que ainda está vazio (o que a pessoa digitou não é trocado). Devolve se mudou algo."""
+    values = {"book": book, "sheet": sheet, "date": date, "office": office}
+    values = {k: _clean(v, _PARCEL_KEYS[k]) for k, v in values.items() if v is not None}
+    if not any(values.values()) and only_empty:
+        return False
+    rows, row = _main_parcel(prop, registration, create=True)
+    if row is None:
+        return False
+    changed = False
+    for key, value in values.items():
+        if key == "office" and not value:
+            continue
+        if only_empty and (row.get(key) or not value):
+            continue
+        if row.get(key, "") != value:
+            row[key] = value
+            changed = True
+    if changed:
+        prop.parcels = clean_parcels(rows) or None
+    return changed
+
+
+def fill_registry_from_certidao(prop: AreaProperty, leitura: dict | None) -> bool:
+    """O que a certidão de inteiro teor trouxe (matrícula, livro, folha, data do registro e cartório) entra no cadastro
+    do imóvel só onde ainda está vazio. A data do registro é a do ato que transmitiu o imóvel aos proprietários atuais."""
+    r = leitura or {}
+    mat = str(r.get("matricula") or "").strip()
+    if not mat:
+        return False
+    changed = False
+    if not prop.registration:
+        prop.registration = _clean(mat, 120)
+        changed = True
+    if not prop.registry_office and r.get("cartorio"):
+        prop.registry_office = _clean(r.get("cartorio"), 180)
+        changed = True
+    data = str((r.get("transmissao") or {}).get("data") or "")
+    return fill_registry(prop, registration=mat, book=str(r.get("livro") or ""), sheet=str(r.get("folha") or ""),
+                         date=data if re.fullmatch(r"\d{2}/\d{2}/\d{4}", data) else "", office=str(r.get("cartorio") or "")) or changed
+
+
 def clean_activities(value: Any) -> str | None:
     from app.services.livestock import ACTIVITY_CODES
 
@@ -377,7 +445,11 @@ def save_property(db: Session, org_id: int | None, data: dict, user_email: str =
     if "car_number" in data:
         prop.car_number = _clean(data.get("car_number"), 80).upper()
     if "registration" in data:
-        prop.registration = _clean(data.get("registration"), 120)
+        antes, prop.registration = prop.registration or "", _clean(data.get("registration"), 120)
+        rows = [dict(r) for r in (prop.parcels or []) if isinstance(r, dict)]
+        if len(rows) == 1 and antes and digits(rows[0].get("registration")) == digits(antes) and prop.registration:
+            rows[0]["registration"] = _clean(prop.registration, 60)  # a matrícula trocada no cadastro vale também para o contrato
+            prop.parcels = rows
     if "notes" in data:
         prop.notes = str(data.get("notes") or "").strip()[:1500]
     if "access_route" in data:
@@ -387,6 +459,10 @@ def save_property(db: Session, org_id: int | None, data: dict, user_email: str =
     for key, limit in _TEXT_FIELDS.items():
         if key in data:
             setattr(prop, key, _clean(data.get(key), limit) or None)
+    if any(k in data for k in _REGISTRY_FORM):
+        if data.get("registration_date") and not re.fullmatch(r"\d{2}/\d{2}/\d{4}", str(data.get("registration_date")).strip()):
+            raise AreaRecordError("Confira a data do registro (dd/mm/aaaa).")
+        fill_registry(prop, only_empty=False, **{key: str(data.get(form) or "").strip() for form, key in _REGISTRY_FORM.items() if form in data})
     for key, number in areas.items():
         setattr(prop, key, number or None)
     if "activities" in data:
@@ -444,7 +520,7 @@ def property_dict(p: AreaProperty, clients: dict[int, AreaClient] | None = None,
         "legal_reserve_ha": p.legal_reserve_ha, "app_ha": p.app_ha,
         "activities": p.activities or "", "activities_label": activities_label(p.activities),
         "total_area_ha": p.declared_area_ha or p.area_ha,
-        "notes": p.notes or "", "access_route": p.access_route or "", "parcels": p.parcels or [], "area_ha": p.area_ha, "area_label": fmt_ha(p.area_ha, 4), "has_geometry": bool(p.geometry),
+        "notes": p.notes or "", "access_route": p.access_route or "", "parcels": p.parcels or [], **registry_fields(p), "area_ha": p.area_ha, "area_label": fmt_ha(p.area_ha, 4), "has_geometry": bool(p.geometry),
         "geometry_source": p.geometry_source or "", "reports": (reports or {}).get(p.id, 0),
         "analysis": (analyses or {}).get(p.id),  # última análise guardada: data e se ainda vale
     }

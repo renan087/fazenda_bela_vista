@@ -1,6 +1,6 @@
 {% extends "area_analysis_layout.html" %}
 {% block title %}{{ title }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=14"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_certidoes.css') }}?v=5"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_busca.css') }}?v=3"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_cessao.css') }}?v=4"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_documentos.css') }}?v=1">{% if ar_view == 'clientes' %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_clientes.css') }}?v=3">{% endif %}{% if ar_view == 'imoveis' and ar_owner %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_cliente_imoveis.css') }}?v=4">{% endif %}{% if (ar_view in ('documentos', 'contratos', 'analises') or (ar_view == 'laudos' and ar_owner)) %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_cliente_paginas.css') }}?v=2">{% endif %}{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=15"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_certidoes.css') }}?v=5"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_busca.css') }}?v=3"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_cessao.css') }}?v=4"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_documentos.css') }}?v=1">{% if ar_view == 'clientes' %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_clientes.css') }}?v=3">{% endif %}{% if ar_view == 'imoveis' and ar_owner %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_cliente_imoveis.css') }}?v=4">{% endif %}{% if (ar_view in ('documentos', 'contratos', 'analises') or (ar_view == 'laudos' and ar_owner)) %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_cliente_paginas.css') }}?v=2">{% endif %}{% endblock %}
 {% block body_class %} ax-rola{% endblock %}
 {% block content %}
 <style>
@@ -248,11 +248,11 @@ button.ri-li{cursor:pointer}a.ri-li:hover,button.ri-li:hover{background:var(--ri
 </div>
 <script type="application/json" id="ri-data">{{ ar_data|tojson }}</script>
 <script src="/static/js/sisgeo_endereco.js?v=4"></script>
-<script src="/static/js/sisgeo_imovel.js?v=13"></script>
+<script src="/static/js/sisgeo_imovel.js?v=14"></script>
 <script src="/static/js/sisgeo_busca.js?v=3"></script>
 <script src="/static/js/sisgeo_certidoes.js?v=15"></script>
 <script src="/static/js/sisgeo_cessao.js?v=4"></script>
 <script src="/static/js/sisgeo_documentos.js?v=1"></script>
 {% if ar_view == 'documentos' %}<script src="/static/js/sisgeo_cliente_docs.js?v=2"></script>{% elif ar_view == 'contratos' %}<script src="/static/js/sisgeo_cliente_contratos.js?v=2"></script>{% elif ar_view == 'analises' %}<script src="/static/js/sisgeo_cliente_analises.js?v=2"></script>{% elif ar_view == 'laudos' and ar_owner %}<script src="/static/js/sisgeo_cliente_laudos.js?v=1"></script>{% endif %}
-<script src="/static/js/area_records.js?v=48"></script>
+<script src="/static/js/area_records.js?v=49"></script>
 {% endblock %}

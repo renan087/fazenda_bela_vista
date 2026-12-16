@@ -301,8 +301,24 @@ def save(db: Session, scope: Any, property_id: Any, kind: str, pdf: bytes, *, by
     name = _file_name(kind, prop)
     v = record_version(db, org, prop.id, kind, pdf=pdf, file_name=name, by=by, fields=clean, read=read)  # antes: a anterior vira versão
     _set_current(db, org, prop.id, kind, pdf=pdf, file_name=name, by=by, fields=clean)
+    if base(kind) == "matricula":
+        _registry_from_pdf(prop, pdf)
     db.commit()
     return {"kind": kind, "label": label(kind), "version": v.version}
+
+
+def _registry_from_pdf(prop: Any, pdf: bytes) -> None:
+    """Certidão de inteiro teor guardada na ficha: livro, folha e data do registro entram no cadastro se estavam vazios.
+    Só o texto do PDF, sem OCR nem IA (rápido e sem custo); a pessoa confere e corrige no cadastro."""
+    from app.services import certidao_reader as cr
+    from app.services.area_records import fill_registry_from_certidao
+
+    try:
+        pages = cr._pdf_pages(pdf)
+        if sum(len(p) for p in pages) > 200:
+            fill_registry_from_certidao(prop, cr.parse(pages))
+    except Exception:  # leitura é ajuda: se falhar, o documento continua guardado
+        pass
 
 
 def _find_version(db: Session, org: int | None, property_id: int, kind: str, version: Any) -> AreaPropertyDocVersion:

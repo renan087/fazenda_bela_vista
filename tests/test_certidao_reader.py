@@ -231,3 +231,22 @@ def test_baixa_guarda_onde_esta_na_certidao():
     assert (b["baixa_ref"], b["baixa_pg"], b["baixa_data"], b["baixa_motivo"], b["baixa_aviso"]) == ("AV-21", 2, "05/06/2016", "por quitação", "")
     assert by["R-19"]["baixa_ref"] == "AV-27" and by["R-19"]["baixa_aviso"] == "A AV-27 cita o R-18; a cédula é do R-19"
     assert "baixa_ref" not in by["R-24"]
+
+
+def test_livro_folha_e_data_do_registro_vao_para_o_cadastro():
+    """Livro e folha separados, e a data do registro (ato que transmitiu aos atuais proprietários) preenchem o cadastro só onde está vazio."""
+    from types import SimpleNamespace
+
+    from app.services.area_records import fill_registry_from_certidao, registry_fields
+
+    r = cr.parse([PROSA], today=date(2026, 12, 15))
+    assert (r["livro"], r["folha"]) == ("2-AB", "114")
+    assert r["transmissao"]["data"] == "14/03/2009"
+    vazio = SimpleNamespace(registration="", registry_office="", parcels=None)
+    assert fill_registry_from_certidao(vazio, r)
+    assert vazio.registration == "10.001" and "VILA SERENA" in vazio.registry_office
+    assert registry_fields(vazio) == {"registration_book": "2-AB", "registration_sheet": "114", "registration_date": "14/03/2009"}
+    digitado = SimpleNamespace(registration="10001", registry_office="Cartório de Vila Serena",
+                               parcels=[{"name": "", "registration": "10001", "book": "2-X", "sheet": "", "date": "", "office": "Cartório de Vila Serena"}])
+    fill_registry_from_certidao(digitado, r)
+    assert registry_fields(digitado) == {"registration_book": "2-X", "registration_sheet": "114", "registration_date": "14/03/2009"}

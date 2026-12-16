@@ -278,3 +278,14 @@ def test_resumo_do_cliente_tem_menu_e_dados_do_cadastro_para_copiar(conta):
     assert "Estado civil: Casada" in page
     # Editar cadastro abre o formulário na própria página: os dados do cliente e o que carregar vão junto
     assert "data-cm-editar" in page and "data-cm-cliente" in page and "/static/js/sisgeo_imovel.js" in page and 'data-csrf="' in page
+
+
+def test_cadastro_do_imovel_guarda_livro_folha_e_data_do_registro(conta):
+    """Livro, folha e data do registro no cadastro do imóvel vão para a linha da matrícula, que o contrato de cessão usa."""
+    pid = conta.post("/sisgeo/imoveis/salvar", name="Fazenda Água Limpa", registration="1.234", registry_office="Cartório de Piatã",
+                     registration_book="2-T", registration_sheet="88", registration_date="20/03/2017").json()["id"]
+    p = next(x for x in conta.post("/sisgeo/imoveis/salvar", id=str(pid), registration="1.235").json()["data"]["properties"] if x["id"] == pid)
+    assert p["parcels"] == [{"name": "", "registration": "1.235", "book": "2-T", "sheet": "88", "date": "20/03/2017", "office": "Cartório de Piatã"}]
+    assert (p["registration_book"], p["registration_sheet"], p["registration_date"]) == ("2-T", "88", "20/03/2017")
+    erro = conta.post("/sisgeo/imoveis/salvar", id=str(pid), registration_date="2017")
+    assert erro.status_code == 422 and "data do registro" in erro.json()["message"]

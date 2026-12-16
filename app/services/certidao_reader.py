@@ -744,7 +744,7 @@ def parse(pages: list[str], *, today: date | None = None) -> dict[str, Any]:
         "matricula": mat,
         "cnm": "",
         "denominacao": _denominacao(abertura), "municipio": _municipio(abertura), "area_ha": 0.0,
-        "cartorio": "", "livro_folha": "", "aberta_em": "", "ccir": "", "car": "", "certificacao": "",
+        "cartorio": "", "livro_folha": "", "livro": "", "folha": "", "aberta_em": "", "ccir": "", "car": "", "certificacao": "",
         "georreferenciada": False, "vertices": 0, "confrontantes": [], "lados": {},
         "transmissao": None, "onus": [], "fecho": None, "avisos": [], "rl": None, "geo": None, "atos": len(acts), "pages": len(pages),
     }
@@ -763,6 +763,8 @@ def parse(pages: list[str], *, today: date | None = None) -> dict[str, Any]:
     if lv or fl:
         parts = ([f"Livro {_sp(lv.group(1)).replace(' ', '')}"] if lv else []) + ([f"{'ficha' if fl.group(1).upper().startswith('FI') else 'fl.'} {fl.group(2)}"] if fl else [])
         out["livro_folha"] = " · ".join(parts)
+        out["livro"] = _sp(lv.group(1)).replace(" ", "") if lv else ""
+        out["folha"] = fl.group(2) if fl else ""
     ab = re.search(r"(?:DATA\s+DA\s+ABERTURA|aberta\s+em|matr[íi]cula\s+aberta[^\d]{0,20})\s*:?\s*" + DATE_RE, text, F)
     out["aberta_em"] = br(_date(ab.group(1)) if ab else _first_date(abertura))
     ccirs = [(m.start(), m.group(1)) for m in re.finditer(r"(?<!\d)(\d{3}\.\d{3}\.\d{3}\.\d{3}-\d)(?!\d)", text)]

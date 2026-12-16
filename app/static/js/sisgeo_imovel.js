@@ -106,6 +106,8 @@ window.SisgeoImovel = (() => {
   const camposRegistro = (v, doCar) => campo('ccir_number', 'CCIR', v.ccir_number, { doCar, ajuda: 'Certificado de Cadastro de Imóvel Rural, emitido pelo Incra.', attrs: 'maxlength="80" placeholder="000.000.000.000-0" autocomplete="off"' })
     + campo('itr_number', 'ITR / NIRF / CIB', v.itr_number, { doCar, ajuda: 'Número do imóvel na Receita Federal.', attrs: 'maxlength="100" placeholder="0.000.000-0" autocomplete="off"' })
     + campo('registration', 'Matrícula', v.registration, { doCar, attrs: 'maxlength="120" placeholder="Número da matrícula" autocomplete="off"' })
+    // livro, folha e data do registro da matrícula: saem no contrato de cessão; a leitura da certidão preenche quando estão vazios
+    + `<div class="gi-g3">${campo('registration_book', 'Livro', v.registration_book, { attrs: 'maxlength="20" placeholder="Ex.: 2-VV" autocomplete="off"' })}${campo('registration_sheet', 'Folha', v.registration_sheet, { attrs: 'maxlength="20" placeholder="Ex.: 054" autocomplete="off"' })}${campo('registration_date', 'Data do registro', v.registration_date, { attrs: 'inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off" data-gi-data' })}</div>`
     + campo('registry_office', 'Cartório de registro', v.registry_office, { doCar, attrs: 'maxlength="180" placeholder="Ex.: Registro de Imóveis de…" autocomplete="off"' });
   const camposArea = (v, doCar) => `<div class="gi-g2">${campo('legal_reserve_ha', 'Reserva legal (ha)', v.legal_reserve_ha ? num4(v.legal_reserve_ha) : '', { doCar, ajuda: 'Conforme o recibo do CAR', attrs: haAttr })}${campo('app_ha', 'APP (ha)', v.app_ha ? num4(v.app_ha) : '', { doCar, ajuda: 'Conforme o recibo do CAR', attrs: haAttr })}</div>`;
   const camposAtividade = (v) => {
@@ -117,6 +119,7 @@ window.SisgeoImovel = (() => {
   // Liga máscaras, municípios e o botão Novo cliente de um trecho de formulário.
   const liga = (el, o = {}) => {
     el.querySelectorAll('[data-gi-ha]').forEach((i) => i.addEventListener('input', () => mascaraHa(i)));
+    el.querySelectorAll('[data-gi-data]').forEach((i) => i.addEventListener('input', () => mascaraData(i)));
     el.querySelectorAll('[data-gi-nome]').forEach(arrumaNome);
     const uf = el.querySelector('[data-gi-uf]');
     if (uf) {
