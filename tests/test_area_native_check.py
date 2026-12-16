@@ -68,19 +68,45 @@ def test_five_native_votes_turn_the_patch_into_native_vegetation():
 
 
 @pytest.mark.parametrize("answer", [
-    lambda n: {"classe": "aberta" if n % 5 == 0 else "nativa", "confianca": 0.9},  # um quadro discorda
-    lambda n: {"classe": "nativa", "confianca": 0.75},  # confiança baixa
+    lambda n: {"classe": "aberta", "confianca": 0.9},
+    lambda n: {"classe": "nativa", "confianca": 0.65},  # confiança baixa
     lambda n: {"classe": "incerto", "confianca": 0.9},
 ])
-def test_any_doubt_keeps_what_the_engine_said(answer):
+def test_without_a_majority_the_engine_keeps_what_it_said(answer):
     info, engine, _calls = _run(answer)
-    assert info["trocadas"] == 0 or info["trocadas"] < info["manchas"]
-    if info["trocadas"] == 0:
-        assert all(v >> 4 == aa.GROUP_INDEX["pastagem"] + 1 for v in engine)
+    assert info["trocadas"] == 0
+    assert all(v >> 4 == aa.GROUP_INDEX["pastagem"] + 1 for v in engine)
+
+
+def test_with_a_majority_only_the_part_near_the_native_frames_changes():
+    cells = [(x, y) for x in range(20) for y in range(10)]
+    points = [(10, 5), (1, 5), (19, 5), (10, 0), (10, 9)]
+    nat, opn = {"classe": "nativa", "confianca": 0.8}, {"classe": "aberta", "confianca": 0.8}
+    chosen = nc.native_cells(cells, points, [nat, opn, nat, nat, nat])
+    assert 0 < len(chosen) < len(cells)
+    assert (0, 5) not in chosen and (19, 5) in chosen
+    assert nc.native_cells(cells, points, [nat] * 5) == cells
+    assert nc.native_cells(cells, points, [nat] * 4) == []  # faltou um quadro
+
+
+def test_small_pasture_hole_inside_native_vegetation_is_filled():
+    names = area_model.model_classes()
+    width = height = 12
+    codes = bytearray([3] * (width * height))  # MapBiomas: mata
+    for y in (5, 6):
+        for x in (5, 6):
+            codes[y * width + x] = 15  # buraco de pasto de 4 células (~0,36 ha)
+    inside = bytes([1] * (width * height))
+    eng = bytearray((aa.GROUP_INDEX["pastagem"] + 1) * 16 + 12 if codes[(y // F) * width + x // F] == 15 else 0
+                    for y in range(height * F) for x in range(width * F))
+    prob = np.zeros((width * F * height * F, len(names)), dtype=np.float32)
+    filled = nc._fill_holes(eng, prob, names, bytes(codes), inside, width, height, F, 0.09)
+    assert filled == pytest.approx(0.36)
+    assert all(v >> 4 == aa.GROUP_INDEX["vegetacao"] + 1 for v in eng if v)
 
 
 def test_patches_with_low_vegetation_chance_are_not_asked():
-    info, engine, calls = _run(lambda n: {"classe": "nativa", "confianca": 0.95}, veg_chance=0.2)
+    info, engine, calls = _run(lambda n: {"classe": "nativa", "confianca": 0.95}, veg_chance=0.05)
     assert info["manchas"] == 0 and not calls
 
 
@@ -101,8 +127,14 @@ def test_big_areas_are_split_in_blocks_and_capped():
     assert all(len(p) >= nc.MIN_CELLS for p in patches)
 
 
-def test_is_native_needs_every_vote():
-    yes = {"classe": "nativa", "confianca": 0.8}
-    assert nc.is_native([yes] * 5)
-    assert not nc.is_native([yes] * 4)
-    assert not nc.is_native([yes] * 4 + [{"classe": "nativa", "confianca": 0.79}])
+def test_engine_only_asks_inside_the_caatinga(monkeypatch):
+    from app.services import area_check, area_vision_ai
+
+    monkeypatch.setattr(area_vision_ai, "resolve_vision_ai_config", lambda: ("chave", "claude-haiku-5-5", ""))
+    called = []
+    monkeypatch.setattr(nc, "apply", lambda *a, **k: called.append(1) or {"manchas": 0})
+    grid, inside, reading, engine = _scene()
+    monkeypatch.setattr(nc, "in_scope", lambda lon, lat: False)
+    assert area_check._native_step(reading, engine, grid, inside, W, H, F, LEFT, TOP, STEP) is None and not called
+    monkeypatch.setattr(nc, "in_scope", lambda lon, lat: True)
+    assert area_check._native_step(reading, engine, grid, inside, W, H, F, LEFT, TOP, STEP) == {"manchas": 0} and called

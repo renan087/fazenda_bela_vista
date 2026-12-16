@@ -2281,6 +2281,8 @@ def _native_step(reading: dict[str, Any], engine: bytearray, grid: bytes, inside
         api_key, model, _opus = area_vision_ai.resolve_vision_ai_config()
         if not api_key:
             return None
+        if not area_native_check.in_scope(left + width * step / 2, top - height * step / 2):
+            return None
         return area_native_check.apply(reading, engine, grid, inside, width, height, factor, left, top, step, api_key, model)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Mata ou pasto indisponível; seguindo sem ela: %s", exc)

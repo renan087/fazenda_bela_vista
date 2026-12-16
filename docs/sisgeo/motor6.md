@@ -87,19 +87,20 @@ O que gerou a versão de produção está em `codigo/producao-motor6/`.
 
 Na Caatinga o MapBiomas chama de pasto muita mata em pé, e o modelo vê a mata com pouca certeza (caso de Malhada-BA). Por isso,
 antes de cruzar com o MapBiomas, o motor 6 manda à Haiku as manchas em que o MapBiomas diz pasto ou mosaico e o modelo dá
-pelo menos 30% de chance de vegetação nativa (`app/services/area_native_check.py`):
+pelo menos 10% de chance de vegetação nativa (`app/services/area_native_check.py`). Só vale quando o centro do imóvel está
+na Caatinga (IBGE 1:250 mil): em Três Lagoas (Cerrado) a mesma regra trocou pasto com árvores espalhadas por mata.
 
-- manchas divididas em blocos de até 600 m, no máximo 10 por análise, cada uma com pelo menos 1 ha;
+- manchas divididas em blocos de até 600 m, no máximo 30 por análise, cada uma com pelo menos 0,4 ha;
 - 5 pontos espalhados por mancha; cada ponto vira um quadro com a foto de alta resolução (Esri, 400 m) e o Sentinel-2 do
   último ano nas águas e na seca (1,5 km, pelo Earth Engine);
-- a mancha vira vegetação nativa só se os 5 quadros disserem "nativa" com confiança de 80% ou mais. Qualquer dúvida
-  mantém o que o motor dizia. Nada é pedido ao cliente.
+- a mancha precisa de ao menos 3 dos 5 quadros dizendo "nativa" com confiança de 70% ou mais; cada pedaço da mancha segue
+  o quadro mais perto dele, então a borda que encosta no pasto não vira mata. Sem maioria, fica o que o motor dizia;
+- buraco de pasto de até 1 ha, todo cercado de mata (ou da divisa), vira mata. Nada é pedido ao cliente.
 
-Medido em 500 pontos conferidos da Caatinga, fora do treino: 87% das trocas certas pela referência, cerca de 91%
-corrigindo pela conferência visual. Em Malhada, a vegetação nativa foi de 94,6 ha para 159,9 ha, toda nos blocos de
-mata. Nos imóveis de referência fora da Caatinga nada mudou. Em Angico, 49 ha mudaram, e todos são caatinga na foto.
-Custo: até 50 perguntas, perto de US$ 0,009 por análise, somado em `vision_ai.total_cost_usd`. Desliga com `sem_ia` ou
-sem a chave da Anthropic. O resumo de cada análise fica em `mata_ia`.
+Conferido contra o desenho do usuário: Malhada 201,1 de 206,55 ha de mata (97%), com 1,4 ha de pasto marcado como mata;
+um imóvel vizinho de pasto arborizado (804 ha) com 96% da mata achada e 0,4 ha de pasto marcado como mata. Custo: até
+150 perguntas, perto de US$ 0,025 por análise, somado em `vision_ai.total_cost_usd`. Desliga com `sem_ia` ou sem a chave da
+Anthropic. O resumo de cada análise fica em `mata_ia`.
 
 ## Quem pode usar
 

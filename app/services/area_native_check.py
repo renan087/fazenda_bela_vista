@@ -8,11 +8,13 @@ Como funciona (sem pedir nada ao cliente):
   sem leitura segura de mata; divididas em blocos de até 600 m e ordenadas pela área;
 - em cada mancha, 5 pontos espalhados; para cada ponto, um quadro com a foto de satélite de alta resolução (400 m) e o
   Sentinel-2 do último ano na época das chuvas e na seca (1,5 km);
-- a mancha vira vegetação nativa só se os 5 quadros disserem "nativa" com confiança >= 80%. Qualquer dúvida mantém o
-  que o motor já dizia.
+- a mancha precisa de ao menos 3 dos 5 quadros dizendo "nativa" (confiança >= 70%); cada pedaço segue o quadro mais
+  perto dele, então a borda que encosta no pasto não vira mata. Sem maioria, fica o que o motor já dizia;
+- buraco de pasto de até 1 ha, todo cercado de mata, vira mata.
 
-Medido em 500 pontos conferidos da Caatinga (fora do treino): 87% das trocas certas pela referência do MapBiomas e
-cerca de 91% com a conferência visual dos casos em que a referência e a Haiku discordam. A Haiku é a única IA usada.
+Medido contra o desenho do usuário em dois imóveis da Caatinga (dez/2026): Malhada 201,1 de 206,55 ha de mata (97%) e
+um imóvel de pasto arborizado com 96% da mata achada, com menos de 1,5 ha de pasto marcado como mata em cada um.
+A Haiku é a única IA usada.
 """
 
 from __future__ import annotations
@@ -35,12 +37,15 @@ from app.services import area_analysis as aa
 
 logger = logging.getLogger(__name__)
 
+BIOMES = ("Caatinga",)  # só onde as regras foram medidas; fora delas o motor segue como antes
 MB_OPEN = (15, 21)  # pastagem e mosaico de usos no MapBiomas
-VEG_MIN = 0.30  # chance mínima de vegetação nativa no modelo para a mancha ir à Haiku
-NATIVE_MIN = 0.80  # confiança mínima de cada um dos quadros
-VOTES = 5  # quadros por mancha; todos precisam dizer "nativa"
-MAX_PATCHES = 10  # no máximo 50 perguntas por análise (cerca de US$ 0,015)
-MIN_CELLS = 11  # cerca de 1 ha
+VEG_MIN = 0.10  # chance mínima de vegetação nativa no modelo para a mancha ir à Haiku
+NATIVE_MIN = 0.70  # confiança mínima de cada quadro que diz "nativa"
+VOTES = 5  # quadros por mancha
+MAX_PATCHES = 30  # no máximo 150 perguntas por análise (cerca de US$ 0,03)
+MIN_CELLS = 4  # cerca de 0,4 ha
+MAJORITY = 3  # quadros "nativa" que a mancha precisa ter; cada um decide pelo pedaço mais perto dele
+HOLE_HA = 1.0  # buraco de pasto menor que isso, todo cercado de mata (ou da divisa), vira mata
 BLOCK_M = 600  # mancha grande é dividida em blocos para a votação valer para a área toda
 PHOTO_M = 400
 S2_M = 1500
@@ -60,6 +65,20 @@ ASK = ("O que cobre o quadrado vermelho? Escolha: 'nativa' (caatinga, mata, cerr
 SCHEMA = {"type": "object", "properties": {"classe": {"type": "string", "enum": ["nativa", "aberta", "incerto"]},
           "confianca": {"type": "number"}, "justificativa": {"type": "string"}},
           "required": ["classe", "confianca", "justificativa"], "additionalProperties": False}
+
+
+def in_scope(lon: float, lat: float) -> bool:
+    """O centro do imóvel fica num bioma em que a regra foi medida (IBGE 1:250 mil)? Sem resposta, não aplica."""
+    from app.services import area_restrictions
+
+    d = 0.001
+    try:
+        with httpx.Client(timeout=20) as client:
+            name = area_restrictions._bioma(client, (lon - d, lat - d, lon + d, lat + d))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Mata ou pasto: bioma indisponível: %s", exc)
+        return False
+    return any(b in name for b in BIOMES)
 
 
 # --------------------------------------------------------------------------- manchas
@@ -240,8 +259,22 @@ def ask(png: bytes, api_key: str, model: str) -> dict[str, Any]:
     return answer
 
 
-def is_native(answers: list[dict[str, Any]]) -> bool:
-    return len(answers) == VOTES and all(a.get("classe") == "nativa" and float(a.get("confianca") or 0) >= NATIVE_MIN for a in answers)
+def _says_native(answer: dict[str, Any]) -> bool:
+    return answer.get("classe") == "nativa" and float(answer.get("confianca") or 0) >= NATIVE_MIN
+
+
+def native_cells(cells: list[tuple[int, int]], points: list[tuple[int, int]], answers: list[dict[str, Any]]) -> list[tuple[int, int]]:
+    """Células que viram mata: só com os 5 quadros respondidos e ao menos 3 dizendo "nativa"; cada célula segue o quadro
+    mais perto dela (assim a borda de uma mancha com pasto não leva a mancha toda)."""
+    if len(answers) != VOTES or len(points) != VOTES:
+        return []
+    yes = [_says_native(a) for a in answers]
+    if sum(yes) < MAJORITY:
+        return []
+    if all(yes):
+        return list(cells)
+    pts = np.array(points, dtype=float)
+    return [c for c in cells if yes[int(((pts - np.array(c, dtype=float)) ** 2).sum(axis=1).argmin())]]
 
 
 # --------------------------------------------------------------------------- passo do motor 6
@@ -297,23 +330,80 @@ def apply(reading: dict[str, Any], engine: bytearray, grid: bytes, inside: bytes
                 answers[n].append(answer)
                 info["perguntas"] += 1
                 info["custo_usd"] += float(answer.get("custo_usd") or 0)
+    points: dict[int, list[tuple[int, int]]] = {}
+    for n, x, y in jobs:
+        points.setdefault(n, []).append((x, y))
     info["detalhe"] = []
     for n, cells in enumerate(patches):
+        chosen = native_cells(cells, points[n], answers[n])
         cx, cy = np.mean(cells, axis=0)
         info["detalhe"].append({"centro": [round(top - (cy + 0.5) * step, 6), round(left + (cx + 0.5) * step, 6)],
-                                "hectares": round(len(cells) * cell_ha, 2), "trocada": is_native(answers[n]),
+                                "hectares": round(len(cells) * cell_ha, 2), "trocados_ha": round(len(chosen) * cell_ha, 2),
                                 "votos": [a.get("classe") for a in answers[n]]})
-        if not is_native(answers[n]):
+        if not chosen:
             continue
         info["trocadas"] += 1
-        info["hectares"] += len(cells) * cell_ha
-        for x, y in cells:
+        info["hectares"] += len(chosen) * cell_ha
+        for x, y in chosen:
             for yy in range(y * factor, (y + 1) * factor):
                 for xx in range(x * factor, (x + 1) * factor):
                     i = yy * fw + xx
                     p = prob[i]
                     group = "campo_nativo" if p[names.index("campo_nativo")] > p[names.index("vegetacao")] else "vegetacao"
                     engine[i] = (aa.GROUP_INDEX[group] + 1) * 16 + 12
+    if HOLE_HA > 0:
+        info["buracos_ha"] = _fill_holes(engine, prob, names, grid, inside, width, height, factor, cell_ha)
     info["hectares"] = round(info["hectares"], 2)
     info["custo_usd"] = round(info["custo_usd"], 5)
     return info
+
+
+def _fill_holes(engine: bytearray, prob: np.ndarray, names: list[str], grid: bytes, inside: bytes, width: int, height: int,
+                factor: int, cell_ha: float) -> float:
+    """Buraco pequeno de pasto no meio da mata (após as trocas) vira mata. Devolve os hectares preenchidos."""
+    fw = width * factor
+    codes = np.frombuffer(bytes(grid), dtype=np.uint8).reshape(height, width)
+    ins = np.frombuffer(bytes(inside), dtype=np.uint8).reshape(height, width) > 0
+    eng = np.frombuffer(bytes(engine), dtype=np.uint8).reshape(height * factor, fw)
+    group = eng >> 4
+    sure = (eng & 15) >= 9
+    native_codes = [aa.GROUP_INDEX["vegetacao"] + 1, aa.GROUP_INDEX["campo_nativo"] + 1]
+    eng_native = (np.isin(group, native_codes) & sure).reshape(height, factor, width, factor).mean(axis=(1, 3)) >= 0.5
+    eng_open = (~np.isin(group, native_codes) & (group > 0) & sure).reshape(height, factor, width, factor).mean(axis=(1, 3)) >= 0.5
+    mb_native = np.isin(codes, (3, 4, 5, 6, 11, 12, 13, 49, 50))
+    native = ins & (eng_native | (mb_native & ~eng_open))
+    limit = max(int(HOLE_HA / cell_ha), 1)
+    seen = native | ~ins
+    filled = 0
+    for y0, x0 in zip(*np.nonzero(~seen)):
+        if seen[y0, x0]:
+            continue
+        stack, comp, closed = [(int(x0), int(y0))], [], True
+        seen[y0, x0] = True
+        while stack:
+            x, y = stack.pop()
+            comp.append((x, y))
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    nx, ny = x + dx, y + dy
+                    if not (0 <= nx < width and 0 <= ny < height):
+                        closed = False
+                        continue
+                    if not ins[ny, nx]:
+                        continue  # a divisa do imóvel não abre o buraco
+                    if not native[ny, nx] and not seen[ny, nx]:
+                        seen[ny, nx] = True
+                        stack.append((nx, ny))
+        if not closed or len(comp) > limit:
+            continue
+        if any(codes[y, x] not in (15, 21) for x, y in comp):
+            continue  # só pasto ou mosaico do MapBiomas
+        filled += len(comp)
+        for x, y in comp:
+            for yy in range(y * factor, (y + 1) * factor):
+                for xx in range(x * factor, (x + 1) * factor):
+                    i = yy * fw + xx
+                    p = prob[i]
+                    g = "campo_nativo" if p[names.index("campo_nativo")] > p[names.index("vegetacao")] else "vegetacao"
+                    engine[i] = (aa.GROUP_INDEX[g] + 1) * 16 + 10
+    return round(filled * cell_ha, 2)
