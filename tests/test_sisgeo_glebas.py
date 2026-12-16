@@ -319,3 +319,12 @@ def test_menu_laudos_divide_uso_do_solo_e_avaliacao(conta):
     assert 'class="cm-sep"' in pop and "Gerar laudo" in pop
     assert "Laudo de uso do solo" in pop and f"/sisgeo?imovel={farm}&amp;gerar=laudo" in pop
     assert "Laudo de avaliação" in pop and f'href="/sisgeo/imoveis/{farm}/avaliacao" data-cm-aval' in pop
+
+
+def test_pagina_laudos_carrega_o_botao_dividido():
+    """Página Laudos do cliente: o botão Gerar laudo abre as duas opções (uso do solo e avaliação)."""
+    from pathlib import Path
+
+    js = Path("app/static/js/sisgeo_cliente_laudos.js").read_text(encoding="utf-8")
+    assert "data-lc-gera" in js and "Laudo de uso do solo" in js and "Laudo de avaliação" in js
+    assert "/sisgeo/imoveis/${fp.id}/avaliacao" in js and "Cadastre um imóvel primeiro" in js

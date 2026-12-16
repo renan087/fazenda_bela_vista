@@ -7,14 +7,14 @@ window.SisgeoClienteLaudos = (() => {
   const P = {
     mais: 'M12 5v14M5 12h14', down: 'M12 4v12M7 11l5 5 5-5M4 20h16', link: 'M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1',
     eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', mapa: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14', lixo: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
-    x: 'm6 6 12 12M18 6 6 18', doc: 'M7 3h7l4 4v14H7zM14 3v4h4', dots: 'M5 12h.01M12 12h.01M19 12h.01', casa: 'M3 10.5 12 3l9 7.5V21H3z',
+    x: 'm6 6 12 12M18 6 6 18', moeda: 'M12 3v18M16.5 7.5c0-1.7-2-3-4.5-3s-4.5 1.3-4.5 3 2 2.6 4.5 3 4.5 1.4 4.5 3-2 3-4.5 3-4.5-1.3-4.5-3', seta: 'm6 9 6 6 6-6', doc: 'M7 3h7l4 4v14H7zM14 3v4h4', dots: 'M5 12h.01M12 12h.01M19 12h.01', casa: 'M3 10.5 12 3l9 7.5V21H3z',
   };
   const ic = (k, s = 18, w = 1.9) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[k]}"/></svg>`;
   const MES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
   const TIPO = { uso: 'Uso do solo', avaliacao: 'Avaliação' };
   const reduz = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const estreito = () => matchMedia('(max-width: 899px)').matches;
-  const S = { f: 'todos', pid: '', sel: 0, folha: false, menu: false };
+  const S = { f: 'todos', pid: '', sel: 0, folha: false, menu: false, gera: false };
 
   // miniatura: os anéis do contorno guardado no laudo, num quadrado de 100
   const aneis = (g) => {
@@ -73,8 +73,15 @@ window.SisgeoClienteLaudos = (() => {
     if (q && !S.lido && todos.some((r) => r.id === q)) { S.sel = q; S.lido = true; }
     const atual = todos.find((r) => r.id === S.sel);
     const n = { todos: todos.length, uso: todos.filter((r) => r.kind === 'uso').length, avaliacao: todos.filter((r) => r.kind === 'avaliacao').length };
-    const fp = dados.properties.find((p) => p.client_id === c.id);
+    const fp = (S.pid && dados.properties.find((p) => String(p.id) === S.pid)) || dados.properties.find((p) => p.client_id === c.id);
     const gerar = fp ? `/sisgeo?imovel=${fp.id}&gerar=laudo` : '/sisgeo?nova=1';
+    // Gerar laudo dividido: uso do solo (pela análise no mapa) ou avaliação do imóvel
+    const opcao = (href, icone, t, d) => (href ? `<a role="menuitem" class="lc-op" href="${href}"><span class="lc-op-ic">${ic(icone, 18)}</span><span><b>${t}</b><small>${d}</small></span></a>`
+      : `<span role="menuitem" aria-disabled="true" class="lc-op is-off"><span class="lc-op-ic">${ic(icone, 18)}</span><span><b>${t}</b><small>Cadastre um imóvel primeiro</small></span></span>`);
+    const gera = (onde) => `<div class="cc-menu lc-gera${onde}"><button type="button" class="cc-bt is-primary" data-lc-gera aria-haspopup="menu" aria-expanded="${S.gera}">${ic('mais', 17, 2.2)}Gerar laudo${ic('seta', 15, 2.4)}</button>
+      <div class="cc-menu-p lc-gera-p" role="menu" aria-label="Gerar laudo"${S.gera ? '' : ' hidden'}>
+        ${opcao(gerar, 'mapa', 'Laudo de uso do solo', 'A partir da análise no mapa')}
+        ${opcao(fp ? `/sisgeo/imoveis/${fp.id}/avaliacao` : '', 'moeda', 'Laudo de avaliação', fp ? `Valor da terra e benfeitorias · ${esc(fp.name)}` : '')}</div></div>`;
     let mes = '';
     const linhas = lista.map((r) => {
       const m = mesDe(r);
@@ -83,13 +90,13 @@ window.SisgeoClienteLaudos = (() => {
       return `${cab}<button type="button" class="cc-li lc-li${r.id === S.sel ? ' is-on' : ''}" data-lc-sel="${r.id}" aria-pressed="${r.id === S.sel}">${mini(shapes[String(r.id)])}
         <span class="cc-li-t"><b>Laudo nº ${esc(r.number)} · ${TIPO[r.kind]}</b><small>${esc([r.property_name, r.purpose].filter(Boolean).join(' · '))}</small><strong>${esc(r.area_ha != null ? r.area_label : '')}</strong></span><span class="lc-dia">${esc(String(r.created_at).slice(0, 5))}</span></button>`;
     }).join('');
-    box.innerHTML = `<header class="cc-top"><div><small>${todos.length ? `${todos.length === 1 ? '1 laudo' : `${todos.length} laudos`} de ${esc(c.name)} · o mais novo primeiro` : `Laudos de ${esc(c.name)}`}</small><h2>Laudos</h2></div><a class="cc-bt is-primary" href="${gerar}">${ic('mais', 17, 2.2)}Gerar laudo</a></header>
+    box.innerHTML = `<header class="cc-top"><div><small>${todos.length ? `${todos.length === 1 ? '1 laudo' : `${todos.length} laudos`} de ${esc(c.name)} · o mais novo primeiro` : `Laudos de ${esc(c.name)}`}</small><h2>Laudos</h2></div>${gera('')}</header>
       ${todos.length ? `<div class="lc-filtros"><div class="cd-seg" role="group" aria-label="Tipo de laudo">${[['todos', 'Todos'], ['uso', 'Uso do solo'], ['avaliacao', 'Avaliação']].map(([k, t]) => `<button type="button" data-lc-f="${k}" aria-pressed="${S.f === k}">${t}<span>${n[k]}</span></button>`).join('')}</div>
           ${props.length > 1 ? `<label class="cd-imo lc-imo"><span class="cd-imo-ic">${ic('casa', 16)}</span><span class="cd-imo-t"><small>Imóvel</small><select data-lc-pid aria-label="Filtrar por imóvel"><option value="">Todos os imóveis</option>${props.map(([id, nome]) => `<option value="${id}"${id === S.pid ? ' selected' : ''}>${esc(nome)}</option>`).join('')}</select></span></label>` : ''}</div>
         <div class="cc-dupla cc-in"><section class="cc-card cc-lista lc-lista" aria-label="Laudos">${linhas || '<p class="cc-vz">Nenhum laudo com este filtro.</p>'}</section>
           <div class="cc-veu" data-lc-veu${S.folha ? '' : ' hidden'}></div>
           <aside class="cc-card cc-det${S.folha ? ' is-aberta' : ''}" aria-label="Laudo escolhido" aria-live="polite">${detalhe(atual, shapes)}</aside></div>`
-        : `<section class="cc-card cc-vazio cc-in"><span class="cc-vazio-ic">${ic('doc', 28, 1.7)}</span><h3>Nenhum laudo ainda</h3><p>Analise um imóvel de ${esc(c.name)} no mapa e gere o laudo de uso do solo, ou faça a avaliação do imóvel. Os PDFs ficam guardados aqui.</p><a class="cc-bt is-primary" href="${gerar}">${ic('mais', 17, 2.2)}Gerar laudo</a></section>`}`;
+        : `<section class="cc-card cc-vazio cc-in"><span class="cc-vazio-ic">${ic('doc', 28, 1.7)}</span><h3>Nenhum laudo ainda</h3><p>Analise um imóvel de ${esc(c.name)} no mapa e gere o laudo de uso do solo, ou faça a avaliação do imóvel. Os PDFs ficam guardados aqui.</p>${gera(' is-meio')}</section>`}`;
     if (reduz()) box.querySelectorAll('.cc-in').forEach((el) => el.classList.remove('cc-in'));
     liga(box, ctx);
   };
@@ -106,10 +113,17 @@ window.SisgeoClienteLaudos = (() => {
     };
     box.addEventListener('click', async (e) => {
       if (e.target.closest('[data-act]')) { if (S.menu) { S.menu = false; setTimeout(de_novo, 0); } return; }
-      const t = e.target.closest('[data-lc-sel],[data-lc-f],[data-lc-menu],[data-lc-fecha],[data-lc-veu],[data-lc-copia]');
+      const t = e.target.closest('[data-lc-sel],[data-lc-f],[data-lc-menu],[data-lc-gera],[data-lc-fecha],[data-lc-veu],[data-lc-copia]');
       if (!t) return;
       if (t.dataset.lcCopia) {
         try { await navigator.clipboard.writeText(t.dataset.lcCopia); ctx.avisa('Link do laudo copiado. Quem abrir precisa entrar no SiSGeo.'); } catch { ctx.avisa('Não consegui copiar. Use Ver o PDF e copie o endereço.', true); }
+        return;
+      }
+      if ('lcGera' in t.dataset) {
+        S.gera = !S.gera; S.menu = false; de_novo();
+        const b = box.querySelector('[data-lc-gera]');
+        const p = b && b.nextElementSibling;
+        if (S.gera && p) { p.classList.toggle('is-cima', b.getBoundingClientRect().bottom + 190 > innerHeight); const f = p.querySelector('a[role=menuitem]'); if (f) f.focus(); }
         return;
       }
       if ('lcMenu' in t.dataset) { S.menu = !S.menu; de_novo(); if (S.menu) { const f = box.querySelector('.cc-det .cc-menu-p [role=menuitem]'); if (f) f.focus(); } return; }
@@ -118,9 +132,10 @@ window.SisgeoClienteLaudos = (() => {
       if (t.dataset.lcSel) { S.sel = Number(t.dataset.lcSel); S.menu = false; S.folha = estreito(); de_novo(); }
     });
     box.addEventListener('change', (e) => { if (e.target.matches('[data-lc-pid]')) { S.pid = e.target.value; de_novo(); } });
-    document.addEventListener('click', (e) => { if (S.menu && !e.target.closest('.cc-menu')) { S.menu = false; de_novo(); } });
+    document.addEventListener('click', (e) => { if ((S.menu || S.gera) && !e.target.closest('.cc-menu')) { S.menu = false; S.gera = false; de_novo(); } });
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
+      if (S.gera) { S.gera = false; de_novo(); const b = box.querySelector('[data-lc-gera]'); if (b) b.focus(); return; }
       if (S.menu) { S.menu = false; de_novo(); const b = box.querySelector('[data-lc-menu]'); if (b) b.focus(); return; }
       if (S.folha && !document.querySelector('[data-ri-dlg]:not([hidden])')) fecha();
     });

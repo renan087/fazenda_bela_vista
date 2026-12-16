@@ -11859,6 +11859,12 @@ html[data-sf-theme="dark"] .lc-capa b { color: #E8EDE9; }
 html[data-sf-theme="dark"] .lc-capa span { color: #A3ADA6; }
 html[data-sf-theme="dark"] .cc-menu-p a[role=menuitem] { color: #E8EDE9; }
 html[data-sf-theme="dark"] .cc-menu-p a[role=menuitem]:hover, html[data-sf-theme="dark"] .cc-menu-p a[role=menuitem]:focus-visible { background: #1A231F; }
+html[data-sf-theme="dark"] .cc-menu-p a.lc-op, html[data-sf-theme="dark"] .lc-op { color: #E8EDE9; }
+html[data-sf-theme="dark"] .cc-menu-p a.lc-op:hover, html[data-sf-theme="dark"] .cc-menu-p a.lc-op:focus-visible { background: #1A231F; }
+html[data-sf-theme="dark"] .lc-op-ic { background: #1D2A1D; color: #9BCB6B; }
+html[data-sf-theme="dark"] .lc-op small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .lc-op.is-off .lc-op-ic { background: #1A231F; color: #8C978F; }
+html[data-sf-theme="dark"] .lc-op.is-off b { color: #A3ADA6; }
 /* sisgeo_clientes.css */
 html[data-sf-theme="dark"] .cl-f { border-left: 1px solid #222C27; background: none; color: #E8EDE9; }
 html[data-sf-theme="dark"] .cl-f:hover { background: #1A231F; }
