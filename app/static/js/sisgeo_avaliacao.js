@@ -148,6 +148,7 @@
   const pendencias = () => {
     const L = D.checklist;
     const ok = L.filter((x) => x.ok).length;
+    { const st = root.querySelector('[data-av-ph-s]'); if (st) st.innerHTML = ok === L.length ? '<b>Tudo pronto</b><small>Pode emitir o laudo</small>' : `<b>Pronto para emitir?</b><small>${ok} de ${L.length} itens conferidos</small>`; }
     root.querySelector('[data-av-check]').innerHTML = `<h2>Para emitir o laudo</h2><p>${ok === L.length ? 'Tudo pronto' : `${ok} de ${L.length} prontos`}</p>
       <div class="av2-pg" aria-hidden="true"><i style="width:${Math.round((100 * ok) / L.length)}%"></i></div>
       ${L.map((x) => `<div class="av2-sp"><span class="av2-oi${x.ok ? '' : ' is-w'}" aria-hidden="true">${ic(x.ok ? 'check' : 'alert', 15, 2.2)}</span><div><b>${esc(x.label)}</b><small>${esc(x.sub)}</small>

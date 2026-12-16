@@ -3,7 +3,7 @@
 .ci .ri-wrap{gap:16px;padding-top:20px}
 .ci .ri-body{display:flex;flex-direction:column;gap:16px;min-width:0}.ci .ri-body>*{min-width:0;max-width:100%}
 /* faixa de imóveis */
-.ci .ri-body>.ri-card:first-child{display:flex;align-items:stretch;gap:8px;padding:6px;border-radius:18px;background:#FFFFFF}
+.ci .ri-body>section.ri-card:first-of-type{display:flex;align-items:stretch;gap:8px;padding:6px;border-radius:18px;background:#FFFFFF}
 .ci .ri-rows{flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#9BCB6B transparent;padding:0}
 .ci .ri-rows::-webkit-scrollbar{height:6px}.ci .ri-rows::-webkit-scrollbar-thumb{background:#9BCB6B;border-radius:99px}
 .ci .ri-rows .ri-empty{flex:1}
@@ -65,7 +65,7 @@
 }
 @media (max-width:639px){
   .ci .ri-wrap{padding:12px 12px 80px}
-  .ci .ri-body>.ri-card:first-child{flex-direction:column}
+  .ci .ri-body>section.ri-card:first-of-type{flex-direction:column}
   .ci-im{min-width:200px}
   .ci-novo{min-height:44px}
   .ci-mapa{min-height:200px}
@@ -76,3 +76,45 @@
   .ci-card{padding:4px 14px 14px}
 }
 @media (prefers-reduced-motion:reduce){.ci-im,.ci-tile,.ci-barra i,.ri.ci .ri-side-in{transition:none!important}.ci-tile:hover{transform:none}}
+/* celular (desenho aprovado): lista de imóveis primeiro, ficha depois com "Todos os imóveis" para voltar */
+.ci-cel,.ci-volta,.ci-im-s,.ci-im-v{display:none}
+@media (max-width:639px){
+  .ci-cel{display:flex;flex-direction:column;gap:12px}
+  .ci-cel-k{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid #E3E8E2;border-radius:16px;background:#FFFFFF}
+  .ci-cel-k>div{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px}
+  .ci-cel-k>div+div{border-left:1px solid #EEF1ED}
+  .ci-cel-k span{font-size:11.5px;color:#5B6660}
+  .ci-cel-k b{font-size:18px;font-weight:700;color:#16201A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ci-cel-k b.is-warn{color:#D18A00}
+  .ci-cel-b{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .ci-cel-b .ri-btn{min-height:46px;justify-content:center;gap:6px;white-space:nowrap}
+  .ci-cel-f{display:flex;gap:6px}
+  .ci-cel-f button{min-height:40px;padding:0 14px;border:1px solid #E3E8E2;border-radius:999px;background:#FFFFFF;color:#5B6660;font:600 13px/1 Inter,system-ui,sans-serif;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+  .ci-cel-f button[aria-pressed=true]{border-color:#446A36;background:#EEF3EB;color:#294127}
+  .ri.ci:not(.is-lista) .ci-cel{display:none}
+  /* lista: cartões empilhados, sem a ficha */
+  .ri.ci.is-lista .ri-side,.ri.ci.is-lista .ci-novo{display:none!important}
+  .ri.ci.is-lista .ri-body>section.ri-card:first-of-type{padding:0;border:0;background:transparent}
+  .ri.ci.is-lista .ri-rows{flex-direction:column;overflow:visible;gap:10px}
+  .ri.ci.is-lista .ci-im{width:100%;max-width:none;min-width:0;min-height:76px;padding:12px 12px 12px 14px;border:1px solid #E3E8E2;border-radius:16px;background:#FFFFFF;box-shadow:none;animation:ciEntra .22s ease both}
+  .ri.ci.is-lista .ci-im.is-on{border-color:#E3E8E2;background:#FFFFFF}
+  .ri.ci.is-lista .ci-im.is-on .ci-im-ic{background:#EEF3EB;color:#446A36}
+  .ri.ci.is-lista .ci-im-t{flex:1}
+  .ri.ci.is-lista .ci-im-s{display:inline-flex;margin-top:6px;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:600}
+  .ci-im-s.is-ok{background:#E6F4E2;color:#1F7A3A}.ci-im-s.is-warn{background:#FFF6E5;color:#9A6500}
+  .ri.ci.is-lista .ci-im-v{display:block;flex:none;color:#7A857E}
+  .ri.ci.is-lista.is-so-pend .ci-im:not(.is-pend){display:none}
+  /* ficha: some a faixa e aparece a volta */
+  .ri.ci:not(.is-lista) .ri-body>section.ri-card:first-of-type{display:none}
+  .ri.ci:not(.is-lista) .ci-volta{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;min-height:44px;padding:0 6px;border:0;background:transparent;color:#294127;font:600 14px/1 Inter,system-ui,sans-serif;cursor:pointer;animation:ciEntra .22s ease both}
+}
+@keyframes ciEntra{from{opacity:0;transform:translateY(6px)}}
+@media (prefers-reduced-motion:reduce){.ci-im,.ci-volta{animation:none!important}}
+/* celular: o ⋯ do imóvel vira gaveta de baixo, com o nome do imóvel no alto */
+@media (max-width:639px){
+  .ri.ci .ri-menu-p:not([hidden]){position:fixed;left:0;right:0;top:auto;bottom:0;z-index:1210;width:100%;max-width:none;max-height:80vh;overflow:auto;padding:8px 10px calc(14px + env(safe-area-inset-bottom));border:0;border-radius:20px 20px 0 0;box-shadow:0 0 0 100vmax rgba(15,21,19,.42);animation:ciSobe .24s cubic-bezier(.2,.8,.2,1) both}
+  .ri.ci .ri-menu-p[aria-label]::before{content:attr(aria-label);display:block;padding:14px 10px 8px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5B6660;border-top:4px solid transparent;background:linear-gradient(#D5DCD3,#D5DCD3) center 0/40px 4px no-repeat}
+  .ri.ci .ri-menu-p>:is(a,button){min-height:52px;font-size:15px}
+}
+@keyframes ciSobe{from{transform:translateY(100%)}}
+@media (prefers-reduced-motion:reduce){.ri.ci .ri-menu-p{animation:none!important}}

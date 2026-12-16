@@ -264,3 +264,11 @@
  .ge-gd{transition:grid-template-rows .4s cubic-bezier(.2,.9,.2,1),margin-top .4s cubic-bezier(.2,.9,.2,1)}.ge-gd li{animation:ge-sobe .3s ease-out}
  .ge-sg button,.gi-drop{transition:background-color .15s,border-color .15s}
 }
+/* celular (desenho aprovado): as janelas do imóvel sobem de baixo, em gaveta */
+@media (max-width:639px){
+  .gi-dr.is-centro,.gi-dr.is-centro.is-wide,.gi-dr.is-centro.ge-m,.gi-dr.is-centro.ge-m.is-cons{inset:auto 0 0 0;width:100%;height:auto;max-height:92vh;max-height:92dvh;margin:0;border-radius:20px 20px 0 0;opacity:1;transform:translateY(100%)}
+  .gi-dr.is-centro.is-on,.gi-dr.is-centro.is-wide.is-on{transform:none}
+  .gi-dr.is-centro::before{content:"";display:block;flex:none;width:40px;height:4px;margin:8px auto 0;border-radius:99px;background:#D5DCD3}
+  .gi-dr.is-centro .gi-dr-f{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+}
+@media (max-width:639px) and (prefers-reduced-motion:no-preference){.gi-dr.is-centro{transition:transform .26s cubic-bezier(.2,.8,.2,1)}}

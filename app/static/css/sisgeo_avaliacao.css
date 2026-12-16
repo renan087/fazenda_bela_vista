@@ -397,3 +397,15 @@
   .avd-oo-c{margin-left:0}.avd-odm{flex-direction:column;align-items:stretch}.avd-obl .w{margin-left:0}
 }
 @media (prefers-reduced-motion:reduce){.avd-odt,.avd-obxs{animation:none}.avd-ox-cv,.avd-obx .cv{transition:none}}
+/* celular (desenho aprovado): barra fixa embaixo com o quanto falta e o Emitir laudo; o ⋯ abre para cima */
+.av-ph-s{display:none}
+@media (max-width:639px){
+  .av{padding-bottom:96px}
+  .av-ph-a{position:fixed;left:0;right:0;bottom:0;z-index:60;align-items:center;gap:10px;padding:10px 14px calc(10px + env(safe-area-inset-bottom));border-top:1px solid #E3E8E2;background:#FFFFFF;box-shadow:0 -6px 18px rgba(15,21,19,.06)}
+  .av-ph-s{display:flex;flex-direction:column;flex:1;min-width:0;margin:0;line-height:1.25}
+  .av-ph-s b{font-size:13.5px}.av-ph-s small{color:#5B6660;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .av-ph-a .is-primary{flex:none;min-height:46px}
+  .av-menu-p{top:auto;bottom:calc(100% + 8px);left:0;right:auto;transform:translateY(6px) scale(.98)}
+  .av-toast{bottom:calc(84px + env(safe-area-inset-bottom))!important}
+}
+@media (max-width:639px){.gi-dr-f:has(>.av-rod){flex-wrap:wrap}.gi-dr-f>.av-rod{flex:1 0 100%;margin:0 0 2px;font-size:12.5px}}

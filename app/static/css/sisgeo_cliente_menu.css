@@ -72,5 +72,23 @@
   .cm-box.is-open>.cm-pop{transform:none}
   .cm-res{top:auto;left:0;right:0;bottom:0;width:100%;max-height:88vh;border-radius:20px 20px 0 0;transform:translateY(100%)}
 }
-@media (max-width:639px){.cm-tab span{font-size:13.5px}.cm-tab{gap:6px;padding:0 9px}}
-@media (prefers-reduced-motion:reduce){.cm-pop,.cm-res,.cm-veu,.cm-tab,.cm-tab>svg,.cm-cp>span,.cm-wa svg{transition:none!important}}
+.cm-eu-v{display:none}
+/* celular (desenho aprovado): nome do cliente com "ver resumo" e abas só com texto, sublinhadas */
+@media (max-width:639px){
+  .cm{flex-direction:column;align-items:stretch;gap:2px;padding:6px 0 0}
+  .cm-eu{order:-1;width:100%;max-width:none;height:auto;min-height:44px;padding:4px 16px;border:0;border-radius:0;background:transparent;box-shadow:none;justify-content:flex-start;gap:6px}
+  .cm-eu .cm-av{display:none}
+  .cm-eu-t{display:flex;flex-direction:column;align-items:flex-start;min-width:0}
+  .cm-eu-t b{font-size:16px;font-weight:700}
+  .cm-eu-t small{font-size:12px;color:#5B6660}
+  .cm-eu-v{display:inline}
+  .cm-eu>svg{display:block;flex:none;align-self:flex-start;margin-top:5px;transform:rotate(90deg);color:#5B6660}
+  .ax-main:has(>.cm) .tp-ti.is-nome small{display:none}
+  .cm-tabs{gap:0;padding:0 8px;border:0;border-radius:0;background:transparent}
+  .cm-tab{position:relative;height:44px;padding:0 10px;border-radius:0;background:transparent!important;box-shadow:none!important;color:#5B6660}
+  .cm-tab>svg{display:none}
+  .cm-tab span{font-size:14px;font-weight:600}
+  .cm-tab::after{content:"";position:absolute;left:10px;right:10px;bottom:0;height:2.5px;border-radius:2px 2px 0 0;background:#446A36;transform:scaleX(0);transition:transform .2s ease}
+  .cm-tab.is-on{color:#294127}.cm-tab.is-on::after{transform:scaleX(1)}
+}
+@media (prefers-reduced-motion:reduce){.cm-pop,.cm-res,.cm-veu,.cm-tab,.cm-tab::after,.cm-tab>svg,.cm-cp>span,.cm-wa svg{transition:none!important}}

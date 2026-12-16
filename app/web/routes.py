@@ -27836,7 +27836,10 @@ def area_valuation_page(
     return templates.TemplateResponse(
         "area_avaliacao.html",
         _base_context(request, user, csrf_token, "area_analysis", title=f"Avaliação · {prop.name}", ax_active="imoveis", **_sisgeo_ctx(user),
-                      av_data=area_valuation.state(db, _area_scope(user), prop.id), av_techs=techs, av_back=f"/sisgeo/imoveis?imovel={prop.id}"),
+                      av_data=area_valuation.state(db, _area_scope(user), prop.id), av_techs=techs,
+                      av_back=f"/sisgeo/clientes/{prop.client_id}/imoveis?imovel={prop.id}" if prop.client_id else f"/sisgeo/imoveis?imovel={prop.id}",
+                      # desenho aprovado: a avaliação fica dentro do Menu do cliente (Imóveis › Avaliação do imóvel)
+                      cm=area_records.client_menu(db, _area_scope(user), prop.client_id) if prop.client_id else None, cm_on="imoveis/avaliacao"),
     )
 
 

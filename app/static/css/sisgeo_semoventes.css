@@ -193,3 +193,28 @@ html[data-sf-theme="dark"] .smv-sg button[aria-pressed=true]{background:#2A3530}
 .smv-st:hover{background:#F6F8F5;border-color:#C9D2C6}
 .smv-st:active{transform:scale(.96)}
 @media (max-width:639px){.smv-qk-o.is-cat{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* celular (desenho aprovado): números lado a lado, Para emitir numa faixa que rola, letra da categoria em cada grupo */
+.smv-ca-l{display:none}
+@media (max-width:639px){
+  .smv-rz{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .smv-rz-c{padding:12px 14px;border-bottom:1px solid #EEF1ED}
+  .smv-rz-c:first-child{border-right:1px solid #EEF1ED}
+  .smv-rz-i{display:none}
+  .smv-rz-c .smv-rz-v{font-size:21px}
+  .smv-rz-g{grid-column:1/-1;padding:12px 14px 14px}
+  .smv-rz-g .smv-rz-v{font-size:19px}
+  .smv-pe{flex-direction:row;flex-wrap:nowrap;align-items:center;overflow-x:auto;scrollbar-width:none;margin:0 -12px 12px;padding:0 12px}
+  .smv-pe::-webkit-scrollbar{display:none}
+  .smv-pe-l{display:none}
+  .smv-pe-c{flex:0 0 auto;width:auto;max-width:260px}
+  .smv-ims,.smv-cph{display:none}
+  .smv-ca-l{display:grid;place-items:center;flex:0 0 36px;width:36px;height:36px;border-radius:10px;background:#446A36;color:#FFFFFF;font-style:normal;font-weight:700;font-size:14px}
+  .ax-main:has(>.cm) .smv-id{display:none}
+}
+/* celular: pedir a marca ao cliente por link (sem QR Code) */
+.smv-lk-t{margin:0 0 10px;color:#5B6660;font-size:13.5px}
+.smv-lk{display:flex;align-items:center;gap:8px;min-height:52px;padding:6px 6px 6px 14px;border:1px solid #E3E8E2;border-radius:12px;background:#F6F8F5;animation:smvVp .2s ease}
+.smv-lk span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;font-size:14px}
+.smv-lk .ct-b{flex:none;min-height:40px}
+.smv-lk-w{display:flex;justify-content:center;width:100%;margin-top:10px;min-height:46px}
+.smv-lk-v{display:block;margin:8px 0 4px;text-align:center;color:#5B6660;font-size:12.5px}

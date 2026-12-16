@@ -254,3 +254,14 @@ def test_laudos_do_cliente_usa_a_pagina_nova_e_a_lista_geral_continua(conta):
     assert "sisgeo_cliente_laudos.js" in page and '"report_shapes"' in page and "data-pag" in page
     geral = conta.client.get("/sisgeo/laudos").text
     assert "sisgeo_cliente_laudos.js" not in geral and "data-pag" not in geral
+
+
+def test_avaliacao_do_imovel_fica_dentro_do_menu_do_cliente(conta):
+    """Desenho aprovado: a Avaliação abre com o Menu do cliente (Imóveis › Avaliação) e volta para os imóveis dele."""
+    ana = conta.post("/sisgeo/clientes/salvar", name="Ana Prado").json()["id"]
+    dela = conta.post("/sisgeo/imoveis/salvar", name="Fazenda da Ana", client_id=str(ana), geometry=json.dumps(SQUARE)).json()["id"]
+    sem_cliente = conta.post("/sisgeo/imoveis/salvar", name="Sítio Sem Dono", geometry=json.dumps(SQUARE)).json()["id"]
+    page = conta.client.get(f"/sisgeo/imoveis/{dela}/avaliacao").text
+    assert 'data-cm' in page and "ver resumo" in page and f"/sisgeo/clientes/{ana}/imoveis?imovel={dela}" in page
+    assert 'class="cm-tab is-on"' in page and "data-cm-aval" in page
+    assert "data-cm" not in conta.client.get(f"/sisgeo/imoveis/{sem_cliente}/avaliacao").text

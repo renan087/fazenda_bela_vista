@@ -1,7 +1,7 @@
 {% extends "area_analysis_layout.html" %}
 {% block title %}{{ title }}{% endblock %}
 {% block body_class %} ax-rola{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=12"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_avaliacao.css') }}?v=7">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=13"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_avaliacao.css') }}?v=8">{% endblock %}
 {% macro ic(d, size=18, sw=1.8) -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ sw }}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ d }}"/></svg>{%- endmacro %}
 {% block content %}
 <div class="av" data-av data-csrf="{{ csrf_token }}" data-back="{{ av_back }}">
@@ -23,6 +23,7 @@
           <button type="button" role="menuitem" class="is-sai" data-av="excluir">{{ ic('M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3') }}Excluir esta avaliação</button>
         </div>
       </div>
+      <p class="av-ph-s" data-av-ph-s aria-live="polite"></p>
       <button type="button" class="av-btn is-primary" data-av="emitir">{{ ic('M7 3h7l4 4v14H7zM14 3v4h4M12 11v6M9.5 14.5 12 17l2.5-2.5', 18) }}<span>Emitir laudo</span></button>
     </div>
   </header>
@@ -45,5 +46,5 @@
 <script src="/static/js/sisgeo_endereco.js?v=4"></script>
 <script src="/static/js/sisgeo_imovel.js?v=13"></script>
 <script src="/static/js/sisgeo_avaliacao_dados.js?v=6"></script>
-<script src="/static/js/sisgeo_avaliacao.js?v=5"></script>
+<script src="/static/js/sisgeo_avaliacao.js?v=6"></script>
 {% endblock %}

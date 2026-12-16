@@ -60,6 +60,7 @@
   };
   const marcaImg = () => (D.brand.version ? `<img src="${base}/marca?v=${D.brand.version}" alt="Desenho da marca a ferro">` : '');
 
+  const CEL = () => matchMedia('(max-width: 639px)').matches;
   // ------------------------------------------------------------ página
   let verTodas = false;
   function resumo() {
@@ -83,7 +84,7 @@
     <td>${falta(idade(g))}</td><td>${falta(g.purpose)}<small>${esc(g.blood)}</small></td><td>${g.share}%<small title="${esc(g.partner_name)}">${g.partner_name ? `com ${esc(g.partner_name)}` : ''}</small></td><td>${g.lien === 'nao' ? divida.nao : `<span class="smv-pi is-w">${divida[g.lien]}</span>`}</td>
     <td class="n">${it(g.quantity)}</td><td class="n">${rs(g.unit_value)}</td><td class="n"><b>${rs(g.total)}</b></td>
     <td><div><button type="button" class="smv-bt" data-smv-corrige="${g.id}" aria-label="Corrigir ${esc(g.category)}" title="Corrigir">${ic('lapis', 16)}</button><button type="button" class="smv-bt is-lixo" data-smv-exclui="${g.id}" aria-label="Excluir ${esc(g.category)}" title="Excluir">${ic('lixo', 17)}</button></div></td></tr>`;
-  const cartao = (g, novo) => `<button type="button" class="smv-ca${g.id === novo ? ' is-novo' : ''}" data-smv-corrige="${g.id}"><span><b>${esc(nomeGrupo(g))}</b><small>${esc([g.breed || g.species, idade(g)].filter(Boolean).join(' · '))}</small>${g.lien === 'nao' ? '' : '<span class="smv-pi is-w">Preso a dívida</span>'}${g.share < 100 ? `<span class="smv-pi is-w">${g.share}% do produtor</span>` : ''}</span><strong>${rs(g.total)}</strong>${ic('vai', 16, 2)}</button>`;
+  const cartao = (g, novo) => `<button type="button" class="smv-ca${g.id === novo ? ' is-novo' : ''}" data-smv-corrige="${g.id}"><i class="smv-ca-l no-dark" aria-hidden="true">${esc((g.category || '?')[0].toUpperCase())}</i><span><b>${esc(nomeGrupo(g))}</b><small>${esc([g.breed || g.species, idade(g)].filter(Boolean).join(' · '))}</small>${g.lien === 'nao' ? '' : '<span class="smv-pi is-w">Preso a dívida</span>'}${g.share < 100 ? `<span class="smv-pi is-w">${g.share}% do produtor</span>` : ''}</span><strong>${rs(g.total)}</strong>${ic('vai', 16, 2)}</button>`;
   const col = (t, w, n) => `<th scope="col" style="width:${w}%"${n ? ' class="n"' : ''}>${t}</th>`;
   const imovel = (p, i, novo) => `<section class="smv-cd smv-im" aria-label="${esc(p.name)}"><div class="smv-im-h"><div><h2>${esc(p.name)}</h2><p>${esc(p.detail || 'Imóvel fora do cadastro')}</p></div>
     <button type="button" class="smv-ln" data-smv-add="${i}">${ic('mais', 15, 2.2)}Adicionar aqui</button><button type="button" class="smv-bt is-cel" data-smv-add="${i}" aria-label="Adicionar animais em ${esc(p.name)}">${ic('mais', 20, 2)}</button></div>
@@ -442,7 +443,7 @@
       if (k === 'desenho') { tela(`<div data-pad></div><div class="smv-da">${voltar}</div>`); pad = window.MarcaDesenho.monta(quadro.querySelector('[data-pad]'), { aoMudar: () => erro(el, '') }); }
       else if (k === 'fone') abreFone();
       else if (k === 'recebido') tela(`<div class="smv-re"><span class="smv-dd-i no-dark"><img src="${base}/marca/recebida/${chegou.id}?v=${chegou.version}" alt="Desenho recebido do cliente"></span><div role="status"><b>O desenho chegou</b><small>Enviado em ${esc(chegou.at)}. Confira e toque em “Salvar marca” para ele ir para o documento.</small></div></div><div class="smv-da"><button type="button" class="smv-ln" data-descarta>${ic('gira', 17)}Pedir outro desenho</button>${voltar}</div>`);
-      else tela(`${b.version ? `<div class="smv-it" style="gap:16px"><span class="smv-mk is-g no-dark">${marcaImg()}</span><div><b>Desenho atual</b><small>Para trocar, escolha um jeito abaixo.</small></div></div>` : ''}<div class="smv-js">${jeito('desenho', 'dedo', 'Desenhar aqui', 'O traço se corrige sozinho')}${jeito('fone', 'fone', 'Desenhar no telefone', 'QR Code ou link para o cliente')}${jeito('envia', 'foto', 'Enviar foto', 'Passamos a limpo')}</div>${chegou ? `<div class="smv-da"><button type="button" class="smv-ln" data-jeito="recebido">${ic('vai', 17)}Ver o desenho que chegou</button></div>` : ''}`);
+      else tela(`${b.version ? `<div class="smv-it" style="gap:16px"><span class="smv-mk is-g no-dark">${marcaImg()}</span><div><b>Desenho atual</b><small>Para trocar, escolha um jeito abaixo.</small></div></div>` : ''}<div class="smv-js">${CEL() ? `${jeito('desenho', 'dedo', 'Desenhar aqui', 'Com o dedo, na tela')}${jeito('envia', 'foto', 'Tirar foto', 'Da marca no papel')}${jeito('fone', 'zap', 'Pedir ao cliente', 'Envia um link')}` : `${jeito('desenho', 'dedo', 'Desenhar aqui', 'O traço se corrige sozinho')}${jeito('fone', 'fone', 'Desenhar no telefone', 'QR Code ou link para o cliente')}${jeito('envia', 'foto', 'Enviar foto', 'Passamos a limpo')}`}</div>${chegou ? `<div class="smv-da"><button type="button" class="smv-ln" data-jeito="recebido">${ic('vai', 17)}Ver o desenho que chegou</button></div>` : ''}`);
       const alvo = foca && quadro.querySelector('button'); if (alvo) alvo.focus({ preventScroll: true });
     };
     // QR Code e link são o mesmo endereço; a janela percebe sozinha quando o desenho chega
@@ -458,13 +459,17 @@
       const nome = D.client.name.split(' ')[0]; const emp = D.signer.company;
       const texto = `Olá, ${nome}. ${emp ? `Aqui é da ${emp}. ` : ''}Abra este link no telefone e desenhe com o dedo a marca a ferro do seu rebanho: ${r.url}`;
       const tel = D.client.phone || ''; const para = /^\d{10,11}$/.test(tel) ? `55${tel}` : /^55\d{10,11}$/.test(tel) ? tel : '';
-      tela(`<div class="smv-qr"><span class="no-dark smv-qr-i" role="img" aria-label="QR Code para desenhar no telefone">${r.qr}</span><div><b>Aponte a câmera do telefone</b><small>A página de desenhar abre direto, sem senha.</small>
+      // no celular: sem QR Code (a pessoa já está no telefone); o link vai para o cliente
+      if (CEL()) tela(`<p class="smv-lk-t">Mande o link para o cliente. Ele desenha no telefone dele ou tira foto da marca.</p><div class="smv-lk"><span>${esc(r.url.replace(/^https?:\/\//, ''))}</span><button type="button" class="ct-b" data-copia>${ic('copia', 17)}Copiar</button></div>
+          <a class="ct-b smv-lk-w" href="https://wa.me/${para}?text=${encodeURIComponent(texto)}" target="_blank" rel="noopener">${ic('zap', 17)}Enviar no WhatsApp</a><small class="smv-lk-v">O link vale até ${esc(r.until)}</small>
+          <p class="smv-es" role="status"><i aria-hidden="true"></i>Esperando o cliente…</p><div class="smv-da">${voltar}</div>`);
+      else tela(`<div class="smv-qr"><span class="no-dark smv-qr-i" role="img" aria-label="QR Code para desenhar no telefone">${r.qr}</span><div><b>Aponte a câmera do telefone</b><small>A página de desenhar abre direto, sem senha.</small>
           <b class="smv-qr-2">Ou mande o link para o cliente</b><div class="smv-qr-b"><a class="ct-b" href="https://wa.me/${para}?text=${encodeURIComponent(texto)}" target="_blank" rel="noopener">${ic('zap', 17)}WhatsApp</a><button type="button" class="ct-b" data-copia>${ic('copia', 17)}Copiar link</button></div><small>Vale até ${esc(r.until)}. Se você fechar esta janela, o desenho fica guardado aqui para conferir.</small></div></div>
         <p class="smv-es" role="status"><i aria-hidden="true"></i>Esperando o desenho…</p><div class="smv-da">${voltar}</div>`);
       quadro.querySelector('[data-copia]').addEventListener('click', async (e) => {
         const bt = e.currentTarget;
         try { await navigator.clipboard.writeText(r.url); } catch { const i = document.createElement('textarea'); i.value = r.url; el.append(i); i.select(); document.execCommand('copy'); i.remove(); }
-        bt.innerHTML = `${ic('ok', 17, 2.4)}Link copiado`; setTimeout(() => { bt.innerHTML = `${ic('copia', 17)}Copiar link`; }, 2200);
+        bt.innerHTML = `${ic('ok', 17, 2.4)}${CEL() ? 'Copiado' : 'Link copiado'}`; setTimeout(() => { bt.innerHTML = `${ic('copia', 17)}${CEL() ? 'Copiar' : 'Copiar link'}`; }, 2200);
       });
       pergunta();
     };
