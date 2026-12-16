@@ -53,11 +53,18 @@
 .ci-tile b{font-size:14px;font-weight:600}.ci-tile small{display:block;max-width:100%;overflow:hidden;color:#5B6660;font-size:12.5px;text-overflow:ellipsis;white-space:nowrap}
 .ci-tile .ri-pill{max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* blocos da ficha em cartões */
-.ci-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.ci-cards{display:grid;grid-template-columns:minmax(0,2fr) minmax(300px,1fr);gap:12px;align-items:start}
+/* desenho aprovado (A · Duas colunas): cada coluna desce sozinha, sem buraco entre os cartões */
+.ci-col{display:flex;flex-direction:column;gap:12px;min-width:0}
+.ci-par{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px}
+.ci-par>.ri-bl{margin-top:0;border-top:0}
+.ci-par>.ri-bl+.ri-bl{position:relative}
+.ci-par>.ri-bl+.ri-bl::before{content:"";position:absolute;left:-14px;top:14px;bottom:4px;width:1px;background:#EEF1ED}
+.ci-avl .ri-sec{margin-top:14px;padding-top:12px;border-top:1px solid #EEF1ED}
 .ci-card{min-width:0;padding:6px 18px 16px;border:1px solid #E3E8E2;border-radius:16px;background:#FFFFFF}
 .ci-card>.ri-bl:first-child,.ci-card>section:first-child{border-top:0}
 .ci-card .ri-sec{margin-top:12px}
-@media (min-width:1400px){.ci-cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:1400px){.ci-cards{grid-template-columns:minmax(0,2fr) minmax(340px,1fr)}}
 @media (max-width:1023px){
   .ci-hero{grid-template-columns:minmax(0,1fr)}.ci-mapa{min-height:240px}
   .ci-sit{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -118,3 +125,14 @@
 }
 @keyframes ciSobe{from{transform:translateY(100%)}}
 @media (prefers-reduced-motion:reduce){.ri.ci .ri-menu-p{animation:none!important}}
+/* tablet e celular: uma coluna só, na ordem Dados, Documentos, Proprietários, Avaliação e laudos */
+@media (max-width:1023px){
+  .ci-cards{grid-template-columns:minmax(0,1fr)}
+  .ci-col{display:contents}
+  .ci-card.is-o1{order:1}.ci-card.is-o2{order:2}.ci-card.is-o3{order:3}.ci-card.is-o4{order:4}.ci-card.is-o5{order:5}
+}
+@media (max-width:639px){
+  .ci-par{grid-template-columns:minmax(0,1fr)}
+  .ci-par>.ri-bl+.ri-bl{border-top:1px solid #EEF1ED}
+  .ci-par>.ri-bl+.ri-bl::before{display:none}
+}

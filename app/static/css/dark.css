@@ -11580,6 +11580,8 @@ html[data-sf-theme="dark"] .ci-tile-ic.is-warn { background: #2A2110; color: #F2
 html[data-sf-theme="dark"] .ci-tile-ic.is-err { background: #2C1715; color: #F4A097; }
 html[data-sf-theme="dark"] .ci-tile-ic.is-info { background: #12202F; color: #8DBEF2; }
 html[data-sf-theme="dark"] .ci-tile small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .ci-par>.ri-bl+.ri-bl::before { background: #1A231F; }
+html[data-sf-theme="dark"] .ci-avl .ri-sec { border-top: 1px solid #222C27; }
 html[data-sf-theme="dark"] .ci-card { border: 1px solid #222C27; background: #121916; }
 @media (max-width:639px) {
   html[data-sf-theme="dark"] .ci-cel-k { border: 1px solid #222C27; background: #121916; }
@@ -11601,6 +11603,9 @@ html[data-sf-theme="dark"] .ci-card { border: 1px solid #222C27; background: #12
 @media (max-width:639px) {
   html[data-sf-theme="dark"] .ri.ci .ri-menu-p:not([hidden]) { box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.60); }
   html[data-sf-theme="dark"] .ri.ci .ri-menu-p[aria-label]::before { color: #A3ADA6; background: linear-gradient(#2A3530,#2A3530) center 0/40px 4px no-repeat; }
+}
+@media (max-width:639px) {
+  html[data-sf-theme="dark"] .ci-par>.ri-bl+.ri-bl { border-top: 1px solid #222C27; }
 }
 /* sisgeo_cliente_menu.css */
 html[data-sf-theme="dark"] .cm { border-bottom: 1px solid #222C27; background: #121916; color: #E8EDE9; }

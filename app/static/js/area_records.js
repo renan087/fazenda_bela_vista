@@ -444,13 +444,15 @@
     : tile(`href="/sisgeo/imoveis/${p.id}/avaliacao"`, 'balanca', 'info', 'Abrir', 'Avaliação', 'Terra nua e benfeitorias', 'a')}
       </section>
       <div class="ci-cards">
-        <section class="ci-card">${block('Registros do imóvel', row('Matrícula', p.registration) + cartorio(p.registry_office) + row('CCIR', p.ccir_number) + row('ITR / NIRF / CIB', p.itr_number))}</section>
-        <section class="ci-card">${block('CAR e áreas', row('Número do CAR', p.car_number, { mono: true }) + row('Reserva legal', ha(p.legal_reserve_ha), { copy: false }) + row('APP', ha(p.app_ha), { copy: false }) + row('Área no mapa', p.has_geometry ? p.area_label : '', { copy: false, none: 'Sem perímetro' }) + (p.has_geometry ? row('Origem do contorno', p.geometry_source, { copy: false }) : ''))}</section>
-        <section class="ci-card">${block('Documentos do imóvel', docRow('ccir', 'Certificado do INCRA (CCIR)', p) + docRow('cnd_itr', 'Certidão do ITR', p) + window.SisgeoDocumentos.bloco(p))}</section>
-        ${window.SisgeoCessao.blocos(p) ? `<section class="ci-card">${window.SisgeoCessao.blocos(p)}</section>` : ''}
-        <section class="ci-card">${block('Avaliação do imóvel', `<p class="ri-av-tx">Terra nua, benfeitorias e o laudo de avaliação para o banco.</p><a class="ri-btn ri-glebas" href="/sisgeo/imoveis/${p.id}/avaliacao">${ic('balanca', 17)}Abrir avaliação</a>`)}</section>
-        <section class="ci-card"><p class="ri-sec">Laudos <span>${reps.length}</span></p>${miniReports(reps)}</section>
-        ${p.notes ? `<section class="ci-card"><div class="ri-note">${esc(p.notes)}</div></section>` : ''}
+        <div class="ci-col is-main">
+          <section class="ci-card ci-dados is-o1" aria-label="Dados do imóvel"><div class="ci-par">${block('Registros do imóvel', row('Matrícula', p.registration) + cartorio(p.registry_office) + row('CCIR', p.ccir_number) + row('ITR / NIRF / CIB', p.itr_number))}${block('CAR e áreas', row('Número do CAR', p.car_number, { mono: true }) + row('Reserva legal', ha(p.legal_reserve_ha), { copy: false }) + row('APP', ha(p.app_ha), { copy: false }) + row('Área no mapa', p.has_geometry ? p.area_label : '', { copy: false, none: 'Sem perímetro' }) + (p.has_geometry ? row('Origem do contorno', p.geometry_source, { copy: false }) : ''))}</div></section>
+          ${window.SisgeoCessao.blocos(p) ? `<section class="ci-card is-o3">${window.SisgeoCessao.blocos(p)}</section>` : ''}
+          ${p.notes ? `<section class="ci-card is-o5"><div class="ri-note">${esc(p.notes)}</div></section>` : ''}
+        </div>
+        <div class="ci-col is-side">
+          <section class="ci-card is-o2">${block('Documentos do imóvel', docRow('ccir', 'Certificado do INCRA (CCIR)', p) + docRow('cnd_itr', 'Certidão do ITR', p) + window.SisgeoDocumentos.bloco(p))}</section>
+          <section class="ci-card ci-avl is-o4">${block('Avaliação e laudos', `<p class="ri-av-tx">Terra nua, benfeitorias e o laudo de avaliação para o banco.</p><a class="ri-btn ri-glebas" href="/sisgeo/imoveis/${p.id}/avaliacao">${ic('balanca', 17)}Abrir avaliação</a>`)}<p class="ri-sec">Laudos emitidos <span>${reps.length}</span></p>${miniReports(reps)}</section>
+        </div>
       </div>`;
   };
   // mapa da ficha: foto de satélite com o contorno guardado
