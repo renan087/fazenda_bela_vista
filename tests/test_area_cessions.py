@@ -195,3 +195,22 @@ def test_glebas_beneficiary_is_who_uses_the_property(office):
 def test_property_page_loads_the_cession_screen(office):
     html = office.app.get("/sisgeo/imoveis").text
     assert "sisgeo_cessao.js" in html and "sisgeo_cessao.css" in html
+
+
+def test_comodato_tem_as_clausulas_do_modelo_do_banco():
+    """Modelo de comodato usado nos bancos: preâmbulo, proteção social (art. 13, VII), devolução imediata e herdeiros em caso de falecimento."""
+    labels = area_cessions.KINDS["comodato"]
+    person = {"name": "João da Silva", "document_label": "123.456.789-09", "marital_status": "Casado", "identity": "1234567 SSP/BA", "address": "Rua A, 1 · Piatã, BA"}
+    data = {"kind": "comodato", "labels": labels, "grantors": [person, {**person, "name": "Ana da Silva"}], "lessee": {**person, "name": "Pedro da Silva"},
+            "property": {"name": "Fazenda Água Limpa", "location": "Piatã, BA", "access": "", "total": 100.0, "parcels": [{"registration": "1.234", "office": "Cartório"}]},
+            "area_ha": 100.0, "uses": ["Agricultura", "Pecuária"], "improvements": ["Casas"], "start": date(2026, 1, 1), "end": date(2031, 1, 1),
+            "harvests": area_cessions.harvests(date(2026, 1, 1), date(2031, 1, 1)), "witnesses": [], "sign_place": "Piatã, BA", "sign_date": date(2026, 1, 1),
+            "company": {"name": "", "document": "", "city": "", "technician": None}, "logo": None, "price": {}}
+    textos = dict(area_cession_pdf._clauses(data))
+    assert any("totalidade da produção" in t for t in textos["Objeto"])
+    resp = " ".join(textos["Responsabilidades do comodatário"])
+    assert "incisos II, III, IV, V e VI" in resp and "inciso VII" in resp
+    vig = textos["Vigência"]
+    assert len(vig) == 5 and any("devolvidos de imediato" in t for t in vig) and any("falecimento" in t for t in vig)
+    _, text = _pdf_text(area_cession_pdf.build(data))
+    assert "certo e ajustado" in " ".join(text.split())

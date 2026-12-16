@@ -304,8 +304,8 @@ def _clauses(data: dict) -> list[tuple[str, list[str]]]:
         f"O {L} usará somente a área informada no item 4.",
         f"O {L} tem o consentimento irrestrito e irrevogável {dos} {G} para explorar o imóvel, financiar construções, ampliações, reformas, máquinas, "
         "equipamentos fixos e demais benfeitorias que passem a integrar o imóvel, obter crédito rural e indicar o imóvel como área vinculada à aplicação dos recursos.",
-        f"Durante a vigência, o {L} pode oferecer em garantia de financiamentos concedidos por instituições financeiras a produção {safras}, "
-        "além dos materiais, benfeitorias e semoventes de sua propriedade.",
+        f"Durante toda a vigência, o {L} pode oferecer em garantia de financiamentos a ele concedidos por instituições financeiras a totalidade da produção {safras}, "
+        "obtida com o empreendimento financiado no imóvel, além dos materiais agrários, benfeitorias e semoventes de sua propriedade ali localizados.",
         "O penhor dos produtos dados em garantia em cada safra vale pelo prazo da obrigação garantida, nos termos do artigo 1.439 do Código Civil.",
         "As partes reconhecem o direito da instituição financeira de fiscalizar os empreendimentos financiados e vistoriar os bens vinculados, "
         "que permanecem no imóvel até a liquidação das dívidas, mesmo se o imóvel for vendido.",
@@ -326,14 +326,19 @@ def _clauses(data: dict) -> list[tuple[str, list[str]]]:
         if price.get("delivery"):
             part.append(f"A parte {dos} {G} será entregue {price['delivery']}.")
         out.append(("Partilha da produção", part))
-    resp = [f"O {L} cuidará da área como se fosse sua, assegurando a conservação dos recursos naturais, conforme o artigo 13 do Decreto nº 59.566/1966."]
+    resp = [f"O {L} cuidará da área destinada à exploração rural e a preservará como se fosse sua.",
+            "Fica assegurada a conservação dos recursos naturais, conforme o artigo 13, incisos II, III, IV, V e VI, do Decreto nº 59.566/1966.",
+            "Fica assegurada a proteção social e econômica de quem explora a terra, conforme o artigo 13, inciso VII, do Decreto nº 59.566/1966."]
     if kind == "arrendamento":
         resp.append(f"O {L} pagará o preço nas datas combinadas e não poderá ceder ou subarrendar o imóvel sem o consentimento expresso {dos} {G}.")
     out.append((f"Responsabilidades do {labels[2].lower()}", resp))
     out.append(("Vigência", [
-        "O contrato vale pelo prazo do item 4. A renovação deve ser ajustada por escrito entre as partes. O contrato termina no fim da vigência ou na forma da lei; "
-        "ao terminar, os bens cedidos são devolvidos nas condições em que foram entregues.",
-        "O contrato é irrevogável e irretratável e obriga herdeiros e sucessores das partes.",
+        "O contrato vale pelo prazo informado no item 4.",
+        "A renovação da vigência deve ser ajustada por escrito entre as partes.",
+        "O contrato termina no fim da vigência ou na forma da lei em vigor.",
+        "Ao terminar o contrato, os bens existentes no imóvel devem ser devolvidos de imediato, nas condições em que foram entregues.",
+        "O contrato é irrevogável e irretratável para as partes e, no caso de falecimento de qualquer uma delas, obriga os herdeiros e sucessores "
+        "ao cumprimento total das cláusulas aqui ajustadas.",
     ]))
     return out
 
@@ -355,6 +360,11 @@ def _rich(d: _Doc, y: float, parts: list[tuple[str, int]], draw: bool = True) ->
 
 def _write_clauses(d: _Doc, data: dict) -> None:
     clauses = _clauses(data)
+    intro = (f"As partes acima nomeadas e qualificadas, que assinam ao final, têm entre si certo e ajustado este contrato de {data['labels'][0].lower()} rural, "
+             "nos termos das cláusulas e condições a seguir.")
+    h = _rich(d, 0, [(intro, 400)], draw=False)
+    d.need(h + 10)
+    d.y += _rich(d, d.y, [(intro, 400)]) + 12
     for i, (title, paragraphs) in enumerate(clauses):
         head = f"Cláusula {ORDINAL[i]} · {title}"
         first = _rich(d, 0, [(paragraphs[0], 400)], draw=False)
