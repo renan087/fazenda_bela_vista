@@ -242,6 +242,23 @@ def _photo_ids(db: Session, v: AreaValuation) -> set[int]:
     return {pid for (pid,) in db.query(AreaValuationPhoto.id).filter(AreaValuationPhoto.valuation_id == v.id).all()}
 
 
+_CADASTRO_DO_LAUDO = {"nome": "name", "municipio": "location", "matricula": "registration", "area": "declared_area_ha"}
+
+
+def _cadastro_do_laudo(db: Session, scope: Any, prop: AreaProperty, raw: Any) -> None:
+    """Campos que a certidão mostrou diferentes e que a pessoa corrigiu no passo 2 do Dados do laudo vão para o cadastro do
+    imóvel, com as mesmas regras do cadastro (nome, município, matrícula e área na matrícula)."""
+    from app.services.area_records import save_property
+
+    if not isinstance(raw, dict):
+        return
+    mudou = {campo: str(raw[k]).strip() for k, campo in _CADASTRO_DO_LAUDO.items() if raw.get(k) not in (None, "")}
+    if "registration" in mudou and not mudou["registration"].strip(" .,-"):
+        raise AreaRecordError("Confira a matrícula.")
+    if mudou:
+        save_property(db, scope, mudou, prop_id=prop.id)
+
+
 def save_part(db: Session, scope: Any, property_id: Any, part: str, value: Any, *, by: str = "") -> dict:
     prop = _prop(db, scope, property_id)
     v = current(db, scope, prop, create=True, by=by)
@@ -274,6 +291,7 @@ def save_part(db: Session, scope: Any, property_id: Any, part: str, value: Any, 
         data["dados"] = _clean_dados(raw)
         if raw.get("salvar_roteiro") and data["dados"].get("roteiro"):
             prop.access_route = data["dados"]["roteiro"]
+        _cadastro_do_laudo(db, scope, prop, raw.get("cadastro"))
     else:
         raise AreaRecordError("Parte desconhecida da avaliação.")
     v.data = data

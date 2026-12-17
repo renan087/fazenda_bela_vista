@@ -82,6 +82,20 @@ def test_reads_the_certidao_of_the_file_compares_with_the_cadastro_and_goes_to_t
     from app.models.area_record import AreaProperty
 
     assert db.get(AreaProperty, prop).access_route == "Saindo da cidade pela BA-161 por 23 km."
+
+    # passo 2: a área diferente foi corrigida no próprio formulário e vai para o cadastro ao salvar
+    dados["cadastro"] = {"area": "229,4120"}
+    assert o.app.post(f"/sisgeo/imoveis/{prop}/avaliacao/salvar", data={"csrf_token": o.csrf, "parte": "dados", "valor": json.dumps(dados)}).status_code == 200
+    db.expire_all()
+    assert db.get(AreaProperty, prop).declared_area_ha == 229.412
+    cmp = {c["key"]: c["situacao"] for c in o.app.get(f"/sisgeo/imoveis/{prop}/avaliacao/dados").json()["data"]["comparacao"]}
+    assert cmp["area"] == "ok"
+    dados["cadastro"] = {"area": "abc"}
+    ruim = o.app.post(f"/sisgeo/imoveis/{prop}/avaliacao/salvar", data={"csrf_token": o.csrf, "parte": "dados", "valor": json.dumps(dados)})
+    assert ruim.status_code in (400, 422)
+    db.expire_all()
+    assert db.get(AreaProperty, prop).declared_area_ha == 229.412
+    dados.pop("cadastro")
     o.app.post(f"/sisgeo/imoveis/{prop}/avaliacao/salvar", data={"csrf_token": o.csrf, "parte": "classes",
                                                                   "valor": json.dumps([{"key": "pastagem", "name": "Pastagem", "area": 100, "classe": "III", "acesso": "Ótima"}])})
     o.app.post(f"/sisgeo/imoveis/{prop}/avaliacao/salvar", data={"csrf_token": o.csrf, "parte": "ideal_ha", "valor": "9500"})

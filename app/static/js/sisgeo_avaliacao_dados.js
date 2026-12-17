@@ -15,7 +15,7 @@ window.SisgeoLaudoDados = (() => {
   const abre = (cx) => {
     const { I, ic, esc, PID, csrf, toast, seg, ligaSeg, valSeg } = cx;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const st = { passo: 1, P: null, L: null, cmp: [], d: {}, f: {}, lendo: false, erroLeitura: '', verBx: false, abertoOnus: -1, editOnus: -1, carregando: true };
+    const st = { passo: 1, P: null, L: null, cmp: [], d: {}, f: {}, lendo: false, erroLeitura: '', verBx: false, abertoOnus: -1, editOnus: -1, carregando: true, cad: {} };
 
     // ---------------------------------------------------------- pecinhas
     const TAGS = {
@@ -35,6 +35,15 @@ window.SisgeoLaudoDados = (() => {
     };
     const fd = (name, rot, val, tg = '', extra = '', cls = '') => `<label class="av-fd avd-fd${tg ? ' ok' : ''}${cls}"><span>${esc(rot)}</span>${tg}<input name="${name}" value="${esc(val ?? '')}" ${extra}></label>`;
     const cd = (rot, val, sit) => `<label class="av-fd avd-fd ok ro${sit === 'dv' ? ' dv' : ''}"><span>${esc(rot)}</span>${sit === 'ok' ? tag('ok', 'Confere') : sit === 'dv' ? tag('dv', 'Diferente') : tag('cd', 'Do cadastro')}<input value="${esc(val || '—')}" readonly aria-readonly="true" tabindex="-1"></label>`;
+    // campo do cadastro: só leitura; se a certidão mostrou diferente, vira campo editável que vai para o cadastro ao salvar
+    const CAD = { nome: 'name', municipio: 'location', matricula: 'registration', area: 'area' };
+    const cdEd = (key, rot, sit) => {
+      const orig = st.P.cadastro[CAD[key]] || '';
+      if (sit !== 'dv') return cd(rot, orig, sit);
+      const val = st.cad[key] ?? orig; const muda = val !== orig;
+      const ex = key === 'area' ? 'inputmode="decimal" maxlength="14"' : key === 'nome' ? 'maxlength="160"' : key === 'municipio' ? 'maxlength="160"' : 'maxlength="120"';
+      return `<label class="av-fd avd-fd ok dv${muda ? ' muda' : ''}" data-cad="${key}"><span>${esc(rot)}</span><i class="avd-cdt">${tag('dv', 'Diferente')}${tag('sg', 'Vai para o cadastro')}</i><input name="cad_${key}" value="${esc(val)}" data-orig="${esc(orig)}" ${ex} aria-describedby="avd-dv-nota"></label>`;
+    };
     const ta = (name, rot, val, tg = '', rows = 2, cls = '', extra = '') => `<label class="avd-ta${tg ? ' ok' : ''}${cls}"><span>${esc(rot)}</span>${tg}<textarea name="${name}" rows="${rows}" ${extra}>${esc(val ?? '')}</textarea></label>`;
     const sw = (name, t, dsc, on) => `<label class="av-swl avd-sw"><span><b>${esc(t)}</b><small>${esc(dsc)}</small></span><input type="checkbox" class="ge-sw" role="switch" name="${name}"${on ? ' checked' : ''}></label>`;
     const h = (t, s = '', style = '') => `<div class="avd-h"${style}><h3>${esc(t)}</h3>${s ? `<small>${esc(s)}</small>` : ''}</div>`;
@@ -173,7 +182,7 @@ window.SisgeoLaudoDados = (() => {
       const dv = st.cmp.filter((c) => c.situacao === 'dv'); const ok = st.cmp.filter((c) => c.situacao === 'ok');
       const resumo = st.L ? `<div class="avd-cf2"><span class="ic">${ic('casa', 18)}</span><div><b>Cadastro do imóvel × certidão</b><small>${pl(ok.length, 'dado confere', 'dados conferem')}${dv.length ? ` · ${pl(dv.length, 'está diferente', 'estão diferentes')}` : ''}</small></div>${dv.length ? pill('a', pl(dv.length, 'diferença', 'diferenças'), 'alert') : pill('g', 'Tudo confere', 'check')}</div>` : '';
       const area = cmp.area;
-      const dvBox = dv.length ? `<div class="avd-dv"><span>${ic('alert', 18)}</span><div><b>${dv.length === 1 ? `${esc(dv[0].label)}: a certidão é diferente do cadastro` : 'A certidão tem dados diferentes do cadastro'}</b><table>${dv.map((c) => `<tr><td>${esc(c.label)}</td><td>No cadastro <b>${esc(c.cadastro || '—')}</b></td><td>Na certidão <b>${esc(c.certidao)}</b></td></tr>`).join('')}</table>O laudo usa o cadastro. Se a certidão estiver certa, corrija no cadastro do imóvel.</div><a class="avd-b2" href="${esc(C.url)}" target="_blank" rel="noopener">${ic('edit', 15)}Abrir o cadastro</a></div>` : '';
+      const dvBox = dv.length ? `<div class="avd-dv"><span>${ic('alert', 18)}</span><div><b>${dv.length === 1 ? `${esc(dv[0].label)}: a certidão é diferente do cadastro` : 'A certidão tem dados diferentes do cadastro'}</b><table>${dv.map((c) => `<tr><td>${esc(c.label)}</td><td>No cadastro <b>${esc(c.cadastro || '—')}</b></td><td>Na certidão <b>${esc(c.certidao)}</b></td><td>${CAD[c.key] ? `<button type="button" class="avd-us" data-usa="${esc(c.key)}">${ic('check', 13, 2.4)}Usar o da certidão</button>` : ''}</td></tr>`).join('')}</table><span id="avd-dv-nota">Se a certidão estiver certa, corrija nos campos marcados ou use o valor dela. Ao salvar os dados do laudo, o cadastro do imóvel é atualizado.</span></div><a class="avd-b2" href="${esc(C.url)}" target="_blank" rel="noopener">${ic('edit', 15)}Abrir o cadastro</a></div>` : '';
       let conf = '';
       const cr = L.confrontantes || [];
       if (L.georreferenciada && cr.length) {
@@ -190,11 +199,11 @@ window.SisgeoLaudoDados = (() => {
           <div class="avd-g2">${fl('norte', 'Norte')}${fl('sul', 'Sul')}</div><div class="avd-g2">${fl('leste', 'Leste')}${fl('oeste', 'Oeste')}</div>
           ${faltam.length ? `<div class="avd-war">${ic('alert', 16)}<span>${faltam.length === 4 ? 'Não achei as confrontações na certidão.' : `O lado ${faltam.join(', ')} não ficou claro na certidão.`} Escreva à mão.</span></div>` : ''}`;
       }
-      return `<p class="avd-q">Confira o imóvel e o registro</p><p class="avd-d">Os dados do imóvel vêm do cadastro e não mudam aqui. A certidão serve para conferir.</p>
+      return `<p class="avd-q">Confira o imóvel e o registro</p><p class="avd-d">Os dados do imóvel vêm do cadastro. O que estiver diferente da certidão pode ser corrigido aqui e vai para o cadastro ao salvar.</p>
         ${resumo}
-        <div class="avd-g2">${cd('Nome do imóvel', C.name, cmp.nome?.situacao)}${cd('Município', C.location, cmp.municipio?.situacao)}</div>
-        <div class="avd-g3">${cd('Matrícula', C.registration, cmp.matricula?.situacao)}${fd('livro_folha', 'Livro e folha', st.d.livro_folha, tagDe('livro_folha'), 'maxlength="60" placeholder="Ex.: Livro 2 · fl. 10"')}${fd('aberta_em', 'Aberta em', st.d.aberta_em, tagDe('aberta_em'), 'inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" data-data')}</div>
-        <div class="avd-g3">${cd('Cartório', C.office, '')}${cd('Área na matrícula (ha)', C.area, area?.situacao)}<label class="av-fd avd-fd ok ro"><span>Área avaliada (ha)</span>${tag('sg', 'Do SiSGeo')}<input value="${esc(C.area || '—')}" readonly tabindex="-1"></label></div>
+        <div class="avd-g2">${cdEd('nome', 'Nome do imóvel', cmp.nome?.situacao)}${cdEd('municipio', 'Município', cmp.municipio?.situacao)}</div>
+        <div class="avd-g3">${cdEd('matricula', 'Matrícula', cmp.matricula?.situacao)}${fd('livro_folha', 'Livro e folha', st.d.livro_folha, tagDe('livro_folha'), 'maxlength="60" placeholder="Ex.: Livro 2 · fl. 10"')}${fd('aberta_em', 'Aberta em', st.d.aberta_em, tagDe('aberta_em'), 'inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" data-data')}</div>
+        <div class="avd-g3">${cd('Cartório', C.office, '')}${cdEd('area', 'Área na matrícula (ha)', area?.situacao)}<label class="av-fd avd-fd ok ro"><span>Área avaliada (ha)</span>${tag('sg', 'Do SiSGeo')}<input value="${esc(C.area || '—')}" readonly tabindex="-1"></label></div>
         ${dvBox}${conf}`;
     };
 
@@ -312,6 +321,13 @@ window.SisgeoLaudoDados = (() => {
       const set = (k, n = k) => { const x = v(n); if (x === undefined) return; if (x !== d[k] && st.f[k] && typeof x === 'string') delete st.f[k]; d[k] = x; };
       if (st.passo === 2) {
         set('livro_folha'); set('aberta_em');
+        Object.keys(CAD).forEach((k) => {
+          const x = v(`cad_${k}`); if (x === undefined) return;
+          if (x === (st.P.cadastro[CAD[k]] || '')) { delete st.cad[k]; return; }
+          if (!x) throw new Error('Preencha o campo marcado como diferente ou use o valor da certidão.');
+          if (k === 'area' && !(Number(x.replace(/\./g, '').replace(',', '.')) > 0)) throw new Error('Confira a área na matrícula (ex.: 5,0410).');
+          st.cad[k] = x;
+        });
         ['norte', 'sul', 'leste', 'oeste'].forEach((k) => { const x = v(`lado_${k}`); if (x !== undefined) d.lados[k] = x; });
         if (v('confr_livre') !== undefined) d.confrLivre = v('confr_livre');
         if (d.aberta_em && !toDate(d.aberta_em)) throw new Error('Confira a data de abertura da matrícula (dd/mm/aaaa).');
@@ -370,6 +386,16 @@ window.SisgeoLaudoDados = (() => {
       const b = g.corpo.querySelector('[data-wz-b]');
       b.querySelectorAll('[data-data]').forEach((el) => el.addEventListener('input', () => { const x = el.value.replace(/\D/g, '').slice(0, 8); el.value = x.length > 4 ? `${x.slice(0, 2)}/${x.slice(2, 4)}/${x.slice(4)}` : x.length > 2 ? `${x.slice(0, 2)}/${x.slice(2)}` : x; }));
       ligaSeg(b);
+      const marca = (el) => el.closest('[data-cad]').classList.toggle('muda', el.value.trim() !== el.dataset.orig);
+      b.querySelectorAll('[data-cad] input').forEach((el) => el.addEventListener('input', () => marca(el)));
+      b.querySelectorAll('[data-usa]').forEach((x) => x.addEventListener('click', () => {
+        const k = x.dataset.usa; const c = st.cmp.find((r) => r.key === k); const el = b.querySelector(`[name=cad_${k}]`);
+        if (!c || !el) return;
+        let val = c.certidao || '';
+        const uf = /^(.+?)\s*\(([A-Z]{2})\)$/.exec(val); // "Planalto (BA)" no jeito do cadastro
+        if (k === 'municipio' && uf) val = / - [A-Z]{2}$/.test(el.dataset.orig) ? `${uf[1]} - ${uf[2]}` : `${uf[1]}, ${uf[2]}`;
+        el.value = val; marca(el); el.focus({ preventScroll: true });
+      }));
       const lb = b.querySelector('[data-ler]'); if (lb) lb.addEventListener('click', () => ler(g));
       const dzEl = b.querySelector('[data-dz]');
       if (dzEl) {
@@ -396,7 +422,7 @@ window.SisgeoLaudoDados = (() => {
         rl_ref: st.L?.rl?.ref || '', geo_ref: st.L?.geo?.ref || '', transmissao: st.L?.transmissao ? `${st.L.transmissao.ref}${st.L.transmissao.data ? ` · ${st.L.transmissao.data}` : ''}` : '',
         certidao: st.L ? `${st.L.fonte?.label || 'Certidão de inteiro teor'}${st.L.fonte?.version ? ` · versão ${st.L.fonte.version}` : ''} · lida em ${st.L.lida_em || ''}` : '',
         solicitante: d.solicitante, data_vistoria: d.data_vistoria, acompanhante: d.acompanhante, liquidez: d.liquidez, riscos: d.riscos, observacoes: d.observacoes,
-        finalidade: st.P.dados.finalidade || '', onus, salvar_roteiro: !!d.salvaRt && !!d.roteiro,
+        finalidade: st.P.dados.finalidade || '', onus, salvar_roteiro: !!d.salvaRt && !!d.roteiro, cadastro: st.cad,
       };
       await cx.salva('dados', payload);
     };
@@ -419,7 +445,7 @@ window.SisgeoLaudoDados = (() => {
           try { lerPasso(g); } catch (err) { g.erro(err.message); return; }
           if (st.passo < 5) { st.abertoOnus = -1; st.passo += 1; desenha(g); return; }
           const bt = e.currentTarget; bt.disabled = true;
-          try { await salvar(); g.fecha(true); toast('Dados do laudo guardados.'); } catch (err) { g.erro(err.message); bt.disabled = false; }
+          try { const cad = Object.keys(st.cad).length; await salvar(); g.fecha(true); toast(cad ? 'Dados do laudo guardados e cadastro do imóvel atualizado.' : 'Dados do laudo guardados.'); } catch (err) { g.erro(err.message); bt.disabled = false; }
         });
         try {
           const res = await fetch(`/sisgeo/imoveis/${PID}/avaliacao/dados`, { credentials: 'same-origin' });
