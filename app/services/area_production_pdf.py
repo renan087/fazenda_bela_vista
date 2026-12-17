@@ -114,14 +114,14 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
     area = sum(p["ha"] for p in data["props"])
     heads = round(data["ev"]["heads"])
     if leite:
-        d.kv([("Fase de exploração", "Indeterminado", 1), ("Tecnologia", data["tech"], 1), ("Sistema de exploração", form.system, 1),
+        d.kv([("Fase de exploração", "Indeterminado", 1), ("Tecnologia", data["tech"], 1), ("Sistema de exploração", data["sis_t"], 1),
               ("Mão de obra", data["mo"].capitalize(), 1), ("Quantidade de animais", f"{qty} (em lactação e secas)", 2),
               ("Preço unitário previsto", price_prev, 1), ("Preço unitário obtido", price_obt, 2),
               ("Produtividade prevista", prod_prev, 1), ("Produtividade obtida", prod_obt, 2), ("Área utilizada / pastagem", f"{nf(area, 1)} ha", 3)])
     else:
         conf = form.place == "conf"
         d.kv([("Fase de exploração", form.title, 1), ("Produto principal", form.product, 1), ("Relação com a cadeia", data["chain"], 1),
-              ("Tecnologia", data["tech"], 1), ("Sistema de exploração", "Confinamento" if conf else form.system, 1), ("Mão de obra", data["mo"].capitalize(), 1),
+              ("Tecnologia", data["tech"], 1), ("Sistema de exploração", "Confinamento" if conf else data["sis_t"], 1), ("Mão de obra", data["mo"].capitalize(), 1),
               ("Início do confinamento", dd.get("conf") or DASH, 1) if conf else ("Início do confinamento", "Não se aplica", 1),
               ("Quantidade de animais", f"{qty} · {nf(heads)} cabeças no ano", 2),
               ("Preço unitário previsto", price_prev, 1), ("Preço unitário obtido", price_obt, 2),

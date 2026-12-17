@@ -282,7 +282,12 @@
   const tabCalc = (C) => {
     const ctx = C.ctx, cl = C.clima, T = C.tetos;
     const sc = { emb: [0.5, 0.025, 0.75], tot: [1, 0.02, 0.8] }[ctx.cen];
-    return `<div class="pc-g2"><section class="pc-cd pc-bx"><h3>Como o técnico quer calcular</h3><p>Vale para todos os pastos deste imóvel.</p>
+    const met = C.metodo || 'for';
+    const mets = `<section class="pc-cd pc-bx pc-mt"><h3>Método deste imóvel</h3><p>Escolha como a capacidade é contada. Vale só para este imóvel.</p>
+        <div class="pc-mtg" role="radiogroup" aria-label="Método">${[['tab', 'Tabela da empresa', 'Cada produção ocupa a área da tabela de apascentamento: cabeças × ha por cabeça, pelo sistema de exploração. Conta em hectares.'], ['for', 'Cálculo pela forragem', 'Pelo capim de cada pasto, pela chuva do imóvel e pelo consumo do gado. Conta em UA.']].map(([k, t, x]) => `<button type="button" role="radio" aria-checked="${met === k}" class="${met === k ? 'on' : ''}" data-met="${k}"><i aria-hidden="true"></i><span><b>${t}</b><small>${x}</small></span></button>`).join('')}</div>
+        ${met === 'tab' ? `<p class="pc-nt">${ic('info', 14, 2)}<span>Os valores vêm de Configurações › Pastos e rebanho. <a href="/sisgeo/configuracoes/pastos-rebanho">Ver a tabela</a></span></p>` : ''}</section>`;
+    if (met === 'tab') return mets;
+    return `${mets}<div class="pc-g2"><section class="pc-cd pc-bx"><h3>Como o técnico quer calcular</h3><p>Vale para todos os pastos deste imóvel.</p>
         <div class="pc-f"><span class="pc-lb">Cenário</span><div class="pc-seg wide" role="group" aria-label="Cenário">${D.cenarios.map((o) => `<button type="button" aria-pressed="${ctx.cen === o.k}" class="${ctx.cen === o.k ? 'on' : ''}" data-cen="${o.k}">${esc(o.t)}</button>`).join('')}</div></div>
         <div class="pc-fx"><div><span>Peso de 1 UA</span><b>450 kg</b></div><div><span>Consumo por dia</span><b>${nf(sc[1] * 100, 1)}% do peso · ${nf(450 * sc[1], 2)} kg</b></div>
           <div><span>Parte do capim que o gado aproveita</span><b>${nf(sc[0] * 100)}%</b></div><div><span>Capim nas águas · na seca</span><b>${nf(sc[2] * 100)}% · ${nf(100 - sc[2] * 100)}%</b></div></div>
@@ -295,6 +300,15 @@
           <div><span>Chuva por ano</span><b>${nf(cl.chuva)} mm</b></div><div><span>Águas · seca</span><b>${nf(ctx.aguas)} · ${nf(ctx.seca)} dias</b></div><div><span>Chuva abaixo do que o capim pede</span><b>produção cai na proporção</b></div></div>`
           : `<p>Ainda sem a chuva do imóvel. Sem ela, a conta considera que chove o que cada capim pede e seca de ${nf(ctx.seca)} dias.</p><div class="pc-ixr"><span>Média de 30 anos (TerraClimate)</span><button type="button" class="pc-btn sm" data-clima>${ic('gota', 16, 2)}Buscar a chuva</button></div>`}</section></div>
       </div><p class="pc-nt">${ic('info', 14, 2)}<span>O resultado é uma estimativa. O técnico pode trocar o número de qualquer pasto depois da visita ao campo.</span></p>`;
+  };
+
+  const tabTab = (C) => {
+    const T = C.tabela;
+    if (!T.linhas.length) return `<section class="pc-cd"><div class="pc-vz">${ic('info', 30, 1.8)}<b>Nenhuma produção de ${esc(C.producoes.ano)} neste imóvel</b><span>Cadastre a produção do cliente para ver quanto pasto ela ocupa pela tabela da empresa.</span></div></section>`;
+    return `<section class="pc-cd"><div class="pc-tw"><table class="pc-tt"><thead><tr><th>Produção</th><th>Sistema</th><th class="n">UA por cabeça</th><th class="n">UA/ha</th><th class="n">ha por cabeça</th><th class="n">Pasto que ocupa</th></tr></thead><tbody>
+      ${T.linhas.map((r) => `<tr><td data-l="Produção"><b>${esc(r.t)}</b><small>${esc(pl(r.qtd, r.un, r.uns))}${r.outros ? ' · parte em outro imóvel' : ''}</small></td><td data-l="Sistema">${esc(r.sistema)}</td><td class="n" data-l="UA por cabeça">${nf(r.ua, 2)}</td><td class="n" data-l="UA/ha">${nf(r.uaha, 1)}</td><td class="n" data-l="ha por cabeça">${nf(r.ha_cab, 2)}</td><td class="n" data-l="Pasto que ocupa"><b>${nf(r.ha, 1)} ha</b></td></tr>`).join('')}
+      </tbody><tfoot><tr><td colspan="5">Total das produções</td><td class="n"><b>${nf(T.ha, 1)} ha</b></td></tr></tfoot></table></div></section>
+      <p class="pc-nt">${ic('info', 14, 2)}<span>Pasto que ocupa = cabeças neste imóvel × ha por cabeça. A ha por cabeça vem da tabela de apascentamento da empresa, pelo sistema de exploração de cada produção.</span></p>`;
   };
 
   // ------------------------------------------------------------------ página
@@ -320,16 +334,26 @@
     }
     const t = C.total, R = C.rebanho;
     const P = C.producoes, porProd = C.ocupa === 'producoes';
-    const tabs = [['pastos', 'Pastos', C.pastos.length], ['reb', 'Rebanho', porProd ? P.linhas.length : R.cabecas], ['cabe', 'Quanto ainda cabe', 0], ['calc', 'Como calculamos', 0]];
-    const body = { pastos: tabPastos, reb: tabReb, cabe: tabCabe, calc: tabCalc }[aba] || tabPastos;
+    const porTab = C.metodo === 'tab', TB = C.tabela;
+    const tabs = porTab ? [['pastos', 'Pastos', C.pastos.length], ['tab', 'Produções', TB.linhas.length], ['calc', 'Como calculamos', 0]]
+      : [['pastos', 'Pastos', C.pastos.length], ['reb', 'Rebanho', porProd ? P.linhas.length : R.cabecas], ['cabe', 'Quanto ainda cabe', 0], ['calc', 'Como calculamos', 0]];
+    if (!tabs.some(([k]) => k === aba)) aba = porTab && aba !== 'pastos' ? 'tab' : 'pastos';
+    const body = { pastos: tabPastos, reb: tabReb, cabe: tabCabe, calc: tabCalc, tab: tabTab }[aba] || tabPastos;
+    const hero = porTab ? `<section class="pc-cd pc-hero" aria-label="Resumo">
+        <div class="pc-hl"><span>Pela tabela da empresa, as produções ocupam</span><b>${nf(TB.ha, 1)} <small>ha</small></b><p>de ${nf(TB.area, 1)} ha de pasto · ${nf(TB.pct)}% do pasto</p></div>
+        <div class="pc-h3">
+          <div class="${TB.falta > 0 ? 'w' : ''}"><span>Produções de ${esc(P.ano)}</span><b>${pl(TB.linhas.length, 'produção', 'produções')}</b><small>${TB.falta > 0 ? 'Faltam ' + nf(TB.falta, 1) + ' ha de pasto' : 'neste imóvel'}</small></div>
+          <div class="${TB.falta > 0 ? 'w' : 'k'}"><span>Pasto livre</span><b>${nf(TB.livre, 1)} ha</b><small>${TB.falta > 0 ? 'O pasto não basta' : 'para outras produções'}</small></div>
+          <div><span>Pasto</span><b>${nf(TB.area, 1)} ha</b><small>da análise de uso do solo</small></div>
+        </div></section>` : '';
     root.innerHTML = `<div class="pc-pg">${head}
-      <section class="pc-cd pc-hero" aria-label="Resumo">
+      ${hero || `<section class="pc-cd pc-hero" aria-label="Resumo">
         <div class="pc-hl"><span>No ano, o pasto sustenta</span><b>${nf(t.ano)} <small>UA</small></b><p>${nf(t.uaha, 2)} UA/ha em ${nf(t.area, 1)} ha de pasto</p></div>
         <div class="pc-h3">
           <div class="${C.folga < 0 ? 'w' : ''}"><span>${porProd ? 'Produções de ' + P.ano : 'Rebanho do cadastro'}</span><b>${nf(C.ocupado)} UA</b><small>${C.folga < 0 ? 'Passa ' + nf(-C.folga) + ' UA da capacidade' : porProd ? pl(P.linhas.length, 'produção', 'produções') + ' neste imóvel' : 'Nenhuma produção de ' + P.ano}</small></div>
           <div class="${C.folga < 0 ? 'w' : 'k'}"><span>Ainda cabe</span><b>${nf(Math.max(0, C.folga))} UA</b><small>${C.folga < 0 ? 'O pasto está cheio' : 'sem passar da capacidade'}</small></div>
           <div><span>Pasto</span><b>${nf(t.area, 1)} ha</b><small>da análise de uso do solo</small></div>
-        </div></section>
+        </div></section>`}
       <div class="pc-tabs" role="tablist">${tabs.map(([k, n, c]) => `<button type="button" role="tab" aria-selected="${aba === k}" class="${aba === k ? 'on' : ''}" data-aba="${k}">${n}${c > 0 ? `<i>${nf(c)}</i>` : ''}</button>`).join('')}</div>
       <div class="pc-tv">${body(C)}</div></div>`;
     bindHead();
@@ -340,9 +364,9 @@
     }));
     root.querySelectorAll('[data-pasto]').forEach((b) => b.addEventListener('click', () => drawer(b.dataset.pasto)));
     root.querySelectorAll('[data-fase]').forEach((b) => b.addEventListener('click', () => { fase = +b.dataset.fase; draw(); }));
-    root.querySelectorAll('[data-cen],[data-sis]').forEach((b) => b.addEventListener('click', async () => {
-      const dados = { cen: b.dataset.cen || C.ctx.cen, sis: b.dataset.sis || C.ctx.sis };
-      if (dados.cen === C.ctx.cen && dados.sis === C.ctx.sis) return;
+    root.querySelectorAll('[data-cen],[data-sis],[data-met]').forEach((b) => b.addEventListener('click', async () => {
+      const dados = { cen: b.dataset.cen || C.ctx.cen, sis: b.dataset.sis || C.ctx.sis, met: b.dataset.met || C.metodo || 'for' };
+      if (dados.cen === C.ctx.cen && dados.sis === C.ctx.sis && dados.met === (C.metodo || 'for')) return;
       afterSave(await post('calculo', { dados }));
     }));
     root.querySelector('[data-tetos]')?.addEventListener('click', tetos);

@@ -28873,6 +28873,34 @@ def area_sheets_new_year(request: Request, csrf_token: str = Form(...), ano: str
     return _area_production_json(db, user, run)
 
 
+@router.get("/sisgeo/configuracoes/pastos-rebanho")
+def area_herd_tables_page(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web),
+                          csrf_token: str = Depends(get_csrf_token)):
+    """Tabelas da empresa: apascentamento (UA por cabeça e UA/ha por sistema) e plantel mínimo. Valem para todos os clientes."""
+    denied = _require_sisgeo(request, user)
+    if denied:
+        return denied
+    from app.services import area_herd_tables
+
+    return templates.TemplateResponse(
+        "sisgeo_producao.html",
+        _base_context(request, user, csrf_token, "area_analysis", title="Pastos e rebanho", ax_active="configuracoes", **_sisgeo_ctx(user),
+                      prd_view="rebanho", prd_data=area_herd_tables.page_data(db, _area_scope(user))),
+    )
+
+
+@router.post("/sisgeo/configuracoes/pastos-rebanho/salvar")
+def area_herd_tables_save(request: Request, csrf_token: str = Form(...), dados: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    from app.services import area_herd_tables, area_livestock
+
+    def run(scope):
+        area_herd_tables.save(db, scope, area_livestock.parse_payload(dados), user.email or "")
+        return {"data": area_herd_tables.page_data(db, scope), "message": "Tabelas gravadas. As produções e capacidades já usam os novos valores."}
+
+    return _area_production_json(db, user, run)
+
+
 # ---- Capacidade dos pastos do imóvel (capacidade de apascentamento)
 
 @router.get("/sisgeo/clientes/{client_id}/capacidade")

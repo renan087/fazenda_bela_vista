@@ -181,3 +181,24 @@
   .pc-co small{white-space:normal}
 }
 @media (prefers-reduced-motion:reduce){.pc *,.pc-ov,.pc-ov *{animation:none!important;transition:none!important}}
+
+/* método do imóvel: tabela da empresa ou cálculo pela forragem */
+.pc-mt{margin-bottom:16px}
+.pc-mtg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+.pc-mtg button{display:flex;gap:12px;align-items:flex-start;padding:14px;border:1px solid var(--pc-ln);border-radius:14px;background:#fff;text-align:left;cursor:pointer;transition:border-color .15s,background-color .15s}
+.pc-mtg button:hover{border-color:#C9D2C6}.pc-mtg button.on{border-color:var(--pc-br);background:var(--pc-brl)}
+.pc-mtg i{flex:none;width:18px;height:18px;margin-top:2px;border-radius:50%;border:2px solid #C9D2C6;transition:border .15s}.pc-mtg button.on i{border:5px solid var(--pc-br)}
+.pc-mtg b{display:block;font-size:14.5px}.pc-mtg small{display:block;margin-top:3px;font-size:13px;color:var(--pc-sub);line-height:1.45}
+.pc-tw{overflow-x:auto}
+.pc-tt{width:100%;border-collapse:collapse;font-size:13.5px}
+.pc-tt th{font-size:12px;font-weight:600;color:var(--pc-sub);text-align:left;padding:9px 14px;background:var(--pc-soft);border-bottom:1px solid var(--pc-ln2);white-space:nowrap}
+.pc-tt td{padding:10px 14px;border-bottom:1px solid var(--pc-ln2)}.pc-tt td small{display:block;font-size:12px;color:var(--pc-sub)}
+.pc-tt .n{text-align:right;font-variant-numeric:tabular-nums}.pc-tt tfoot td{font-weight:600;background:var(--pc-soft);border-bottom:0}
+@media (max-width:639px){
+  .pc-mtg{grid-template-columns:1fr}
+  .pc-tt thead{display:none}.pc-tt,.pc-tt tbody,.pc-tt tfoot{display:block}
+  .pc-tt tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;padding:12px 14px;border-bottom:1px solid var(--pc-ln2)}
+  .pc-tt td{padding:0;border:0;text-align:left!important;display:flex;flex-direction:column}
+  .pc-tt td:first-child{grid-column:1/-1}.pc-tt td[data-l]:not(:first-child)::before{content:attr(data-l);font-size:11.5px;color:var(--pc-sub)}
+  .pc-tt tfoot tr{display:flex;justify-content:space-between}
+}

@@ -11522,6 +11522,17 @@ html[data-sf-theme="dark"] .pc-tp td small { color: var(--pc-sub); }
 html[data-sf-theme="dark"] .pc-cmpc>div>span { color: var(--pc-sub); }
 html[data-sf-theme="dark"] .pc-cmpc>div>small { color: var(--pc-mut); }
 html[data-sf-theme="dark"] .pc-av { background: var(--pc-amb); color: var(--pc-am); }
+html[data-sf-theme="dark"] .pc-mtg button { background: #121916; }
+html[data-sf-theme="dark"] .pc-mtg button:hover { border-color: #3A4740; }
+html[data-sf-theme="dark"] .pc-mtg button.on { border-color: var(--pc-br); background: var(--pc-brl); }
+html[data-sf-theme="dark"] .pc-mtg i { border: 2px solid #3A4740; }
+html[data-sf-theme="dark"] .pc-mtg small { color: var(--pc-sub); }
+html[data-sf-theme="dark"] .pc-tt th { color: var(--pc-sub); background: var(--pc-soft); }
+html[data-sf-theme="dark"] .pc-tt td small { color: var(--pc-sub); }
+html[data-sf-theme="dark"] .pc-tt tfoot td { background: var(--pc-soft); }
+@media (max-width:639px) {
+  html[data-sf-theme="dark"] .pc-tt td[data-l]:not(:first-child)::before { color: var(--pc-sub); }
+}
 /* sisgeo_certidoes.css */
 html[data-sf-theme="dark"] .ct { color: #E8EDE9; }
 html[data-sf-theme="dark"] .ct-fd { background: rgba(15,21,19,.46); }
@@ -12648,7 +12659,7 @@ html[data-sf-theme="dark"] .gi-drop.is-sobre, html[data-sf-theme="dark"] .gi-dro
   html[data-sf-theme="dark"] .gi-dr.is-centro::before { background: #2A3530; }
 }
 /* sisgeo_producao.css */
-html[data-sf-theme="dark"] .pr, html[data-sf-theme="dark"] .pr-ov { --pr-ink: #E8EDE9; --pr-sub: #A3ADA6; --pr-ln: #2A3530; --pr-ln2: #1A231F; --pr-soft: #1A231F; --pr-br: #4E7A3E; --pr-brh: #5A8A48; --pr-brl: #1D2A1D; --pr-ok: #7FD69B; --pr-okb: #1D2A1D; --pr-am: #F2BD5C; --pr-amb: #2A2110; --pr-er: #F4A097; --pr-erb: #2C1715; --pr-az: #8DBEF2; --pr-azb: #12202F; color: var(--pr-ink); }
+html[data-sf-theme="dark"] .pr, html[data-sf-theme="dark"] .pr-ov, html[data-sf-theme="dark"] .pr-rbpop { --pr-ink: #E8EDE9; --pr-sub: #A3ADA6; --pr-ln: #2A3530; --pr-ln2: #1A231F; --pr-soft: #1A231F; --pr-br: #4E7A3E; --pr-brh: #5A8A48; --pr-brl: #1D2A1D; --pr-ok: #7FD69B; --pr-okb: #1D2A1D; --pr-am: #F2BD5C; --pr-amb: #2A2110; --pr-er: #F4A097; --pr-erb: #2C1715; --pr-az: #8DBEF2; --pr-azb: #12202F; color: var(--pr-ink); }
 html[data-sf-theme="dark"] .pr { background: #1A231F; }
 html[data-sf-theme="dark"] .pr-ban { background: var(--pr-amb); color: var(--pr-am); }
 html[data-sf-theme="dark"] .pr-ban b { color: inherit; }
@@ -12869,6 +12880,50 @@ html[data-sf-theme="dark"] .pr-ldsw input { background: #2A3530; }
 html[data-sf-theme="dark"] .pr-ldsw input::after { background: #fff; }
 html[data-sf-theme="dark"] .pr-ldsw input:checked { background: var(--pr-br); }
 html[data-sf-theme="dark"] .pr-ldnt { background: #12202F; color: #8DBEF2; }
+html[data-sf-theme="dark"] .pr-rb { background: #121916; }
+html[data-sf-theme="dark"] .pr-rbtb button { background: none; color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-rbtb button.on { color: var(--pr-ink); border-color: var(--pr-br); }
+html[data-sf-theme="dark"] .pr-rbtb em { background: var(--pr-soft); color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-rbp { color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-rbp b { color: var(--pr-ink); }
+html[data-sf-theme="dark"] .pr-rbf>span { color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-rbf small { color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-rbch button { background: #121916; color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-rbch button.on { background: var(--pr-brl,#1D2A1D); border-color: var(--pr-br); color: #9BCB6B; }
+html[data-sf-theme="dark"] .pr-rbch em { background: var(--pr-soft); }
+html[data-sf-theme="dark"] .pr-rbch button.on em { background: #121916; }
+html[data-sf-theme="dark"] .pr-rbt th { color: var(--pr-sub); background: var(--pr-soft); }
+html[data-sf-theme="dark"] .pr-rbt td>small { color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-rbt tr.off td { color: var(--pr-mut); }
+html[data-sf-theme="dark"] .pr-rbi.ed { border-color: var(--pr-br); }
+html[data-sf-theme="dark"] .pr-rbh { color: #9BCB6B; }
+html[data-sf-theme="dark"] .pr-rbz { color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-rbo { background: var(--pr-soft); color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-rbo.e { background: #1D2A1D; color: #9BCB6B; }
+html[data-sf-theme="dark"] .pr-rbo.ok { background: var(--pr-okb); color: var(--pr-ok); }
+html[data-sf-theme="dark"] .pr-rbo.w { background: var(--pr-amb); color: var(--pr-am); }
+html[data-sf-theme="dark"] .pr-rbc { background: none; }
+html[data-sf-theme="dark"] .pr-rbc:hover { background: var(--pr-soft); border-color: var(--pr-ln); }
+html[data-sf-theme="dark"] .pr-rbc.z b { color: #B5BEB3; }
+html[data-sf-theme="dark"] .pr-rbft { background: var(--pr-soft); }
+html[data-sf-theme="dark"] .pr-rbft small { color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-rbpop { background: #121916; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35); color: var(--pr-ink); }
+html[data-sf-theme="dark"] .pr-rbpop>div:first-child small { color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-rbr button { background: #121916; }
+html[data-sf-theme="dark"] .pr-rbr button i { border: 2px solid #3A4740; }
+html[data-sf-theme="dark"] .pr-rbr button.on { border-color: var(--pr-br); background: #1D2A1D; }
+html[data-sf-theme="dark"] .pr-rbl small { color: var(--pr-sub); }
+@media (max-width:639px) {
+  html[data-sf-theme="dark"] .pr-rbt td[data-l]::before { color: var(--pr-sub); }
+  html[data-sf-theme="dark"] .pr-rbc { border-color: var(--pr-ln); }
+}
+html[data-sf-theme="dark"] .pr-sish { color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-sist { background: var(--pr-brl); color: #9BCB6B; }
+html[data-sf-theme="dark"] .pr-swr { background: #121916; }
+html[data-sf-theme="dark"] .pr-swr small { color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-sw { background: #2A3530; }
+html[data-sf-theme="dark"] .pr-sw::after { background: #fff; }
+html[data-sf-theme="dark"] .pr-sw.on { background: var(--pr-br); }
 /* sisgeo_rodape.css */
 html[data-sf-theme="dark"] .sr-bar { background: rgba(15,21,19,.82); color: #fff; }
 html[data-sf-theme="dark"] .aa .sr-bar .leaflet-control-attribution, html[data-sf-theme="dark"] .aa .sr-bar .maplibregl-ctrl-attrib { background: none!important; color: rgba(255,255,255,.82); }

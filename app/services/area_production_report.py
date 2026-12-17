@@ -38,7 +38,7 @@ SECTION_KEYS = [k for k, _, _ in SECTIONS]
 CUSTEIO_GROUPS = {"Insumos", "Serviços", "Alimentação e ordenha", "Confinamento", "Compra de animais"}
 # ganho de peso (recria e engorda): peso de entrada em kg e dias da fase, por forma de exploração
 GAIN = {"rec": (180, 365, 390), "re": (180, 630, None), "ref": (195, 540, None), "eng": (390, 180, None), "engf": (330, 150, None), "conf": (390, 100, 525)}
-COW_FORMS = ("cria", "cr", "cc", "repr")
+COW_FORMS = ("cria", "cr", "cc", "ccv", "repr")
 
 
 def _client_prod(db: Session, scope: Any, client_id: Any, production_id: Any) -> tuple[AreaClient, AreaProduction]:
@@ -204,7 +204,7 @@ def form_data(db: Session, scope: Any, client_id: Any, production_id: Any) -> di
             "secoes": [{"k": k, "t": t, "s": s} for k, t, s in SECTIONS], "origens": [{"k": k, "t": t} for k, t in ORIGINS.items()],
             "cadeias": [{"k": k, "t": t} for k, t in CHAIN_SHORT.items()],
             "vem": {"cliente": client.name, "doc": fmt_document(client.document or ""), "mun": data["local"], "ano": f"{prod.year} · {'obtida' if prod.year < ap.today().year else 'prevista'}",
-                    "atividade": activity(form), "forma": form.title, "produto": form.product, "sistema": form.system,
+                    "atividade": activity(form), "forma": form.title, "produto": form.product, "sistema": ap.area_herd_tables.SYSTEMS[ap.prod_system(prod)],
                     "qtd": f"{ap.nf(prod.quantity)} {form.unit if prod.quantity == 1 else form.units}",
                     "area": f"{ap.nf(sum(ap._n(p.get('ha')) for p in prod.places or []), 1)} ha · {len(prod.places or [])} {'imóvel' if len(prod.places or []) == 1 else 'imóveis'}",
                     "mo": ap.MO_NAMES[mo].capitalize(), "planilha": model["t"]}}
@@ -308,7 +308,7 @@ def report_pdf(db: Session, scope: Any, client_id: Any, production_id: Any) -> t
                     "complement": " · ".join(x for x in ((company.complement or "") if company else "", (company.reference or "") if company else "") if x),
                     "city": " - ".join(x for x in ((company.city or "") if company else "", (company.state or "") if company else "") if x)},
         "rt": {"name": d.get("rt") or "", "cpf": d.get("rt_cpf") or "", "role": tech.get("role", ""), "council": council, "number": number, "label": reg},
-        "d": d, "activity": activity(form), "tech": d["tec"], "chain": CHAIN.get(d["cadeia"], "Independente"), "origin": origin_txt,
+        "d": d, "activity": activity(form), "tech": d["tec"], "sis_t": ap.area_herd_tables.SYSTEMS[ap.prod_system(prod)], "chain": CHAIN.get(d["cadeia"], "Independente"), "origin": origin_txt,
         "price": price, "prod": prodv, "prod_note": p_note, "props": props, "calc": calc, "ev": ev, "sim": sim,
         "custeio": fd["custeio"], "direto": fd["direto"], "unit": form.unit, "units": form.units,
     }

@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.models.area_livestock import AreaLivestockGroup
 from app.models.area_production import AreaProduction, AreaProductionSheet
+from app.services import area_herd_tables
 from app.models.area_record import AreaClient
 from app.services.area_records import AreaRecordError, _org, _org_filter, get_client, list_properties
 from app.services.property_names import name_key
@@ -156,6 +157,7 @@ FORMS = [
     Form("cria", "Cria", "vaca", "vacas", "fêmeas com 18 meses ou mais", "Bezerro", "fa", ["fa"], [], "Extensivo", "corte", "c"),
     Form("cr", "Cria e recria", "vaca", "vacas", "fêmeas com 18 meses ou mais", "Boi magro ou tourinho", "fa", ["fa", "ma"], ["fb"], "Extensivo", "corte", "cr"),
     Form("cc", "Cria, recria e engorda", "vaca", "vacas", "fêmeas com 18 meses ou mais", "Boi gordo", "fa", ["fa", "mb"], ["ma", "fb"], "Extensivo", "corte", "cre"),
+    Form("ccv", "Cria, recria e engorda de vacas", "vaca", "vacas", "fêmeas com 18 meses ou mais", "Vacas para cria", "fa", ["fa"], ["ma", "fb"], "Extensivo", "corte", "cre", "f"),
     Form("rec", "Recria", "bezerro", "bezerros", "machos com menos de 16 meses", "Boi magro", "ma", ["ma"], [], "Extensivo", "corte", "r"),
     Form("re", "Recria e engorda", "bezerro", "bezerros", "machos com menos de 16 meses", "Boi gordo", "ma", ["ma", "mb"], [], "Extensivo", "corte", "re"),
     Form("ref", "Recria e engorda de fêmeas", "bezerra", "bezerras", "fêmeas com menos de 18 meses", "Novilha gorda", "fb", ["fb", "fa"], [], "Extensivo", "corte", "re", "f"),
@@ -167,7 +169,7 @@ FORMS = [
 ]
 FORM_BY_KEY = {f.key: f for f in FORMS}
 # Recria só de machos ou só de fêmeas: a recria pura é de machos.
-DEFAULT_QTY = {"cria": 80, "cr": 80, "cc": 80, "rec": 40, "re": 30, "ref": 30, "eng": 40, "engf": 40, "conf": 100, "leite": 40, "repr": 60}
+DEFAULT_QTY = {"cria": 80, "cr": 80, "cc": 80, "ccv": 80, "rec": 40, "re": 30, "ref": 30, "eng": 40, "engf": 40, "conf": 100, "leite": 40, "repr": 60}
 
 # --------------------------------------------------------------------------- planilhas: preços e quantidades padrão
 REGION = "Sudoeste da Bahia"
@@ -197,7 +199,7 @@ DEFAULT_SHEET = {
 SALE = {"Bois gordos": [16, "boi"], "Novilhas": [10, "vaca"], "Vacas de descarte": [13, "vaca"], "Touros de descarte": [20, "vaca"],
         "Bezerros desmamados": [1, "bez"], "Bezerras desmamadas": [1, "bza"], "Bois magros": [1, "mag"], "Novilhas gordas": [10, "vaca"],
         "Novilhas e vacas gordas": [12, "vaca"], "Leite, litros": [1, "leite"], "Touros jovens": [1, "tjo"], "Novilhas para matriz": [1, "nma"],
-        "Garrotes não selecionados": [1, "mag"], "Bezerras excedentes": [1, "bza"]}
+        "Garrotes não selecionados": [1, "mag"], "Bezerras excedentes": [1, "bza"], "Vacas para cria": [1, "nma"]}
 BUY = {"rec": "bez", "re": "bez", "eng": "mag", "engf": "nvm", "ref": "bza"}  # compra da unidade no começo do ciclo
 CONF_ARROBAS = 17.5
 CONF_DAYS = 100
@@ -246,7 +248,7 @@ def evolve(form_key: str, n: int, model: dict | None = None) -> dict:
     def sell(t, q, main):
         sales.append({"t": t, "q": q, "main": main})
 
-    if f in ("cria", "cr", "cc", "leite", "repr"):
+    if f in ("cria", "cr", "cc", "ccv", "leite", "repr"):
         desm = n * ix["nat"] * (1 - ix["mD"])
         m0 = f0 = desm / 2
         rep = n * (ix["desc"] + ix["mA"])
@@ -260,12 +262,14 @@ def evolve(form_key: str, n: int, model: dict | None = None) -> dict:
         put("Touros", touros, 750, {"mb": 1})
         put("Bezerros até 12 meses", m0, 180, {"ma": 1})
         put("Bezerras até 12 meses", f0, 160 if milk else 195, {"fb": 1})
-        if f not in ("cria", "leite"):
+        if f not in ("cria", "leite", "ccv"):
             put("Garrotes de 13 a 24 meses", m1, 300, {"ma": 0.25, "mb": 0.75})
         put("Novilhas de reposição de 1 a 2 anos", rep, 240, {"fb": 0.5, "fa": 0.5})
         put("Novilhas de reposição de 2 a 3 anos", rep * (1 - ix["mP"]), 300, {"fa": 1})
         if f not in ("cria", "leite"):
             put("Novilhas para venda", exc, 240, {"fb": 0.5, "fa": 0.5})
+        if f == "ccv":
+            put("Novilhas para venda de 2 a 3 anos", exc * (1 - ix["mP"]), 330, {"fa": 1})
         if f == "cc":
             put("Bois de 2 a 3 anos", m2, 450, {"mb": 1})
         if f == "cria":
@@ -277,6 +281,9 @@ def evolve(form_key: str, n: int, model: dict | None = None) -> dict:
         if f == "cc":
             sell("Bois gordos", m2 * (1 - ix["mP"]), True)
             sell("Novilhas", exc, False)
+        if f == "ccv":
+            sell("Vacas para cria", exc * (1 - ix["mP"]) ** 2, True)
+            sell("Bezerros desmamados", m0, False)
         if f == "repr":
             sell("Touros jovens", m1 * ix["sel"], True)
             sell("Novilhas para matriz", exc, True)
@@ -488,6 +495,19 @@ def prod_model(prod: AreaProduction, sheet: dict) -> tuple[dict, str]:
     return model_for(sheet, prod.form, saved.get("nv") or "m"), mo
 
 
+def prod_system(prod: AreaProduction) -> str:
+    """Sistema de exploração gravado na produção; as antigas, sem ele, ficam no padrão da forma."""
+    from app.services.area_herd_tables import clean_system
+
+    saved = (prod.model or {}).get("sis") if isinstance(prod.model, dict) else None
+    if saved:
+        return clean_system(saved, prod.form)
+    form = FORM_BY_KEY.get(prod.form)
+    if prod.form == "conf":
+        return "int"
+    return {"Extensivo": "ext", "Semi-intensivo": "semi", "Intensivo": "int"}.get(form.system if form else "", "ext")
+
+
 def _client(db: Session, scope: Any, client_id: Any) -> AreaClient:
     client = get_client(db, scope, client_id)
     if client is None:
@@ -516,6 +536,13 @@ def _pasture(db: Session, scope: Any, prop_id: int) -> tuple[float | None, float
     from app.services import area_pasture
 
     return area_pasture.property_capacity(db, scope, prop_id)
+
+
+def _pasture_method(db: Session, scope: Any, prop_id: int) -> str:
+    """Método da Capacidade dos pastos do imóvel: "tab" (tabela da empresa) ou "for" (cálculo pela forragem)."""
+    from app.services import area_pasture
+
+    return area_pasture.property_method(db, scope, prop_id)
 
 
 def _pasture_extensive(db: Session, scope: Any, prop_id: int) -> bool:
@@ -588,12 +615,14 @@ def simulate(db: Session, scope: Any, client_id: Any, data: dict, production_id:
     herd = _herd_by_property(db, scope, client)
     props = _client_properties(db, scope, client)
     other_ua: dict[int, float] = {}
+    other_ha: dict[int, float] = {}
     other_groups = {"fa": 0, "fb": 0, "ma": 0, "mb": 0}
     for o in others:
         for pl in o.places or []:
             pid = pl.get("id")
             if pid:
                 other_ua[pid] = other_ua.get(pid, 0.0) + _n(pl.get("ua"))
+                other_ha[pid] = other_ha.get(pid, 0.0) + _n(pl.get("ha"))
         if o.form in FORM_BY_KEY:
             for k, v in evolve(o.form, o.quantity, prod_model(o, sheet)[0])["groups"].items():
                 other_groups[k] += v
@@ -611,6 +640,12 @@ def simulate(db: Session, scope: Any, client_id: Any, data: dict, production_id:
             if cm.get("nv") == lv:
                 model = cm
     ev = evolve(form.key, n, model) if n > 0 else None
+    sis = area_herd_tables.clean_system(data.get("sistema"), form.key)
+    trad = data.get("tradicional") in (True, 1, "1", "true", "sim")
+    look = None if form.place == "conf" else area_herd_tables.lookup(db, scope, form.key, sis)
+    out["sistema"] = {"k": sis, "t": area_herd_tables.SYSTEMS[sis]}
+    out["tradicional"] = trad
+    out["tabela"] = dict(look, precisa_ha=round(n * look["ha"], 2), n=n) if look else None
     cad_total = {k: sum(h.get(k, 0) for h in herd.values()) for k in GROUPS}
     cad_free = {k: max(0, cad_total[k] - other_groups[k]) for k in GROUPS}
     out["forma"] = {"key": form.key, "t": form.title, "unit": form.unit, "units": form.units, "inform": form.inform, "product": form.product,
@@ -623,8 +658,14 @@ def simulate(db: Session, scope: Any, client_id: Any, data: dict, production_id:
     for p in props:
         pasture, cap = _pasture(db, scope, p.id)
         used = min(cap, other_ua.get(p.id, 0.0))
+        table_method = pasture is not None and look is not None and _pasture_method(db, scope, p.id) == "tab"
+        if table_method:
+            # tabela da empresa: esta produção ocupa n × ha por cabeça; a UA/ha que vale aqui é a que dá essa área
+            uaha_here = (ev["ua"] / (n * look["ha"])) if (ev and n and look["ha"]) else look["uaha"]
+            cap = pasture * uaha_here
+            used = min(cap, other_ha.get(p.id, 0.0) * uaha_here)
         h = herd.get(p.id, {})
-        rows.append({"id": p.id, "t": p.name, "mun": p.location or "", "pasto": pasture, "cap": cap, "outras": used, "livre": max(0.0, cap - used),
+        rows.append({"id": p.id, "t": p.name, "mun": p.location or "", "pasto": pasture, "cap": cap, "outras": used, "livre": max(0.0, cap - used), "tabela": table_method,
                      "unidade": h.get(form.group, 0), "animais": h.get("total", 0)})
     chosen = data.get("imoveis")
     if isinstance(chosen, list):
@@ -670,7 +711,7 @@ def simulate(db: Session, scope: Any, client_id: Any, data: dict, production_id:
         ha_per_ua = (r["pasto"] / r["cap"]) if r["cap"] else 0.0
         ha = typed.get(r["id"], a * ha_per_ua) if on else 0.0
         imoveis.append({"id": r["id"], "t": r["t"], "mun": r["mun"], "on": on, "sugerido": on and suggested and r["animais"] > 0,
-                        "animais": r["animais"], "unidade": r["unidade"], "sem_analise": r["pasto"] is None,
+                        "animais": r["animais"], "unidade": r["unidade"], "sem_analise": r["pasto"] is None, "tabela": r["tabela"],
                         "pasto": r["pasto"] or 0.0, "cap": r["cap"], "outras_ua": r["outras"], "outras_ha": r["outras"] * ha_per_ua,
                         "livre_ha": max(0.0, (r["pasto"] or 0) - r["outras"] * ha_per_ua), "livre_ua": r["livre"],
                         "ha": ha, "ua": a, "sobra_ha": max(0.0, (r["pasto"] or 0) - (r["outras"] + a) * ha_per_ua)})
@@ -698,12 +739,13 @@ def simulate(db: Session, scope: Any, client_id: Any, data: dict, production_id:
     if not ev:
         return out
     cad = []
-    for k in ["fa", "mb", "fb", "ma"]:
-        if k in form.required or k in form.recommended:
-            q = ev["groups"][k]
-            have = cad_free[k]
-            cad.append({"k": k, "t": GROUPS[k], "pede": q, "tem": have, "obrigatorio": k in form.required, "ok": have >= q})
-    missing_unit = max(0, n - cad_free[form.group])
+    mins = area_herd_tables.minimum(db, scope, form.key, n, trad)
+    for c in mins:
+        have = cad_free[c["k"]]
+        cad.append({"k": c["k"], "t": GROUPS[c["k"]], "pede": c["pede"], "por": c["por"], "tem": have, "obrigatorio": c["obrigatorio"],
+                    "dispensado": c["dispensado"], "ok": have >= c["pede"]})
+    unit_must = any(c["k"] == form.group and c["obrigatorio"] for c in mins)
+    missing_unit = max(0, n - cad_free[form.group]) if unit_must else 0
     fits = conf or (ev["ua"] <= free_total + 1e-6 and bool(on_rows))
     out["rebanho"] = {"cats": [{"t": c["t"], "q": round(c["q"]), "ua": c["q"] * ua(c["kg"])} for c in ev["cats"]], "cabecas": round(ev["heads"]), "ua": 0.0 if conf else ev["ua"]}
     out["cadastro"] = cad
@@ -772,7 +814,7 @@ def save(db: Session, scope: Any, client_id: Any, data: dict, user_email: str = 
         cm, _ = prod_model(prod, sheet)
         if cm.get("nv") == lv:
             model = cm
-    prod.model = json.loads(json.dumps({"nv": lv, "mo": m.get("mao_obra") or "fam", "m": model}))
+    prod.model = json.loads(json.dumps({"nv": lv, "mo": m.get("mao_obra") or "fam", "m": model, "sis": sim["sistema"]["k"], "trad": bool(sim["tradicional"])}))
     db.flush()
     return prod
 
@@ -805,7 +847,8 @@ def wizard_data(prod: AreaProduction | None) -> dict:
     if prod:
         base["producao"] = {"id": prod.id, "ano": prod.year, "forma": prod.form, "quantidade": prod.quantity, "inicio": prod.cycle_start.strftime("%d/%m/%Y"),
                             "fim": prod.cycle_end.strftime("%d/%m/%Y"), "imoveis": [{"id": p.get("id"), "ha": p.get("ha")} for p in prod.places or [] if p.get("id")],
-                            "nivel": (prod.model or {}).get("nv") or "m", "mao_obra": clean_mo((prod.model or {}).get("mo"))}
+                            "nivel": (prod.model or {}).get("nv") or "m", "mao_obra": clean_mo((prod.model or {}).get("mo")),
+                            "sistema": prod_system(prod), "tradicional": bool((prod.model or {}).get("trad"))}
         if prod.year not in base["anos"]:
             base["anos"] = sorted(set(base["anos"]) | {prod.year})
     return base
@@ -900,9 +943,10 @@ def page_data(db: Session, scope: Any, client_id: Any, production_id: Any) -> di
     s = _summary(db, scope, client, prod, sheet, herd)
     sim = simulate(db, scope, client.id, {"ano": prod.year, "forma": prod.form, "quantidade": prod.quantity,
                                           "inicio": s["inicio"], "fim": s["fim"], "imoveis": [{"id": p.get("id"), "ha": p.get("ha")} for p in prod.places or [] if p.get("id")],
-                                          "nivel": (prod.model or {}).get("nv") or "m", "mao_obra": clean_mo((prod.model or {}).get("mo"))}, prod.id)
+                                          "nivel": (prod.model or {}).get("nv") or "m", "mao_obra": clean_mo((prod.model or {}).get("mo")),
+                            "sistema": prod_system(prod), "tradicional": bool((prod.model or {}).get("trad"))}, prod.id)
     form = FORM_BY_KEY[prod.form]
-    return {"client": {"id": client.id, "name": client.name}, "producao": s, "sim": sim, "sistema": form.system, "regiao": sheet.get("regiao") or REGION,
+    return {"client": {"id": client.id, "name": client.name}, "producao": s, "sim": sim, "sistema": area_herd_tables.SYSTEMS[prod_system(prod)], "regiao": sheet.get("regiao") or REGION,
             "planilha": planilha(sheet, prod.form, prod.year, *prod_model(prod, sheet)), "wizard": wizard_data(prod)}
 
 

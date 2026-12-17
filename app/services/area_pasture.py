@@ -307,8 +307,8 @@ def _productions(db: Session, scope: Any, client: AreaClient, prop: AreaProperty
         ev = ap.evolve(p.form, p.quantity, model)
         total = sum(ap._n(x.get("ua")) for x in p.places or []) or 1.0
         here = ap._n(place.get("ua"))
-        out.append({"id": p.id, "t": form.title, "planilha": ap.model_short(model, mo), "qtd": p.quantity, "un": form.unit, "uns": form.units,
-                    "cab": round(ev["heads"] * here / total), "ha": ap._n(place.get("ha")), "ua": here,
+        out.append({"id": p.id, "t": form.title, "forma": p.form, "sis": ap.prod_system(p), "planilha": ap.model_short(model, mo), "qtd": p.quantity, "un": form.unit, "uns": form.units,
+                    "cab": round(ev["heads"] * here / total), "ha": ap._n(place.get("ha")), "ua": here, "parte": here / total if p.places and len(p.places) > 1 else 1.0,
                     "outros": [x.get("name") or "outro imóvel" for x in p.places or [] if str(x.get("id")) != str(prop.id)]})
     return out
 
@@ -351,7 +351,9 @@ def compute(db: Session, scope: Any, prop: AreaProperty, client: AreaClient | No
     spare = ua_year - used
     short = used - ua_dry
     silage = round(max(0.0, short) * ctx["seca"] * UA_KG * ctx["pc"] / SILAGE_DM / 1000 / 10) * 10
+    met = setup.get("met") if setup.get("met") in METHODS else "for"
     return {
+        "metodo": met, "tabela": _table_view(db, scope, prods, area),
         "imovel": {"id": prop.id, "nome": prop.name, "mun": prop.location or "", "cliente_id": prop.client_id},
         "tem": bool(pastos), "analise": {"tem": bool(summary.get("tem")), "data": summary.get("data") or "", "perimetro": bool(summary.get("perimetro", prop.geometry)),
                                           "vencida": bool(summary.get("vencida"))},
@@ -362,6 +364,33 @@ def compute(db: Session, scope: Any, prop: AreaProperty, client: AreaClient | No
         "ocupa": "producoes" if prods else "cadastro", "ocupado": used, "falta_seca": short, "silagem_t": silage,
         "cabe": _growth(spare, ua_dry - used),
     }
+
+
+METHODS = {"tab": "Tabela da empresa", "for": "Cálculo pela forragem"}
+
+
+def property_method(db: Session, scope: Any, prop_id: int) -> str:
+    row = _row(db, scope, prop_id)
+    met = ((row.data if row else None) or {}).get("met")
+    return met if met in METHODS else "for"
+
+
+def _table_view(db: Session, scope: Any, prods: list[dict], area: float) -> dict:
+    """Método Tabela da empresa: quanto pasto cada produção do ano ocupa (n × ha por cabeça) e quanto ainda está livre."""
+    from app.services import area_herd_tables as ht
+
+    table = ht.apasc(db, scope)
+    rows = []
+    for p in prods:
+        lk = ht.lookup(db, scope, p["forma"], p["sis"], table)
+        if not lk:
+            continue
+        n_here = p["qtd"] * p.get("parte", 1.0)  # produção dividida entre imóveis: a parte das cabeças que fica aqui
+        rows.append({"id": p["id"], "t": p["t"], "qtd": round(n_here), "un": p["un"], "uns": p["uns"], "sistema": lk["sistema"], "ua": lk["ua"],
+                     "uaha": lk["uaha"], "ha_cab": lk["ha"], "precisa": round(p["qtd"] * lk["ha"], 2), "ha": round(n_here * lk["ha"], 1), "outros": p["outros"]})
+    used = sum(r["ha"] for r in rows)
+    return {"linhas": rows, "ha": used, "area": area, "livre": max(0.0, area - used), "falta": max(0.0, used - area),
+            "pct": (used / area * 100) if area else 0.0}
 
 
 def property_capacity(db: Session, scope: Any, prop_id: int) -> tuple[float | None, float]:
@@ -458,12 +487,14 @@ def confirm_pasture(db: Session, scope: Any, client_id: Any, prop_id: Any, key: 
 
 def save_settings(db: Session, scope: Any, client_id: Any, prop_id: Any, data: dict, user_email: str = "") -> None:
     _, prop = _prop_of_client(db, scope, client_id, prop_id)
-    cen, sis = (data or {}).get("cen"), (data or {}).get("sis")
+    cen, sis, met = (data or {}).get("cen"), (data or {}).get("sis"), (data or {}).get("met")
     if cen not in SCENARIOS or sis not in SYSTEMS:
         raise AreaRecordError("Escolha o cenário e o sistema de produção.")
     row = _row(db, scope, prop.id)
     setup = dict((row.data if row else None) or {})
     setup.update({"cen": cen, "sis": sis})
+    if met in METHODS:
+        setup["met"] = met
     _put(db, scope, prop.id, setup, user_email)
 
 
@@ -510,7 +541,8 @@ def page_data(db: Session, scope: Any, client_id: Any, prop_id: Any = None, year
             "estados": [{"k": k, "t": v[0], "s": v[1]} for k, v in STATES.items()],
             "adubos": [{"k": k, "t": v[0], "s": v[1]} for k, v in FERT.items()],
             "cenarios": [{"k": k, "t": v["t"]} for k, v in SCENARIOS.items()],
-            "sistemas": [{"k": k, "t": v[0]} for k, v in SYSTEMS.items()]}
+            "sistemas": [{"k": k, "t": v[0]} for k, v in SYSTEMS.items()],
+            "metodos": [{"k": k, "t": v} for k, v in METHODS.items()]}
     if not props:
         return {**base, "imovel": None}
     pick = next((p for p in props if str(p.id) == str(prop_id)), None) or props[0]
