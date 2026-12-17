@@ -106,6 +106,16 @@ def _drop_repeated(pages: list[str]) -> list[str]:
     return ["\n".join(x for x in p.splitlines() if _sp(x) not in rep) for p in pages]
 
 
+_RODAPE = re.compile(r"(?im)^[ \t*|_>-]*(?:emolumentos\b|rateio\b|daje\s*:|continua\s+n[oa]\s+(?:verso|pr[óo]xima)|selo\s+de\s+autenticidade|"
+                     r"consulte\s*:|www\.tjba|documento\s+assinado\s+no\s+assinador).*$")
+
+
+def _sem_rodape(pages: list[str]) -> list[str]:
+    """Rodapé de custas e selo que o cartório repete em toda página ("Emolumentos R$ 57,37 - Taxa..."): na leitura pela
+    imagem ele cai no meio de um ato e não pode virar valor de ônus."""
+    return [_RODAPE.sub("", p) for p in pages]
+
+
 def _pdf_pages(pdf: bytes) -> list[str]:
     try:
         import pypdfium2 as pdfium
@@ -283,11 +293,11 @@ def text_pages(data: bytes, content_type: str = "", *, image_reader: Callable[[b
     if reader:
         pages = _transcreve(_page_images(data, is_pdf), reader)
         if sum(len(_sp(p)) for p in pages) >= 200:
-            return pages, "ia"
+            return _drop_repeated(_sem_rodape(pages)), "ia"
     if ocr_available():
         pages = _ocr_pdf(data) if is_pdf else _ocr_image(data)
         if sum(len(_sp(p)) for p in pages) >= 200:
-            return _drop_repeated(pages), "ocr"
+            return _drop_repeated(_sem_rodape(pages)), "ocr"
         raise CertidaoError("Não consegui ler o texto desta certidão. Tente um PDF melhor ou uma foto reta e com boa luz.")
     if reader:
         raise CertidaoError("Não consegui ler esta certidão escaneada agora. Tente de novo em alguns minutos, envie uma foto reta "
@@ -365,6 +375,9 @@ def _sem_cartorio(s: str) -> str:
     return re.sub(_CARTORIO_RE, " cartorio ", fold(s))
 
 
+_NOVO_NOME = r"(?:passou|passa|passara)\s+a\s+(?:se\s+)?denomin|passou\s+a\s+ser\s+denominad|denominar-se|alterac\w*\s+d[ae]\s+denominac"
+
+
 def _classify(body: str) -> str:
     f = _sem_cartorio(body)
     head = _sem_cartorio(body[:300])
@@ -394,7 +407,7 @@ def _classify(body: str) -> str:
         return "reserva"
     if re.search(r"georreferenc|sigef|certificac\w* .{0,40}incra", f):
         return "geo"
-    if re.search(r"denominac", head) and re.search(r"alter|passa", head):
+    if (re.search(r"denominac", head) and re.search(r"alter|passa", head)) or re.search(_NOVO_NOME, f):
         return "denominacao"
     if re.search(r"hipotec|alienacao fiduciaria|penhor", f) and re.search(r"\bcedula\b|credor", f):
         return "onus"
@@ -435,8 +448,9 @@ def _cedula(body: str) -> tuple[str, str]:
 
 def _money(body: str) -> tuple[str, float, bool]:
     f = body
+    custas = re.compile(r"(?:emolumentos|taxa\s+de\s+fiscal|fecom|def\.?\s*p[úu]blica|\bpge\b|daje|custas|itbi|selo|funrej|iss)\W{0,12}$", re.I)
     m = re.search(r"valor\s+da\s+d[íi]vida[^R$C\d]{0,30}(R\$|Cz\$|Cr\$|NCz\$|CR\$)\s*([\d.]+,\d{2})", f, F) or \
-        re.search(r"(R\$|Cz\$|Cr\$|NCz\$|CR\$|Cr\s?\$)\s*([\d.]+,\d{2})", f, F)
+        next((x for x in re.finditer(r"(R\$|Cz\$|Cr\$|NCz\$|CR\$|Cr\s?\$)\s*([\d.]+,\d{2})", f, F) if not custas.search(f[max(0, x.start() - 40):x.start()])), None)
     if not m:
         return "", 0.0, False
     cur = m.group(1).replace(" ", "")
@@ -839,7 +853,7 @@ def _matricula(text: str) -> str:
 def parse(pages: list[str], *, today: date | None = None) -> dict[str, Any]:
     """Interpreta o texto das páginas. Não chama rede: a IA entra depois, só para os ônus incompletos."""
     today = today or date.today()
-    pages = _sem_faixa([_ocr_digitos(p) for p in pages])
+    pages = _sem_faixa(_sem_rodape([_ocr_digitos(p) for p in pages]))
     text = "\n\f\n".join(pages)
     offsets, pos = [], 0
     for p in pages:
@@ -917,15 +931,18 @@ def parse(pages: list[str], *, today: date | None = None) -> dict[str, Any]:
             if area:
                 out["area_ha"] = round(area, 4)
         elif kind == "denominacao":
-            nm = re.search(r"denomina\w*\s+(?:para|de)\s+[\"“]?([^\"”;,.\n]{3,60})", body, F)
-            nome = _denominacao(body) or (_sp(nm.group(1)) if nm else "")
+            novo = re.search(r"(?:(?:passou|passa|passar[áa])\s+a\s+(?:se\s+)?denominar(?:-se)?|denominar-se|passou\s+a\s+ser\s+denominad[oa]|"
+                             r"denomina\w*\s+(?:para))\s*(?:de\s+|como\s+)?[\"“'«]?([^\"”'»;\n]{3,80})", body, F)
+            cru = re.split(r"\.(?:\s|$)|[,;]", _sp(novo.group(1)) + " ")[0].strip(" .-–") if novo else ""
+            nome = (_denominacao(f"denominada {cru}") or _titulo(cru)[:80]) if cru else ""
+            nome = nome or _denominacao(body)
             if nome:
                 out["denominacao"] = nome
         elif kind == "onus":
             tipo, so_safra = _onus_type(body)
             ced, ced_key = _cedula(body)
             valor, vnum, old = _money(body)
-            leilao = re.search(r"leil[ãa]o[^R$]{0,60}R\$\s*([\d.]+,\d{2})", body, F)
+            leilao = re.search(r"leil[ãa]o.{0,80}?R\$\s*([\d.]+,\d{2})", body, F)  # "(art. 24, VI, da Lei 9.514/97): R$ ..." no meio
             item = {"ref": a["ref"], "n": a["n"], "tipo": tipo, "credor": _bank(body), "cedula": ced, "valor": valor, "valor_num": vnum, "moeda_antiga": old,
                     "data": br(_formaliz(body) or ad), "vencimento": "", "situacao": "vigor",
                     "baixa": "", "aditivos": [], "safra": so_safra, "leilao": f"R$ {leilao.group(1)}" if leilao else "", "ia": False,

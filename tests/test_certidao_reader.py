@@ -268,3 +268,18 @@ AV.02-4.321 – Piatã, 10/06/2022 – ALTERAÇÃO DE DENOMINAÇÃO.
     assert cr.parse([texto])["matricula"] == "4321"
     sem_cabecalho = texto.replace("MATRÍCULA\n- 4321 -\n", "")
     assert cr.parse([sem_cabecalho])["matricula"] == "4.321"  # os atos repetem 4.321: o vizinho (2508) não ganha
+
+
+def test_alteracao_de_denominacao_fica_com_o_nome_novo_mesmo_citando_o_antigo_antes():
+    base = """REGISTRO DE IMÓVEIS DE PIATÃ - BA
+MATRÍCULA Nº 4.321
+IMÓVEL: uma propriedade rural denominada de FAZENDA TAQUARAL (GLEBA 5) - B, situada no município de Piatã, Estado da Bahia, com área de 48,5000 ha.
+R.01-4.321 – Piatã, 12/03/2026 – COMPRA E VENDA. ADQUIRENTE: [pessoa].
+"""
+    jeitos = [
+        "AV.02-4.321 – Piatã, 25/06/2026 – AVERBAÇÃO DE ALTERAÇÃO DA DENOMINAÇÃO DO IMÓVEL RURAL – Faço a presente averbação para constar que o imóvel da presente Matrícula passou a denominar-se FAZENDA ÁGUA LIMPA. CUSTAS: foi pago o DAJE nº 1.",
+        "AV.02-4.321 – Piatã, 25/06/2026 – Protocolo nº 9.999, de 20/06/2026 – A requerimento do proprietário, o imóvel denominado FAZENDA TAQUARAL (GLEBA 5) - B passou a ser denominado FAZENDA ÁGUA LIMPA, conforme requerimento.",
+        "AV.02-4.321 – Piatã, 25/06/2026 – ALTERAÇÃO DE DENOMINAÇÃO. A Fazenda Taquaral (Gleba 5) - B passa a se denominar \"Fazenda Água Limpa\".",
+    ]
+    for av in jeitos:
+        assert cr.parse([base + av])["denominacao"] == "Fazenda Água Limpa", av

@@ -192,6 +192,16 @@ R-3/M-7.777 - Hipoteca cedular de 2º grau ao Banco do Brasil S.A., Cédula nº 
                    fecho="CERTIFICO que sobre o imóvel pesam os ônus dos R-2 e R-3 acima. O referido é verdade e dou fé."),
      "esperado": {"R-2": {"situacao": "vigor"}, "R-3": {"situacao": "vigor"}}, "fecho_ok": True},
 
+    {"id": "rodape_de_custas_no_meio_da_alienacao", "o_que": "Certidão escaneada: o rodapé de custas (Emolumentos R$ ...) de cada página cai no meio da alienação e não é o valor",
+     "texto": cert(COMPRA + """R-2/M-7.777 - Em 27/11/2026. ALIENAÇÃO FIDUCIÁRIA. Título: CÉDULA DE CRÉDITO BANCÁRIO Nº 40/07777-1. CREDOR: BANCO DO BRASIL S.A. DEVEDOR: [pessoa],
+Continua no verso
+Daje: 1111-002.000001 | Protocolo: 1234
+RATEIO | Total
+Emolumentos R$ 57,37 - Taxa de Fiscal R$ 40,74 - FECOM R$ 14,49 - Def. Pública R$ 1,52 - PGE R$ 2,28
+FIDUCIANTE: [pessoa]. VALOR TOTAL DA DÍVIDA: R$ 111.525,33, em 8 parcelas, a primeira no valor de R$ 13.940,67, com vencimento final em 19/10/2036.
+VALOR DO IMÓVEL PARA EFEITO DE LEILÃO (art. 24, VI, da Lei 9.514/97): R$ 149.381,33. CUSTAS: foi pago o DAJE nº 1111.002.000002 no valor total de R$ 1.076,62, sendo Emolumentos R$ 520,01."""),
+     "esperado": {"R-2": {"valor": "R$ 111.525,33", "vencimento": "19/10/2036", "leilao": "R$ 149.381,33", "situacao": "vigor"}}},
+
     # ------------------------------------------------------------------ casos para a IA completar
     {"id": "ia_valor_por_extenso", "o_que": "Valor só por extenso", "ia": True,
      "texto": cert(COMPRA + """R-2/M-7.777 - Hipoteca cedular de 1º grau ao Banco do Brasil S.A., Cédula Rural Hipotecária nº 90/0909-9, emitida em 09/09/2024, para garantia do crédito de duzentos e trinta mil reais, vencimento em 09/09/2032."""),
