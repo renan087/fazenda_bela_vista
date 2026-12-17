@@ -42,8 +42,8 @@ def _pdf_escaneado() -> bytes:
     return buf.getvalue()
 
 
-def _confere(r: dict) -> None:
-    assert r["ocr"] is True
+def _confere(r: dict, via: str = "ocr") -> None:
+    assert r["ocr"] is True and r["leitura_imagem"] == via
     assert r["matricula"] == "4.321"
     assert r["denominacao"] == "Fazenda Água Limpa"
     assert r["municipio"] == "Piatã (BA)"
@@ -55,6 +55,7 @@ def _confere(r: dict) -> None:
 def ocr_falso(monkeypatch):
     """Sem Tesseract, cai no leitor do macOS; aqui ele devolve o texto da certidão (vale em qualquer sistema)."""
     lidas = []
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.setattr(cr.shutil, "which", lambda _name: None)
     monkeypatch.setattr(ocr_macos, "available", lambda: True)
 
@@ -82,6 +83,7 @@ def test_foto_da_certidao(ocr_falso, ctype):
 
 
 def test_sem_leitor_de_imagem_erro_claro_com_proximo_passo(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.setattr(cr.shutil, "which", lambda _name: None)
     monkeypatch.setattr(ocr_macos, "available", lambda: False)
     with pytest.raises(cr.CertidaoError) as exc:
@@ -91,6 +93,7 @@ def test_sem_leitor_de_imagem_erro_claro_com_proximo_passo(monkeypatch):
 
 
 def test_imagem_ilegivel_pede_foto_melhor(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.setattr(cr.shutil, "which", lambda _name: None)
     monkeypatch.setattr(ocr_macos, "available", lambda: True)
     monkeypatch.setattr(ocr_macos, "ocr_png", lambda _png: "")
@@ -99,6 +102,80 @@ def test_imagem_ilegivel_pede_foto_melhor(monkeypatch):
 
 
 @pytest.mark.skipif(not cr.ocr_available(), reason="sem leitor de imagem nesta máquina (Tesseract ou macOS)")
-def test_ocr_de_verdade_le_a_certidao_escaneada():
+def test_ocr_de_verdade_le_a_certidao_escaneada(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     _confere(cr.read_certidao(_pdf_escaneado(), "application/pdf", ai=False))
     _confere(cr.read_certidao(_png(), "image/png", ai=False))
+
+
+# ---- PDF imagem e foto vão para a Haiku; PDF com texto nunca
+
+def _pdf_com_texto() -> bytes:
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    from reportlab.pdfgen import canvas
+
+    pdfmetrics.registerFont(TTFont("Vera", os.path.join(os.path.dirname(reportlab.__file__), "fonts", "Vera.ttf")))
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf)
+    c.setFont("Vera", 7)
+    y = 800
+    for ln in [ln for p in TEXTO.split("\n") for ln in textwrap.wrap(p, 120)]:
+        c.drawString(30, y, ln)
+        y -= 12
+    c.save()
+    return buf.getvalue()
+
+
+def test_pdf_escaneado_vai_para_a_haiku_pagina_por_pagina():
+    vistas = []
+
+    def haiku(jpg: bytes) -> str:
+        img = Image.open(io.BytesIO(jpg))
+        vistas.append((img.format, img.mode, max(img.size)))
+        return TEXTO
+
+    r = cr.read_certidao(_pdf_escaneado(), "application/pdf", ai=False, image_reader=haiku)
+    _confere(r, "ia")
+    assert vistas == [("JPEG", "L", vistas[0][2])] and vistas[0][2] <= 2000
+    assert any("lida pela IA" in a for a in r["avisos"])
+
+
+def test_foto_vai_para_a_haiku():
+    _confere(cr.read_certidao(_png(), "image/png", ai=False, image_reader=lambda _jpg: TEXTO), "ia")
+
+
+def test_pdf_com_texto_nunca_vai_para_a_haiku():
+    def proibido(_jpg: bytes) -> str:
+        raise AssertionError("PDF com texto não pode ir como imagem para a IA")
+
+    r = cr.read_certidao(_pdf_com_texto(), "application/pdf", ai=False, image_reader=proibido)
+    assert r["ocr"] is False and r["leitura_imagem"] == ""
+    assert r["matricula"] == "4.321"
+
+
+def test_haiku_falhou_cai_no_ocr_da_maquina(ocr_falso):
+    def falha(_jpg: bytes) -> str:
+        raise RuntimeError("sem rede")
+
+    _confere(cr.read_certidao(_pdf_escaneado(), "application/pdf", ai=False, image_reader=falha), "ocr")
+
+
+def test_haiku_falhou_sem_ocr_erro_claro(monkeypatch):
+    monkeypatch.setattr(cr.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(ocr_macos, "available", lambda: False)
+    with pytest.raises(cr.CertidaoError, match="digite os dados"):
+        cr.read_certidao(_pdf_escaneado(), "application/pdf", ai=False, image_reader=lambda _jpg: "")
+
+
+def test_pagina_que_a_haiku_nao_leu_vira_aviso():
+    paginas = iter([TEXTO, ""])
+
+    def haiku(_jpg: bytes) -> str:
+        return next(paginas)
+
+    buf = io.BytesIO()
+    img = _imagem().convert("RGB")
+    img.save(buf, "PDF", save_all=True, append_images=[img], resolution=200)
+    r = cr.read_certidao(buf.getvalue(), "application/pdf", ai=False, image_reader=haiku)
+    assert any("Não consegui ler a página" in a for a in r["avisos"])

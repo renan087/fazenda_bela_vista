@@ -1,10 +1,11 @@
 """Leitura detalhada da certidão de inteiro teor (matrícula) para o Dados do laudo.
 
-Motor local do SiSGeo: texto do PDF (por `document_reader.pdf_text`) ou OCR (Tesseract; no Mac sem ele, o leitor do macOS) quando a
-certidão veio escaneada, e regras que entendem os formatos dos cartórios — abertura em parágrafo ou em blocos com rótulo, atos
-R-n/AV-n com grafias diferentes, baixas que citam o registro errado, aditivos, penhor de safra, moedas antigas,
+Motor do SiSGeo: texto do PDF (por `document_reader.pdf_text`) com regras locais. Quando a certidão veio escaneada (PDF
+imagem) ou em foto, a Haiku transcreve as páginas — não há como mascarar antes de ler —; sem a IA, o OCR da máquina
+(Tesseract ou, no Mac, o leitor do macOS). As regras entendem os formatos dos cartórios — abertura em parágrafo ou em
+blocos com rótulo, atos R-n/AV-n com grafias diferentes, baixas que citam o registro errado, aditivos, penhor de safra, moedas antigas,
 alienação fiduciária sem grau e o fecho que resume os ônus. Só o trecho de um ônus que o motor não entendeu vai ao
-Haiku, e antes disso nomes, CPF, CNPJ, RG e endereços viram marcadores. O que foi lido só preenche e confere campos:
+Haiku como texto, e antes disso nomes, CPF, CNPJ, RG e endereços viram marcadores. O que foi lido só preenche e confere campos:
 quem confirma é a pessoa. Nada daqui é guardado como cópia da certidão.
 """
 from __future__ import annotations
@@ -192,22 +193,108 @@ def _ocr_image(data: bytes) -> list[str]:
     return [_ocr_png(buf.getvalue(), _ocr_lang())]
 
 
-def text_pages(data: bytes, content_type: str = "") -> tuple[list[str], bool]:
-    """Páginas de texto e se precisou de OCR. Sem texto e sem OCR no servidor: erro claro."""
+def _page_images(data: bytes, is_pdf: bool) -> list[bytes]:
+    """Cada página (ou a foto) vira um JPEG cinza de até 2000 px: legível para a IA e leve na memória do servidor."""
+    import io
+
+    from PIL import Image, ImageOps
+
+    def jpeg(img: Image.Image) -> bytes:
+        img = img.convert("L")
+        if max(img.size) > 2000:
+            img.thumbnail((2000, 2000))
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=82)
+        return buf.getvalue()
+
+    if not is_pdf:
+        try:
+            return [jpeg(ImageOps.exif_transpose(Image.open(io.BytesIO(data))))]
+        except Exception as exc:
+            raise CertidaoError("Não consegui abrir esta foto. Envie a certidão em PDF ou numa foto JPG ou PNG.") from exc
+    import pypdfium2 as pdfium
+
+    out = []
+    doc = pdfium.PdfDocument(data)
+    try:
+        for i in range(min(len(doc), MAX_PAGES)):
+            out.append(jpeg(doc[i].render(scale=2.0, grayscale=True).to_pil()))
+    finally:
+        doc.close()
+    return out
+
+
+_SYSTEM_PAGINA = ("Você transcreve uma página de certidão de matrícula de imóvel do Brasil (cartório de registro de imóveis). "
+                  "Copie o texto exatamente como está, linha por linha e na ordem de leitura, inclusive trechos manuscritos, "
+                  "carimbos e anotações na margem. Não resuma, não corrija e não complete nada. Mantenha números, datas, "
+                  "valores e grafias como aparecem. Palavra ou trecho que não der para ler: escreva [ilegível]. "
+                  "Responda só com o texto da página, sem comentários.")
+
+
+def _haiku_ready() -> bool:
+    return bool((os.getenv("ANTHROPIC_API_KEY") or "").strip())
+
+
+def _haiku_pagina(jpg: bytes) -> str:
+    """Transcreve uma página escaneada. Só para PDF imagem ou foto: PDF com texto nunca vem para cá."""
+    import base64
+
+    from app.services import ai_models
+
+    model = (os.getenv("SISGEO_VISION_FAST_MODEL") or ai_models.ANTHROPIC_FAST_DEFAULT).strip()
+    if "haiku" not in model:
+        model = ai_models.ANTHROPIC_FAST_DEFAULT
+    import anthropic
+
+    client = anthropic.Anthropic(api_key=(os.getenv("ANTHROPIC_API_KEY") or "").strip(), timeout=120.0, max_retries=2)
+    resp = client.messages.create(
+        model=model, max_tokens=8000, output_config={"effort": "low"}, system=_SYSTEM_PAGINA,
+        messages=[{"role": "user", "content": [
+            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.standard_b64encode(jpg).decode()}},
+            {"type": "text", "text": "Transcreva esta página."}]}])
+    return "\n".join(getattr(b, "text", "") for b in getattr(resp, "content", []) or [] if getattr(b, "type", "") == "text")
+
+
+def _transcreve(images: list[bytes], reader: Callable[[bytes], str]) -> list[str]:
+    """Várias páginas ao mesmo tempo (até 4); página que falhar fica vazia e vira aviso."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(jpg: bytes) -> str:
+        try:
+            return reader(jpg) or ""
+        except Exception as exc:
+            logger.info("Certidão: IA não leu uma página (%s)", type(exc).__name__)
+            return ""
+
+    with ThreadPoolExecutor(max_workers=min(4, len(images) or 1)) as pool:
+        return list(pool.map(one, images))
+
+
+def text_pages(data: bytes, content_type: str = "", *, image_reader: Callable[[bytes], str] | None = None) -> tuple[list[str], str]:
+    """Páginas de texto e como foram lidas: "" (PDF com texto, só regras locais), "ia" (PDF imagem ou foto, pela Haiku)
+    ou "ocr" (leitor de imagem da máquina, quando a IA não está configurada ou falhou)."""
     is_pdf = data[:5] == b"%PDF-"
     if not is_pdf and not re.match(r"image/(jpe?g|png|webp)", content_type or "") and data[:3] != b"\xff\xd8\xff" and data[:8] != b"\x89PNG\r\n\x1a\n":
         raise CertidaoError("Envie a certidão em PDF ou numa foto JPG ou PNG.")
     pages = _drop_repeated(_pdf_pages(data)) if is_pdf else []
     if pages and sum(len(_sp(p)) for p in pages) >= 300 * len(pages):  # só rodapé e assinatura repetidos = escaneada
-        return pages, False
-    if not ocr_available():
-        logger.warning("Certidão: sem OCR no servidor (falta o programa tesseract; no Render o serviço precisa usar o Dockerfile)")
-        raise CertidaoError("Esta certidão veio escaneada (é uma imagem) e o leitor de imagem não está instalado neste servidor. "
-                            "Siga em frente e digite os dados nos próximos passos; o laudo sai do mesmo jeito.")
-    pages = _ocr_pdf(data) if is_pdf else _ocr_image(data)
-    if sum(len(_sp(p)) for p in pages) < 200:
+        return pages, ""
+    reader = image_reader or (_haiku_pagina if _haiku_ready() else None)
+    if reader:
+        pages = _transcreve(_page_images(data, is_pdf), reader)
+        if sum(len(_sp(p)) for p in pages) >= 200:
+            return pages, "ia"
+    if ocr_available():
+        pages = _ocr_pdf(data) if is_pdf else _ocr_image(data)
+        if sum(len(_sp(p)) for p in pages) >= 200:
+            return _drop_repeated(pages), "ocr"
         raise CertidaoError("Não consegui ler o texto desta certidão. Tente um PDF melhor ou uma foto reta e com boa luz.")
-    return _drop_repeated(pages), True
+    if reader:
+        raise CertidaoError("Não consegui ler esta certidão escaneada agora. Tente de novo em alguns minutos, envie uma foto reta "
+                            "e com boa luz ou siga em frente e digite os dados nos próximos passos.")
+    logger.warning("Certidão: sem leitura de imagem (falta ANTHROPIC_API_KEY no servidor)")
+    raise CertidaoError("Esta certidão veio escaneada (é uma imagem) e a leitura de imagem não está configurada neste servidor. "
+                        "Siga em frente e digite os dados nos próximos passos; o laudo sai do mesmo jeito.")
 
 
 # --------------------------------------------------------------------------- dados pessoais fora (para a IA)
@@ -1070,13 +1157,23 @@ def fill_with_ai(r: dict[str, Any], pages: list[str], caller: Callable[[str], li
     return done
 
 
-def read_certidao(data: bytes, content_type: str = "", *, ai: bool = True, caller: Callable[[str], list[dict[str, Any]]] | None = None) -> dict[str, Any]:
-    """Lê a certidão inteira: texto ou OCR, regras locais e, se faltar algo num ônus, o Haiku com dados mascarados."""
-    pages, ocr = text_pages(data, content_type)
+def read_certidao(data: bytes, content_type: str = "", *, ai: bool = True, caller: Callable[[str], list[dict[str, Any]]] | None = None,
+                  image_reader: Callable[[bytes], str] | None = None) -> dict[str, Any]:
+    """Lê a certidão inteira. PDF com texto: regras locais e, se faltar algo num ônus, o Haiku só no trecho, com dados
+    mascarados. PDF imagem ou foto: a Haiku transcreve as páginas (não há como mascarar antes de ler) e as mesmas regras
+    interpretam o texto."""
+    pages, via = text_pages(data, content_type, image_reader=image_reader)
     r = parse(pages)
     if not r["matricula"] and not r["atos"] and not r["area_ha"]:
         raise CertidaoError("Não parece uma certidão de inteiro teor. Confira o arquivo.")
-    r["ocr"] = ocr
+    r["ocr"] = bool(via)
+    r["leitura_imagem"] = via
+    if via:
+        vazias = [str(i + 1) for i, p in enumerate(pages) if len(_sp(p)) < 40]
+        if vazias:
+            r["avisos"].append(f"Não consegui ler a página {', '.join(vazias)} da certidão. Confira nela os dados que faltarem.")
+        if via == "ia":
+            r["avisos"].append("A certidão veio escaneada e foi lida pela IA a partir da imagem. Confira os dados, principalmente os trechos à mão.")
     r["ia_trechos"] = fill_with_ai(r, pages, caller) if ai else 0
     r["fecho_check"] = fecho_check(r)
     for o in r["onus"]:
