@@ -38,3 +38,17 @@ class AreaProductionSheet(Base):
     created_by: Mapped[str] = mapped_column(String(255), default="")
     updated_by: Mapped[str] = mapped_column(String(255), default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class AreaPastureSetup(Base):
+    """Capacidade dos pastos. Com imóvel: o capim, o estado e a adubação de cada pasto, o cenário e o sistema escolhidos pelo técnico.
+    Sem imóvel (property_id vazio): o teto de UA/ha por sistema que a empresa usa na região."""
+
+    __tablename__ = "area_pasture_setups"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
+    property_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("area_properties.id", ondelete="CASCADE"), nullable=True, index=True)
+    data: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    updated_by: Mapped[str] = mapped_column(String(255), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

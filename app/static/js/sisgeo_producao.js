@@ -206,17 +206,31 @@
         const cap = v.sem_analise ? `<span class="pr-cpt"><b>Sem análise de uso do solo</b><small>Faça a análise do imóvel para saber quanto de pasto ele tem.</small></span>`
           : conf ? `<span class="pr-cpt"><b>${nf(v.pasto, 1)} ha de pasto</b><small>Confinamento: o gado come no cocho e não usa o pasto.</small></span>`
             : `<span class="pr-cpt"><b>${nf(v.livre_ha, 1)} ha livres</b><small>de ${nf(v.pasto, 1)} ha de pasto · sustentam ${nf(v.livre_ua)} UA</small></span>
-            <span class="pr-cpb" aria-hidden="true"><i class="o" style="width:${wO}%"></i><i class="e" style="width:${wE}%"></i></span>
-            <span class="pr-cpl">${v.on && v.ua > 0 ? `<em class="e">Esta produção: ${nf(v.ha, 1)} ha · ${nf(v.ua)} UA</em>` : ''}${v.outras_ua > 0 ? `<em class="o">Outras produções: ${nf(v.outras_ha, 1)} ha · ${nf(v.outras_ua)} UA</em>` : ''}<em class="s">Sobram ${nf(v.sobra_ha, 1)} ha</em></span>`;
+            <span class="pr-cpb" aria-hidden="true"><i class="o" style="width:${wO}%"></i><i class="e${v.cheio ? ' r' : ''}" style="width:${wE}%"></i></span>
+            <span class="pr-cpl">${v.on && v.ua > 0 ? `<em class="e${v.cheio ? ' r' : ''}">Esta produção: ${v.cheio ? 'todo o pasto livre, ' : ''}${nf(v.ha, 1)} ha · ${nf(v.ua)} UA</em>` : ''}${v.outras_ua > 0 ? `<em class="o">Outras produções: ${nf(v.outras_ha, 1)} ha · ${nf(v.outras_ua)} UA</em>` : ''}<em class="s">Sobram ${nf(v.sobra_ha, 1)} ha</em></span>`;
         return `<div class="pr-ir ${v.on ? 'on' : ''}"><button type="button" role="checkbox" aria-checked="${v.on}" class="pr-ck" data-im="${v.id}" aria-label="Usar ${esc(v.t)}"><span>${v.on ? ic('ok', 14, 3) : ''}</span></button>
           <span class="pr-in1"><b>${esc(v.t)}</b>${v.mun ? `<small>${esc(v.mun)}</small>` : ''}<small>${v.animais ? pl(v.animais, 'bovino', 'bovinos') + ' no cadastro' : 'Nenhum animal vinculado'}</small></span>
           <span class="pr-cp">${cap}</span>
           <label class="pr-ha"><span>Área</span><span class="pr-hw"><input class="pr-in" data-ha="${v.id}" inputmode="numeric" value="${v.on && !v.sem_analise && !conf ? nf(v.ha, 2) : ''}" ${v.on && !v.sem_analise && !conf ? '' : 'disabled'} aria-label="Área usada em hectares em ${esc(v.t)}"><em>ha</em></span>${v.sugerido ? '<span class="pr-sug">Sugerido</span>' : ''}</label></div>`;
       }).join('');
       const r = sim.imoveis_resumo;
+      return `<div class="pr-im">${rows}</div>${conf ? "" : areaBox(r, formOf(S.forma), sim)}`;
+    };
+    // quanto de pasto a produção precisa x o que os imóveis marcados têm livre
+    const areaBox = (r, f, sim) => {
       const need = sim.rebanho ? sim.rebanho.ua : 0;
-      const pct = r.livre_ua ? Math.min(100, need / r.livre_ua * 100) : 100;
-      return `<div class="pr-im">${rows}</div>${conf ? '' : `<div class="pr-cx"><div class="pr-ttl"><span>Esta produção usa <b>${nf(r.ha, 1)} ha</b> em ${pl(r.n, 'imóvel', 'imóveis')} (${nf(need)} UA)</span><span>Pasto livre nos imóveis selecionados: <b>${nf(r.livre_ha, 1)} ha</b> (${nf(r.livre_ua)} UA)</span></div><span class="pr-ga" aria-hidden="true"><i class="${need > r.livre_ua + 0.01 ? 'w' : ''}" style="width:${pct}%"></i></span></div>`}`;
+      const qtd = pl(S.n, f.unit, f.units);
+      if (!need) return '';
+      if (!r.uaha) return `<div class="pr-cx w"><div class="pr-cxh"><i>!</i><div><b>Sem análise de pasto nos imóveis</b><span>Faça a análise de uso do solo do imóvel para saber quantos hectares ${esc(qtd)} precisam.</span></div></div></div>`;
+      const precisa = `<div class="pr-ttl"><span>Para ${esc(qtd)} (${nf(need)} UA), a produção precisa de no mínimo <b>${nf(r.precisa_ha, 1)} ha</b> de pasto.</span><span>Conta feita com ${nf(r.uaha, 2)} UA por hectare, a média dos pastos ${r.n ? 'dos imóveis marcados' : 'do cliente'}.</span></div>`;
+      if (!r.n) return `<div class="pr-cx w"><div class="pr-cxh"><i>!</i><div><b>Marque ao menos um imóvel</b><span>Escolha onde os animais vão ficar.</span></div></div>${precisa}</div>`;
+      const pct = r.precisa_ha ? Math.min(100, r.livre_ha / r.precisa_ha * 100) : 100;
+      const falta = r.falta_ua > 0.01;
+      const menos = r.max_n > 0 ? ` ou diminua para ${pl(r.max_n, f.unit, f.units)}` : '';
+      const head = falta
+        ? `<div class="pr-cxh"><i>!</i><div><b>Faltam ${nf(r.falta_ha, 1)} ha de pasto</b><span>Os imóveis marcados têm ${nf(r.livre_ha, 1)} ha livres, que sustentam ${nf(r.livre_ua)} UA. Marque outro imóvel${menos}.</span></div></div>`
+        : `<div class="pr-cxh"><i>${ic('ok', 14, 2.8)}</i><div><b>O pasto é suficiente</b><span>Os imóveis marcados têm ${nf(r.livre_ha, 1)} ha livres. ${r.sobra_ha > 0.05 ? `Sobram ${nf(r.sobra_ha, 1)} ha (${nf(r.sobra_ua)} UA) para outras produções.` : 'A produção usa todo o pasto livre.'}</span></div></div>`;
+      return `<div class="pr-cx ${falta ? 'r' : 'k'}">${head}${precisa}<div class="pr-gl"><span class="pr-ga" aria-hidden="true"><i class="${falta ? 'r' : ''}" style="width:${pct}%"></i></span><small>${falta ? `Os imóveis marcados cobrem ${nf(pct)}% do que a produção precisa` : 'Cobre tudo o que a produção precisa'}</small></div></div>`;
     };
     const passo4 = () => {
       if (!sim || !sim.receita) return '<p class="pr-tx">Calculando…</p>';
@@ -224,7 +238,7 @@
       const rc = sim.receita;
       const ck = (ok, t, s) => `<div class="${ok ? '' : 'w'}"><i>${ok ? ic('ok', 16, 2.6) : '!'}</i><div><b>${t}</b><span>${s}</span></div></div>`;
       const r = sim.imoveis_resumo;
-      const pasto = sim.fora_do_pasto ? ck(true, 'Fora do pasto', 'Confinamento: não entra na conta dos pastos.') : sim.cabe ? ck(true, 'Cabe nos pastos', `${nf(sim.rebanho.ua)} UA em ${nf(r.ha, 1)} ha · sobram ${nf(Math.max(0, r.livre_ua - sim.rebanho.ua))} UA livres`) : ck(false, 'Passa da capacidade', `Precisa de ${nf(sim.rebanho.ua)} UA e há ${nf(r.livre_ua)} UA livres. Marque outro imóvel ou diminua a quantidade.`);
+      const pasto = sim.fora_do_pasto ? ck(true, 'Fora do pasto', 'Confinamento: não entra na conta dos pastos.') : sim.cabe ? ck(true, 'Cabe nos pastos', `${nf(sim.rebanho.ua)} UA em ${nf(r.ha, 1)} ha · sobram ${nf(Math.max(0, r.livre_ua - sim.rebanho.ua))} UA livres`) : ck(false, 'Falta pasto', r.precisa_ha ? `Precisa de no mínimo ${nf(r.precisa_ha, 1)} ha (${nf(sim.rebanho.ua)} UA) e os imóveis marcados têm ${nf(r.livre_ha, 1)} ha livres. Faltam ${nf(r.falta_ha, 1)} ha.` : `Precisa de ${nf(sim.rebanho.ua)} UA e há ${nf(r.livre_ua)} UA livres. Marque outro imóvel ou diminua a quantidade.`);
       const cf = cadFalta(sim, f);
       const cad = cf ? ck(false, cf.t, 'Cadastre os animais ou diminua a quantidade.') : ck(true, 'Cadastro confere', 'Os animais da produção estão no cadastro.');
       return `<div class="pr-cfck">${pasto}${cad}</div>
@@ -241,7 +255,7 @@
       const r = sim && sim.imoveis_resumo;
       const rc = sim && sim.receita;
       const outras = sim && sim.outras && sim.outras.length ? `<div><dt>Outras no ano</dt>${v(sim.outras.length === 1 ? '1 produção · ' + pl(sim.outras[0].n, '', '').trim() + ' ' + esc(sim.outras[0].un) : sim.outras.length + ' produções')}</div>` : '';
-      const pasto = !n || !r || !r.n ? v('—', 'v') : sim.fora_do_pasto ? v('Fora do pasto', 'g') : sim.cabe ? v('Cabe', 'g') : v('Passa da capacidade', 'r');
+      const pasto = !n || !r || !r.n ? v('—', 'v') : sim.fora_do_pasto ? v('Fora do pasto', 'g') : sim.cabe ? v('Cabe', 'g') : v(r.falta_ha ? `Faltam ${nf(r.falta_ha, 1)} ha` : 'Falta pasto', 'r');
       const cf = n && sim ? cadFalta(sim, f) : null;
       const cad = !n || !sim || sim.falta_unidade == null ? v('—', 'v') : cf ? v(cf.curto, 'w') : v('Confere', 'g');
       return `<h3>${ic('laudo', 18, 2)}Resumo</h3><dl class="pr-rd">
@@ -418,7 +432,7 @@
       <div class="pr-col"><section class="pr-cf"><header><h3>Custo operacional</h3><b>${brl(rc.custo)}</b></header>${rc.custos.map((g, i) => `<details class="pr-ac" ${i === 0 ? 'open' : ''}><summary><span>${esc(g.t)}</span><b>${brl(g.total)}</b>${ic('baixo', 16, 2.2)}</summary><ul class="pr-li">${g.linhas.map((c) => `<li><span><b>${esc(c.t)}</b><small>${esc(c.q)}${c.preco != null ? ' · ' + brl(c.preco, 2) : ''}</small></span><em>${brl(c.total)}</em></li>`).join('')}</ul></details>`).join('')}</section></div></div>`;
     const rebanhoHtml = () => {
       const reb = sim.rebanho;
-      return `<div class="pr-cfck">${sim.fora_do_pasto ? '<div><i>' + ic('ok', 16, 2.6) + '</i><div><b>Fora do pasto</b><span>Confinamento: o gado come no cocho.</span></div></div>' : sim.cabe ? `<div><i>${ic('ok', 16, 2.6)}</i><div><b>Cabe nos pastos</b><span>${nf(reb.ua)} UA em ${nf(p.ha, 1)} ha dos imóveis marcados</span></div></div>` : `<div class="w"><i>!</i><div><b>Passa da capacidade</b><span>Precisa de ${nf(reb.ua)} UA e há ${nf(sim.imoveis_resumo.livre_ua)} UA livres nos imóveis marcados.</span></div></div>`}
+      return `<div class="pr-cfck">${sim.fora_do_pasto ? '<div><i>' + ic('ok', 16, 2.6) + '</i><div><b>Fora do pasto</b><span>Confinamento: o gado come no cocho.</span></div></div>' : sim.cabe ? `<div><i>${ic('ok', 16, 2.6)}</i><div><b>Cabe nos pastos</b><span>${nf(reb.ua)} UA em ${nf(p.ha, 1)} ha dos imóveis marcados</span></div></div>` : `<div class="w"><i>!</i><div><b>Falta pasto</b><span>${sim.imoveis_resumo.precisa_ha ? `Precisa de no mínimo ${nf(sim.imoveis_resumo.precisa_ha, 1)} ha (${nf(reb.ua)} UA); os imóveis marcados têm ${nf(sim.imoveis_resumo.livre_ha, 1)} ha livres.` : `Precisa de ${nf(reb.ua)} UA e há ${nf(sim.imoveis_resumo.livre_ua)} UA livres nos imóveis marcados.`}</span></div></div>`}
         ${cadFalta(sim, { unit: p.unidade, units: p.unidades }) ? `<div class="w"><i>!</i><div><b>${cadFalta(sim, { unit: p.unidade, units: p.unidades }).t}</b><span>Cadastre os animais na relação de semoventes ou diminua a quantidade.</span></div></div>` : `<div><i>${ic('ok', 16, 2.6)}</i><div><b>Cadastro confere</b><span>Os animais da produção estão no cadastro.</span></div></div>`}</div>
         <section class="pr-cf"><header><h3>Rebanho que a produção forma</h3><b>${nf(reb.cabecas)} cabeças${sim.fora_do_pasto ? '' : ' · ' + nf(reb.ua) + ' UA'}</b></header><div class="pr-cg">${reb.cats.map((c) => `<div><span><b>${esc(c.t)}</b></span><em><strong>${nf(c.q)}</strong> cab${sim.fora_do_pasto ? '' : ' · ' + nf(c.ua, 1) + ' UA'}</em></div>`).join('')}</div></section>
         <section class="pr-cf"><header><h3>Cadastro de semoventes</h3><small>no cadastro / pede a produção</small></header><div class="pr-cg cad">${sim.cadastro.map((c) => `<div><span><b>${esc(c.t)}</b><span class="pr-tg ${c.obrigatorio ? '' : 'tr'}">${c.obrigatorio ? 'obrigatório' : 'recomendado'}</span></span><em class="pr-pi ${c.ok ? '' : c.obrigatorio ? 'r' : 'w'}">${nf(c.tem)} / ${nf(c.pede)}</em></div>`).join('')}</div></section>

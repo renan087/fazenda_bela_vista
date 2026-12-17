@@ -294,3 +294,12 @@
   .pr-seg.wide button{padding:0 8px;font-size:13px}
 }
 @media (prefers-reduced-motion:reduce){.pr *,.pr-ov,.pr-ov *{animation:none!important;transition:none!important}}
+/* passo Imóveis: área mínima que a produção precisa x pasto livre (vermelho quando falta) */
+.pr-cpb i.e.r,.pr-cpl em.e.r::before{background:#B42318}.pr-cpl em.e.r{color:#B42318;font-weight:600}
+.pr-cx.r{border-color:#F3C5C0}.pr-cx.k{border-color:#CFE3C8}.pr-cx.w{border-color:#F1D9A6;background:#FFFBF2}
+.pr-cxh{display:flex;gap:10px;align-items:flex-start}.pr-cxh>div{display:flex;flex-direction:column;gap:2px;font-size:13.5px;color:var(--pr-sub)}.pr-cxh b{font-size:14.5px;color:var(--pr-ink)}
+.pr-cxh>i{flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-weight:800;font-size:13px;color:#fff;background:#1F7A3A}
+.pr-cx.r .pr-cxh>i{background:#B42318}.pr-cx.r .pr-cxh b{color:#B42318}.pr-cx.w .pr-cxh>i{background:#D18A00}
+.pr-cx .pr-ttl{padding-top:10px;border-top:1px solid var(--pr-ln2)}
+.pr-gl{display:flex;flex-direction:column;gap:6px}.pr-gl small{font-size:12px;color:var(--pr-sub)}
+.pr-cx.k .pr-ga i{background:#1F7A3A}.pr-ga i.r{background:#B42318}

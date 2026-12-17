@@ -29,7 +29,6 @@ MODELS = (AreaProduction,)
 MAX_QUANTITY = 100_000
 UA_KG = 450
 # Lotação usada enquanto a Capacidade dos pastos não está pronta: UA por hectare de pastagem (cenário conservador).
-UA_PER_HA = 0.45
 FUNRURAL = 0.015
 
 # Índices padrão do rebanho (editáveis no futuro): natalidade, mortes, descarte, vacas por touro, descarte de touros,
@@ -370,17 +369,11 @@ def _herd_by_property(db: Session, scope: Any, client: AreaClient) -> dict[int |
     return out
 
 
-def _pasture_ha(db: Session, scope: Any, prop_id: int) -> float | None:
-    """Hectares de pastagem da análise de uso do solo guardada do imóvel; None quando não há análise."""
-    from app.services import area_records
+def _pasture(db: Session, scope: Any, prop_id: int) -> tuple[float | None, float]:
+    """(hectares de pasto, UA que o pasto sustenta no ano) do módulo Capacidade dos pastos; (None, 0) quando não há análise."""
+    from app.services import area_pasture
 
-    try:
-        summary = area_records.analysis_summary(db, scope, prop_id)
-    except Exception:
-        return None
-    if not summary.get("tem"):
-        return None
-    return round(sum(c["area"] for c in summary.get("classes") or [] if c.get("key") == "pastagem"), 1)
+    return area_pasture.property_capacity(db, scope, prop_id)
 
 
 def _client_properties(db: Session, scope: Any, client: AreaClient) -> list:
@@ -465,8 +458,7 @@ def simulate(db: Session, scope: Any, client_id: Any, data: dict, production_id:
     conf = form.place == "conf"
     rows = []
     for p in props:
-        pasture = _pasture_ha(db, scope, p.id)
-        cap = (pasture or 0) * UA_PER_HA
+        pasture, cap = _pasture(db, scope, p.id)
         used = min(cap, other_ua.get(p.id, 0.0))
         h = herd.get(p.id, {})
         rows.append({"id": p.id, "t": p.name, "mun": p.location or "", "pasto": pasture, "cap": cap, "outras": used, "livre": max(0.0, cap - used),
@@ -524,7 +516,17 @@ def simulate(db: Session, scope: Any, client_id: Any, data: dict, production_id:
     ha_total = sum(i["ha"] for i in on_rows)
     free_total = sum(i["livre_ua"] for i in on_rows)
     free_ha = sum(i["livre_ha"] for i in on_rows)
-    out["imoveis_resumo"] = {"n": len(on_rows), "ha": ha_total, "livre_ua": free_total, "livre_ha": free_ha, "nomes": [i["t"] for i in on_rows]}
+    # lotação média do pasto (UA/ha) dos imóveis marcados; sem marcado, a de todos os imóveis com análise
+    base = [i for i in on_rows if i["cap"] and i["pasto"]] or [i for i in imoveis if i["cap"] and i["pasto"]]
+    uaha = (sum(i["cap"] for i in base) / sum(i["pasto"] for i in base)) if base else 0.0
+    short_ua = max(0.0, need - free_total)
+    out["imoveis_resumo"] = {"n": len(on_rows), "ha": ha_total, "livre_ua": free_total, "livre_ha": free_ha, "nomes": [i["t"] for i in on_rows],
+                             "uaha": uaha, "precisa_ha": (need / uaha) if uaha else None, "falta_ua": short_ua,
+                             "falta_ha": (short_ua / uaha) if uaha else None, "sobra_ua": max(0.0, free_total - need),
+                             "sobra_ha": max(0.0, free_ha - need / uaha) if uaha else 0.0,
+                             "max_n": int(n * free_total / need + 1e-9) if need > 0 else None}
+    for i in imoveis:
+        i["cheio"] = i["on"] and short_ua > 0.01 and i["livre_ua"] > 0 and i["ua"] >= i["livre_ua"] - 0.01
 
     if not ev:
         return out
@@ -675,8 +677,7 @@ def overview(db: Session, scope: Any, client_id: Any) -> dict:
     props = _client_properties(db, scope, client)
     cap = 0.0
     for p in props:
-        ha = _pasture_ha(db, scope, p.id)
-        cap += (ha or 0) * UA_PER_HA
+        cap += _pasture(db, scope, p.id)[1]
     use = sum(s["ua"] for s in now_items)
     return {"client": {"id": client.id, "name": client.name}, "items": items, "ano_atual": year_now,
             "resumo": {"cap": cap, "uso": use, "n_ano": len(now_items), "liquida_ano": sum(s["liquida"] for s in now_items),

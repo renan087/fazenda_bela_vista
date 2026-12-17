@@ -28831,6 +28831,113 @@ def area_sheets_new_year(request: Request, csrf_token: str = Form(...), ano: str
     return _area_production_json(db, user, run)
 
 
+# ---- Capacidade dos pastos do imóvel (capacidade de apascentamento)
+
+@router.get("/sisgeo/clientes/{client_id}/capacidade")
+def area_pasture_page(
+    request: Request,
+    client_id: int,
+    imovel: str = "",
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    denied = _require_sisgeo(request, user)
+    if denied:
+        return denied
+    from app.services import area_pasture, area_records
+
+    try:
+        data = area_pasture.page_data(db, _area_scope(user), client_id, imovel or None)
+    except area_records.AreaRecordError:
+        return _redirect("/sisgeo/clientes")
+    return templates.TemplateResponse(
+        "sisgeo_capacidade.html",
+        _base_context(request, user, csrf_token, "area_analysis", title="Capacidade dos pastos", ax_active="clientes", **_sisgeo_ctx(user),
+                      cap_data=data, cm=area_records.client_menu(db, _area_scope(user), client_id), cm_on="semoventes/capacidade"),
+    )
+
+
+def _area_pasture_json(db: Session, user: User, client_id: int, imovel: int, action, message: str) -> JSONResponse:
+    from app.services import area_analysis, area_pasture, area_records
+
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    scope = _area_scope(user)
+    try:
+        action(scope)
+        db.commit()
+        data = area_pasture.page_data(db, scope, client_id, imovel)
+    except (area_records.AreaRecordError, area_analysis.AreaAnalysisError) as exc:
+        db.rollback()
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    except Exception:
+        db.rollback()
+        logger.exception("Falha na capacidade dos pastos")
+        return JSONResponse({"ok": False, "message": "Não consegui fazer isso agora. Tente de novo em alguns minutos."}, status_code=500)
+    return JSONResponse({"ok": True, "data": data, "message": message})
+
+
+@router.post("/sisgeo/clientes/{client_id}/capacidade/{imovel}/pasto")
+def area_pasture_save(request: Request, client_id: int, imovel: int, csrf_token: str = Form(...), dados: str = Form(...),
+                      db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    from app.services import area_livestock, area_pasture
+
+    return _area_pasture_json(db, user, client_id, imovel, lambda scope: area_pasture.save_pasture(db, scope, client_id, imovel, area_livestock.parse_payload(dados), user.email or ""),
+                              "Pasto salvo. O total foi refeito.")
+
+
+@router.post("/sisgeo/clientes/{client_id}/capacidade/{imovel}/confirmar")
+def area_pasture_confirm(request: Request, client_id: int, imovel: int, csrf_token: str = Form(...), pasto: str = Form(...),
+                         db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    from app.services import area_pasture
+
+    return _area_pasture_json(db, user, client_id, imovel, lambda scope: area_pasture.confirm_pasture(db, scope, client_id, imovel, pasto, user.email or ""), "Capim confirmado.")
+
+
+@router.post("/sisgeo/clientes/{client_id}/capacidade/{imovel}/calculo")
+def area_pasture_settings(request: Request, client_id: int, imovel: int, csrf_token: str = Form(...), dados: str = Form(...),
+                          db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    from app.services import area_livestock, area_pasture
+
+    return _area_pasture_json(db, user, client_id, imovel, lambda scope: area_pasture.save_settings(db, scope, client_id, imovel, area_livestock.parse_payload(dados), user.email or ""),
+                              "Cálculo atualizado.")
+
+
+@router.post("/sisgeo/clientes/{client_id}/capacidade/{imovel}/tetos")
+def area_pasture_ceilings(request: Request, client_id: int, imovel: int, csrf_token: str = Form(...), dados: str = Form(...),
+                          db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    from app.services import area_livestock, area_pasture
+
+    return _area_pasture_json(db, user, client_id, imovel, lambda scope: area_pasture.save_ceilings(db, scope, area_livestock.parse_payload(dados), user.email or ""),
+                              "Teto da região salvo. Vale para todos os imóveis.")
+
+
+@router.post("/sisgeo/clientes/{client_id}/capacidade/{imovel}/clima")
+def area_pasture_climate(request: Request, client_id: int, imovel: int, csrf_token: str = Form(...),
+                         db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    from app.services import area_pasture
+
+    return _area_pasture_json(db, user, client_id, imovel, lambda scope: area_pasture.fetch_climate(db, scope, client_id, imovel), "Chuva do imóvel atualizada.")
+
+
+@router.get("/sisgeo/clientes/{client_id}/capacidade/{imovel}/laudo.pdf")
+def area_pasture_report(client_id: int, imovel: int, tecnico: int = 0, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    from app.services import area_pasture
+
+    def read(scope):
+        pdf, name = area_pasture.report_pdf(db, scope, client_id, imovel, tecnico)
+        return pdf, f'attachment; filename="{name}"'
+
+    return _area_livestock_file(db, user, read, "application/pdf", "Faça a análise de uso do solo do imóvel antes de gerar o laudo.")
+
+
 # ---- Glebas do imóvel (crédito rural)
 
 @router.get("/sisgeo/imoveis/{prop_id}/glebas")

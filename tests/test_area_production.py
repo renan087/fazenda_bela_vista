@@ -32,7 +32,7 @@ class Prod:
 
 @pytest.fixture
 def prod(area_app, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(ap, "_pasture_ha", lambda db, scope, prop_id: 400.0)  # 400 ha de pasto → 180 UA
+    monkeypatch.setattr(ap, "_pasture", lambda db, scope, prop_id: (400.0, 180.0))  # 400 ha de pasto que sustentam 180 UA
     return Prod(area_app)
 
 
@@ -58,6 +58,13 @@ def test_wizard_suggests_property_and_flags_missing_cows(prod):
     im = sim["imoveis"][0]
     assert im["on"] and im["sugerido"] and round(im["cap"]) == 180
     assert sim["receita"]["bruta"] > 0 and sim["imoveis_resumo"]["n"] == 1
+    # área mínima: UA da produção ÷ lotação média (180 UA em 400 ha = 0,45 UA/ha); passando do pasto, diz quanto falta
+    r = sim["imoveis_resumo"]
+    assert round(r["uaha"], 2) == 0.45 and round(r["precisa_ha"], 1) == round(sim["rebanho"]["ua"] / 0.45, 1)
+    big = prod.post("/simular", {"ano": 2026, "forma": "cc", "quantidade": 300, "inicio": "01/01/2026", "fim": "31/12/2026"}).json()["sim"]
+    rb = big["imoveis_resumo"]
+    assert rb["falta_ua"] > 0 and round(rb["falta_ha"], 1) == round(rb["falta_ua"] / 0.45, 1) and big["imoveis"][0]["cheio"]
+    assert rb["max_n"] == int(300 * rb["livre_ua"] / big["rebanho"]["ua"])
 
 
 def test_productions_of_the_same_year_share_cows_and_pasture(prod):

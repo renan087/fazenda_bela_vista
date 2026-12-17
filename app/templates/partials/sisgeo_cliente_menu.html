@@ -9,6 +9,7 @@
   'doc': 'M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5', 'gente': 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0',
   'boi': 'M6 8C4 8 3 6.5 3 5c2 0 3.5.5 4.5 2h9C17.5 5.5 19 5 21 5c0 1.5-1 3-3 3M7 8c0 5 1 8 2 10 .6 1.3 1.7 2 3 2s2.4-.7 3-2c1-2 2-5 2-10',
   'laudo': 'M6 3h9l3 3v15H6zM9 17v-3M12 17v-6M15 17v-4', 'mao': 'M8 12h8M8 16h5M6 3h9l3 3v15H6z',
+  'capim': 'M5 21c0-6 1-10 3-13M12 21V6M19 21c0-6-1-10-3-13M8.5 21c0-4 .7-7 1.5-9M15.5 21c0-4-.7-7-1.5-9',
   'broto': 'M12 21V11M12 11C12 7 9 5 5 5c0 4 3 6 7 6ZM12 13c0-3.5 2.5-6 7-6 0 4-3 6-7 6Z',
 } %}
 {% set M = [
@@ -25,6 +26,7 @@
   ]),
   ('semoventes', 'Semoventes', 'boi', [
     ('relacao', 'Relação de semoventes', 'boi', 'Animais, valores e marca a ferro', '/sisgeo/clientes/%d/semoventes?de=cliente' % cid),
+    ('capacidade', 'Capacidade dos pastos', 'capim', 'Quantos animais o pasto sustenta', '/sisgeo/clientes/%d/capacidade' % cid),
   ]),
   ('producao', 'Produção', 'broto', [
     ('pecuaria', 'Pecuária', 'boi', 'Produção do ano, receita e custos', '/sisgeo/clientes/%d/producao' % cid),

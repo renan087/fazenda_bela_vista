@@ -1,0 +1,101 @@
+"""Capacidade dos pastos do SiSGeo: método da Embrapa, capim sugerido, teto da região, rebanho em UA e laudo de 3 páginas."""
+
+import json
+
+import pypdfium2
+import pytest
+
+from app.services import area_pasture as ap
+from app.services import area_production
+from test_area_analysis import ADMIN, area_app  # noqa: F401
+
+CLIMA = {"tem": True, "chuva": 780.0, "meses_secos": 7, "seca_dias": 215, "aguas_dias": 150, "seca_rotulo": "abril a outubro", "periodo": "1991 a 2020"}
+AREAS = [{"key": "pastagem", "ha": 248.6, "padrao": "Pastagem"}, {"key": "campo_nativo", "ha": 164.0, "padrao": "Campo nativo"}]
+
+
+def test_embrapa_method_matches_the_approved_example():
+    ctx = ap.context({}, {"tetos": ap.DEFAULT_CEILING}, CLIMA)
+    rows = [("bri", "bom", 128.4), ("buf", "medio", 96.0), ("buf", "bom", 24.2), ("nat", "bom", 164.0)]
+    total = sum(ap.calc({"cap": c, "est": e, "ad": "nao", "ha": ha}, ctx)["ua"] for c, e, ha in rows)
+    assert round(total) == 180
+    sede = ap.calc({"cap": "bri", "est": "bom", "ad": "nao", "ha": 128.4}, ctx)
+    assert round(sede["ano"], 2) == 0.95 and round(sede["fc"], 3) == 0.975  # Marandu pede 800 mm e chove 780
+    assert ap.ua_of(195) == 0.43 and ap.ua_of(750) == 1.66
+
+
+def test_catalog_and_ceiling():
+    ctx = ap.context({}, {"tetos": ap.DEFAULT_CEILING}, CLIMA)
+    cat = ap.catalog({"cap": "bri", "est": "bom", "ad": "ano", "ha": 10}, ctx)
+    assert cat[0]["k"] == "mom" and cat[0]["melhor"] and cat[0]["ua"] == 1.5  # passa do teto do extensivo e fica em 1,5
+    sem_adubo = ap.catalog({"cap": "bri", "est": "bom", "ad": "nao", "ha": 10}, ctx)
+    assert next(c for c in sem_adubo if c["k"] == "mom")["aviso"] == "Sem adubo não se mantém"
+    semi = ap.context({"sis": "semi"}, {"tetos": ap.DEFAULT_CEILING}, CLIMA)
+    assert semi["c_ag"] < ctx["c_ag"] and semi["teto"] == 2.0  # com suplemento o gado come menos capim
+    tec = ap.calc({"cap": "bri", "est": "bom", "ad": "nao", "ha": 10, "tec": True, "tv": 1.2}, ctx)
+    assert tec["ano"] == 1.2 and round(tec["ua"]) == 12
+
+
+class Cap:
+    def __init__(self, app):
+        self.app = app
+        self.csrf = app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+        self.client = app.post("/sisgeo/clientes/salvar", data={"csrf_token": self.csrf, "name": "João da Silva", "document": "123.456.789-09"}).json()["id"]
+        app.post("/sisgeo/imoveis/salvar", data={"csrf_token": self.csrf, "dados": "{}", "name": "Fazenda Água Limpa", "client_id": self.client, "location": "Guanambi, BA"})
+        self.url = f"/sisgeo/clientes/{self.client}/capacidade"
+
+    def post(self, path, **data):
+        return self.app.post(f"{self.url}/1/{path}", data={"csrf_token": self.csrf, **{k: json.dumps(v) if isinstance(v, dict) else v for k, v in data.items()}})
+
+
+@pytest.fixture
+def cap(area_app, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(ap, "_pastures", lambda db, scope, prop: ([dict(a) for a in AREAS], {"tem": True, "data": "12/12/2026"}))
+    monkeypatch.setattr(ap, "_climate", lambda db, scope, prop: dict(CLIMA))
+    return Cap(area_app)
+
+
+def test_page_suggests_grass_and_counts_declared_herd(cap):
+    reply = cap.app.post(f"/sisgeo/clientes/{cap.client}/semoventes/salvar", data={"csrf_token": cap.csrf, "dados": json.dumps({
+        "place": "Fazenda Água Limpa", "species": "Bovino", "category": "Matrizes", "quantity": "80", "breed": "nelore", "age_months": "48",
+        "unit_value": "4.500,00", "all_mine": True, "pledgeable": True, "lien": "nao"})})
+    assert reply.status_code == 200, reply.text
+    page = cap.app.get(cap.url)
+    assert page.status_code == 200 and "sisgeo_capacidade.js" in page.text
+    data = ap.page_data(next(cap.app.app.dependency_overrides[__import__("app.db.session", fromlist=["get_db"]).get_db]()), 1, cap.client)
+    c = data["cap"]
+    pasto = c["pastos"][0]
+    assert pasto["sug"] and pasto["cap"] == "bri" and c["pastos"][1]["cap"] == "nat"
+    assert c["rebanho"]["ua"] == round(80 * 0.73, 2) and c["rebanho"]["cabecas"] == 80
+    assert c["total"]["ano"] > c["rebanho"]["ua"] and c["cabe"][0]["ano"] > 0
+
+
+def test_edit_confirm_settings_and_ceiling(cap):
+    saved = cap.post("pasto", dados={"key": "pastagem", "nome": "Pasto da sede", "cap": "buf", "est": "medio", "ad": "nao", "tec": False})
+    assert saved.status_code == 200, saved.text
+    p = saved.json()["data"]["cap"]["pastos"][0]
+    assert (p["nome"], p["cap"], p["sug"]) == ("Pasto da sede", "buf", False)
+    bad = cap.post("pasto", dados={"key": "pastagem", "cap": "buf", "est": "bom", "ad": "nao", "tec": True, "tv": "0"})
+    assert bad.status_code == 422
+    conf = cap.post("confirmar", pasto="campo_nativo")
+    assert conf.status_code == 200 and not conf.json()["data"]["cap"]["pastos"][1]["sug"]
+    calc = cap.post("calculo", dados={"cen": "tot", "sis": "semi"})
+    assert calc.json()["data"]["cap"]["ctx"]["cen"] == "tot"
+    wrong = cap.post("tetos", dados={"ext": "3", "semi": "2", "int": "4"})
+    assert wrong.status_code == 422
+    ok = cap.post("tetos", dados={"ext": "1,2", "semi": "2", "int": "3", "regiao": "Guanambi e microrregião"})
+    assert ok.status_code == 200 and ok.json()["data"]["cap"]["tetos"]["tetos"]["ext"] == 1.2
+
+
+def test_report_has_three_pages_without_bank_terms(cap):
+    reply = cap.app.get(f"{cap.url}/1/laudo.pdf")
+    assert reply.status_code == 200 and reply.headers["content-type"] == "application/pdf"
+    pdf = pypdfium2.PdfDocument(reply.content)
+    text = "\n".join(page.get_textpage().get_text_range() for page in pdf).lower()
+    assert len(pdf) == 3 and "capacidade para" in text
+    assert "banco" not in text and "agente financeiro" not in text and "simulador" not in text
+
+
+def test_production_uses_pasture_capacity(cap):
+    db = next(cap.app.app.dependency_overrides[__import__("app.db.session", fromlist=["get_db"]).get_db]())
+    ha, ua = area_production._pasture(db, 1, 1)
+    assert ha == round(sum(a["ha"] for a in AREAS), 1) and 240 < ua < 255  # Marandu sugerido no pasto bom + pasto nativo
