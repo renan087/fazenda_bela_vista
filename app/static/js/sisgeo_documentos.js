@@ -82,8 +82,7 @@ window.SisgeoDocumentos = (() => {
     const hist = d.items.filter((i) => i.legacy && i.versions > 0)
       .map((i) => `<button type="button" class="ri-link" data-act="dx" data-dx-a="historico" data-id="${pid}" data-kind="${i.kind}">${i.kind === 'ccir' ? 'CCIR' : 'ITR'}</button>`);
     const pct = d.total ? Math.round((100 * d.done) / d.total) : 0;
-    return `<div class="dx-hd"><button type="button" class="ri-btn dx-add" data-act="dx" data-dx-a="adicionar" data-id="${pid}">${ic('plus', 15, 2.2)}Adicionar documento</button></div>
-      ${extra.map((i) => linha(pid, i)).join('')}
+    return `${extra.map((i) => linha(pid, i)).join('')}
       ${outros.length ? `<p class="dx-gr">Outros documentos</p>${outros.map((i) => linha(pid, i)).join('')}` : ''}
       <label class="dx-drop" data-dx-drop="${pid}"><input type="file" accept="application/pdf,.pdf" data-dx-file="${pid}" hidden>
         <span class="dx-drop-i">${ic('up', 18)}</span><span><b>Arraste um PDF aqui ou <u>escolha o arquivo</u></b><small>O SiSGeo reconhece o documento e mostra o que leu para você conferir.</small></span></label>
@@ -383,7 +382,8 @@ window.SisgeoDocumentos = (() => {
       default:
     }
   };
+  const botao = (p) => `<button type="button" class="ri-link dx-add" data-act="dx" data-dx-a="adicionar" data-id="${p.id}">${ic('plus', 15, 2.2)}Adicionar</button>`;
   const configura = (o) => { ctx = { ...ctx, ...o }; };
   const esquece = (pid) => { delete cache[pid]; };
-  return { bloco, acao, configura, esquece, EV, evi };
+  return { bloco, botao, acao, configura, esquece, EV, evi };
 })();

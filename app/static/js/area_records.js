@@ -368,7 +368,7 @@
   const ha = (n) => (n ? `${Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 4, maximumFractionDigits: 4 })} ha` : ''); // imóvel: 4 casas, como no cartório
   // linha da ficha: "Não informado" quando vazio e ícone de copiar quando pedido
   const row = (label, value, o = {}) => `<div class="ri-fx${o.mono && value ? ' is-code' : ''}${String(value || '').length > 34 && !o.mono ? ' is-long' : ''}"><span>${esc(label)}</span><div><b class="${value ? '' : 'is-no'}">${value ? o.html || esc(value) : esc(o.none || 'Não informado')}</b>${value && o.copy !== false ? copyIcon(value, label) : ''}</div></div>`;
-  const block = (title, rows) => `<section class="ri-bl"><h4>${title}</h4>${rows}</section>`;
+  const block = (title, rows, acao = '') => `<section class="ri-bl">${acao ? `<div class="ri-bl-h"><h4>${title}</h4>${acao}</div>` : `<h4>${title}</h4>`}${rows}</section>`;
   // menu de três pontinhos do imóvel: o que não é do dia a dia sai da frente da ficha
   const menuProp = (p, reps, canGo) => {
     const bt = (act, icon, t, cls = '', extra = '') => `<button type="button" role="menuitem" class="${cls}" data-act="${act}" data-id="${p.id}"${extra}>${ic(icon, 17)}${t}</button>`;
@@ -426,7 +426,7 @@
     : `<button type="button" class="ri-btn is-primary" data-act="edit-prop" data-part="perimetro" data-id="${p.id}">${ic('up', 17)}Informar perímetro</button>`}
         <button type="button" class="ri-btn" data-act="edit-prop" data-part="imovel" data-id="${p.id}">${ic('edit', 16)}Editar imóvel</button>
       </div></div>
-      ${block('Documentos do imóvel', docRow('ccir', 'Certificado do INCRA (CCIR)', p) + docRow('cnd_itr', 'Certidão do ITR', p) + window.SisgeoDocumentos.bloco(p))}
+      ${block('Documentos do imóvel', docRow('ccir', 'Certificado do INCRA (CCIR)', p) + docRow('cnd_itr', 'Certidão do ITR', p) + window.SisgeoDocumentos.bloco(p), window.SisgeoDocumentos.botao(p))}
       ${window.SisgeoCessao.blocos(p)}
       ${block('Identificação', row('Cliente', p.client_name, { none: 'Sem cliente', html: `<a href="#" data-act="go-client" data-id="${p.client_id}">${esc(p.client_name)}</a>` }) + row('Atividades', p.activities_label, { copy: false }))}
       ${block('Registros do imóvel', row('CCIR', p.ccir_number) + row('ITR / NIRF / CIB', p.itr_number) + row('Matrícula', p.registration) + (p.registration_book || p.registration_sheet ? row('Livro e folha', [p.registration_book && `Livro ${p.registration_book}`, p.registration_sheet && `fl. ${p.registration_sheet}`].filter(Boolean).join(' · ')) : '') + (p.registration_date ? row('Data do registro', p.registration_date) : '') + cartorio(p.registry_office))}
@@ -491,7 +491,7 @@
           ${p.notes ? `<section class="ci-card is-o5"><div class="ri-note">${esc(p.notes)}</div></section>` : ''}
         </div>
         <div class="ci-col is-side">
-          <section class="ci-card is-o2">${block('Documentos do imóvel', docRow('ccir', 'Certificado do INCRA (CCIR)', p) + docRow('cnd_itr', 'Certidão do ITR', p) + window.SisgeoDocumentos.bloco(p))}</section>
+          <section class="ci-card is-o2">${block('Documentos do imóvel', docRow('ccir', 'Certificado do INCRA (CCIR)', p) + docRow('cnd_itr', 'Certidão do ITR', p) + window.SisgeoDocumentos.bloco(p), window.SisgeoDocumentos.botao(p))}</section>
           <section class="ci-card ci-avl is-o4">${block('Avaliação e laudos', `<p class="ri-av-tx">Terra nua, benfeitorias e o laudo de avaliação para o banco.</p><a class="ri-btn ri-glebas" href="/sisgeo/imoveis/${p.id}/avaliacao">${ic('balanca', 17)}Abrir avaliação</a>`)}<p class="ri-sec">Laudos emitidos <span>${reps.length}</span></p>${miniReports(reps)}</section>
         </div>
       </div>`;

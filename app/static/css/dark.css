@@ -12238,8 +12238,6 @@ html[data-sf-theme="dark"] .dx-tp-o input:checked+span { background: #1D2A1D; }
 html[data-sf-theme="dark"] .dx-drop.is-ok { border-color: #446A36; background: #1D2A1D; }
 html[data-sf-theme="dark"] .dx-adi .dx-ad-sw { border: 1px solid #222C27; }
 html[data-sf-theme="dark"] .dx-adi .dx-ad-sw small { color: #A3ADA6; }
-html[data-sf-theme="dark"] .dx-hd .dx-add { background: #4E7A3E; border-color: #446A36; color: #fff; }
-html[data-sf-theme="dark"] .dx-hd .dx-add:hover { background: #5A8A48; border-color: #3A5C2E; }
 html[data-sf-theme="dark"] .dx-ped { color: #9BCB6B; }
 /* sisgeo_empresa.css */
 html[data-sf-theme="dark"] .ep { background: #1A231F; color: #E8EDE9; }
