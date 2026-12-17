@@ -1,7 +1,7 @@
 """Leitura detalhada da certidão de inteiro teor (matrícula) para o Dados do laudo.
 
-Motor local do SiSGeo: texto do PDF (por `document_reader.pdf_text`) ou OCR (tesseract) quando a certidão veio
-escaneada, e regras que entendem os formatos dos cartórios — abertura em parágrafo ou em blocos com rótulo, atos
+Motor local do SiSGeo: texto do PDF (por `document_reader.pdf_text`) ou OCR (Tesseract; no Mac sem ele, o leitor do macOS) quando a
+certidão veio escaneada, e regras que entendem os formatos dos cartórios — abertura em parágrafo ou em blocos com rótulo, atos
 R-n/AV-n com grafias diferentes, baixas que citam o registro errado, aditivos, penhor de safra, moedas antigas,
 alienação fiduciária sem grau e o fecho que resume os ônus. Só o trecho de um ônus que o motor não entendeu vai ao
 Haiku, e antes disso nomes, CPF, CNPJ, RG e endereços viram marcadores. O que foi lido só preenche e confere campos:
@@ -123,11 +123,22 @@ def _pdf_pages(pdf: bytes) -> list[str]:
         return []
 
 
+def ocr_engine() -> str:
+    """Quem lê a imagem: o Tesseract (servidor, pelo Dockerfile) ou, se ele faltar, o leitor do macOS (Mac de desenvolvimento)."""
+    if shutil.which("tesseract"):
+        return "tesseract"
+    from app.services import ocr_macos
+
+    return "macos" if ocr_macos.available() else ""
+
+
 def ocr_available() -> bool:
-    return bool(shutil.which("tesseract"))
+    return bool(ocr_engine())
 
 
 def _ocr_lang() -> str:
+    if not shutil.which("tesseract"):
+        return "por"
     try:
         langs = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True, timeout=10).stdout
     except Exception:
@@ -136,6 +147,10 @@ def _ocr_lang() -> str:
 
 
 def _ocr_png(png: bytes, lang: str) -> str:
+    if not shutil.which("tesseract"):
+        from app.services import ocr_macos
+
+        return ocr_macos.ocr_png(png)
     try:
         r = subprocess.run(["tesseract", "stdin", "stdout", "-l", lang, "--psm", "4"], input=png, capture_output=True, timeout=90)
         return r.stdout.decode("utf-8", "ignore")
@@ -186,7 +201,9 @@ def text_pages(data: bytes, content_type: str = "") -> tuple[list[str], bool]:
     if pages and sum(len(_sp(p)) for p in pages) >= 300 * len(pages):  # só rodapé e assinatura repetidos = escaneada
         return pages, False
     if not ocr_available():
-        raise CertidaoError("Esta certidão veio escaneada (é uma imagem) e a leitura de imagem não está disponível agora. Digite os dados nos próximos passos.")
+        logger.warning("Certidão: sem OCR no servidor (falta o programa tesseract; no Render o serviço precisa usar o Dockerfile)")
+        raise CertidaoError("Esta certidão veio escaneada (é uma imagem) e o leitor de imagem não está instalado neste servidor. "
+                            "Siga em frente e digite os dados nos próximos passos; o laudo sai do mesmo jeito.")
     pages = _ocr_pdf(data) if is_pdf else _ocr_image(data)
     if sum(len(_sp(p)) for p in pages) < 200:
         raise CertidaoError("Não consegui ler o texto desta certidão. Tente um PDF melhor ou uma foto reta e com boa luz.")
