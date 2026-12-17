@@ -292,3 +292,29 @@ def test_area_esri_engine_does_not_import_web_or_db():
     )
     res = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, check=False)
     assert res.returncode == 0, res.stderr
+
+
+def test_orchard_grid_preserves_interior_across_scales_and_crops():
+    from app.services.area_esri_engine import _orchard_grid
+
+    for step in (10, 15, 30):
+        y, x = np.mgrid[-600:601:step, -600:601:step]
+        patch = (abs(x) < 180) & (abs(y) < 180)
+        # Borda isolada e sulcos paralelos não formam grade de copas.
+        signal = patch | (x == 300) | (x < -300)
+        planes = {
+            "row_periodicity": signal * 0.035,
+            "std_9": signal * 0.07,
+            "coh_21": np.where(x < -300, 0.85, 0.25),
+            "exg": signal * 0.12,
+        }
+
+        def detect(section):
+            shape = x[section].shape
+            return _orchard_grid({k: v[section].ravel() for k, v in planes.items()}, shape, step).reshape(shape)
+
+        full = detect(np.s_[:, :])
+        assert full[(abs(x) < 90) & (abs(y) < 90)].all()
+        assert not full[abs(x) >= 300].any()
+        crop = np.s_[4:-4, 4:-4]
+        np.testing.assert_array_equal(full[crop], detect(crop))

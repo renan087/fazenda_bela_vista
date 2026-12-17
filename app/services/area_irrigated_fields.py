@@ -518,7 +518,9 @@ def refine_irrigated_fields(aux, probs, shape, inside, cell_m, indices):
         probs[active, label] += 0.90
 
 
-def refine_cover(aux, probs, inside, cell_m, index, native_base, annual_base):
+def refine_cover(
+    aux, probs, inside, cell_m, index, native_base, annual_base, *, cover_votes=None, orchard=None
+):
     """Revisa conflitos em pastos arborizados e maciços florestais pela estrutura local."""
     shape = inside.shape
     green, height, top, rows, texture = (
@@ -559,16 +561,22 @@ def refine_cover(aux, probs, inside, cell_m, index, native_base, annual_base):
     open_cover = mean(low, 80)
     trees = mean(top >= 4, 80)
     mixed = (open_cover >= 0.35) & (trees >= 0.10)
-    crop = np.maximum(votes[:, :, annual], votes[:, :, perennial])
+    if cover_votes is None:
+        pasture = votes[:, :, grass]
+        crop = np.maximum(votes[:, :, annual], votes[:, :, perennial])
+    else:
+        pasture, crop = (plane.reshape(shape) for plane in cover_votes)
     disputed = (
         inside & annual_base.reshape(shape) & (green > 0.18) & (height < 5)
-        & (crop > 0.10) & (crop < 0.70) & (votes[:, :, grass] > 0.10)
+        & (crop > 0.10) & (crop < 0.70) & (pasture > 0.10)
         & (votes[:, :, index["agua"]] + votes[:, :, index["construcoes"]] < 0.20)
     )
+    if orchard is not None:
+        disputed &= ~orchard.reshape(shape)
     candidate = (
         disputed & mixed
         & (mean(green, 30) > 0.15) & (mean(texture, 30) > 0.012)
-        & (mean(rows, 30) < 0.016) & (mean(votes[:, :, grass], 50) > 0.15)
+        & (mean(rows, 30) < 0.020) & (mean(pasture, 50) > 0.15)
     )
     # Exige pelo menos meio hectare de vegetação verde no mesmo componente.
     seed = candidate & (green > 0.25)
@@ -579,6 +587,6 @@ def refine_cover(aux, probs, inside, cell_m, index, native_base, annual_base):
     core = candidate & viable[labels]
     fringe = (
         disputed & (mean(core, 100) > 0.08) & (green > 0.20)
-        & (votes[:, :, grass] + crop > 0.45) & (rows < 0.020)
+        & (pasture + crop > 0.45) & (rows < 0.025)
     )
     reinforce(core | fringe, grass)

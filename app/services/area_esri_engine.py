@@ -847,6 +847,21 @@ def _fit_local_ridge_prototypes(
     return out, active
 
 
+def _orchard_grid(aux, shape, cell_m):
+    """Detecta copas em grade pela persistência das fileiras a 30 e 70 m.
+
+    Uma borda ou sulco isolado também produz um pico espectral, mas o gradiente
+    costuma apontar para uma direção só. Uma grade de copas varia nos dois eixos.
+    """
+    pattern = (
+        (aux["row_periodicity"] > 0.020) & (aux["std_9"] > 0.035)
+        & (aux["coh_21"] < 0.50) & (aux["exg"] > 0)
+    ).reshape(shape)
+    local = _box_mean(pattern, max(1, round(30 / cell_m)))
+    context = _box_mean(pattern, max(1, round(70 / cell_m)))
+    return ((local > 0.40) & (context > 0.30)).ravel()
+
+
 def classify_esri_scene(
     features: np.ndarray,
     aux: dict[str, np.ndarray],
@@ -1059,6 +1074,13 @@ def classify_esri_scene(
         & (final_prob[:, i_wat] < 0.25) & (final_prob[:, i_bld] < 0.25) & (chm_p <= 7) & (exg > 0.01)
     )
     row_weight = 0.85 * possible_orchard * np.clip((periodic - 0.008) / 0.014, 0, 1)
+    if worldcover_base and chm_avail:
+        # O reforço espectral varia com o zoom. Preserve os votos independentes
+        # para o teste de pastagem e proteja os pomares com padrão persistente.
+        cover_votes = (final_prob[:, i_pas].copy(), np.maximum(final_prob[:, i_lav], final_prob[:, i_per]))
+        orchard = _orchard_grid(aux, (fh, fw), 30 / factor) & ins & (chm_p <= 3)
+        orchard &= final_prob[:, i_wat] + final_prob[:, i_bld] < 0.25
+        row_weight[orchard] = np.maximum(row_weight[orchard], 0.78)
     final_prob *= 1 - row_weight[:, None]
     final_prob[:, i_per] += row_weight
 
@@ -1185,7 +1207,8 @@ def classify_esri_scene(
 
     if worldcover_base and chm_avail:
         area_irrigated_fields.refine_cover(
-            aux, final_prob, ins.reshape(fh, fw), 30 / factor, _V7_INDEX, mb_nat, mb_ann
+            aux, final_prob, ins.reshape(fh, fw), 30 / factor, _V7_INDEX, mb_nat, mb_ann,
+            cover_votes=cover_votes, orchard=orchard,
         )
 
     area_irrigated_fields.refine_irrigated_fields(
