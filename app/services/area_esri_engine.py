@@ -1173,6 +1173,16 @@ def classify_esri_scene(
                                 final_prob[mask, target] += 0.7
                             edge &= ~clear_edge
 
+    # Árvores dispersas em pastos secos podem receber votos de silvicultura
+    # pelo dossel e de lavoura pela base. Exige evidência espacial na Esri.
+    if worldcover_base and chm_avail:
+        scattered = area_irrigated_fields.scattered_tree_pasture(
+            aux, ins.reshape(fh, fw), 30 / factor, final_prob[:, i_sil].reshape(fh, fw)
+        ).ravel()
+        scattered &= (final_prob[:, i_wat] + final_prob[:, i_bld] < 0.30) & (final_prob[:, i_per] < 0.55)
+        final_prob[scattered] *= 0.10
+        final_prob[scattered, i_pas] += 0.90
+
     area_irrigated_fields.refine_irrigated_fields(
         aux, final_prob, (fh, fw), ins.reshape(fh, fw), 30 / factor, _V7_INDEX
     )

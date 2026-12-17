@@ -42,3 +42,26 @@ def test_compact_field_is_not_extended():
     strips[10:60, 10:60] = True
     core, margin = fields._strip_interior(strips, np.ones_like(strips), 10)
     assert not core.any() and not margin.any()
+
+
+@pytest.mark.parametrize(
+    "scene", ["pasture", "cluster", "rows", "bare", "low", "no_conflict"]
+)
+def test_scattered_crowns_require_open_field_and_conflicting_canopy(scene):
+    inside = np.ones((30, 30), bool)
+    image = np.full((90, 90, 3), 145, dtype=np.uint8)
+    if scene != "bare":
+        spacing = 7 if scene == "cluster" else 22
+        for y in range(5, 5 + 4 * spacing, spacing):
+            for x in range(5, 5 + 4 * spacing, spacing):
+                image[y : y + 3, x : x + 3] = 45
+    aux = {
+        "field_rgb": image,
+        "lum": np.full(inside.size, 0.5),
+        "exg": np.zeros(inside.size),
+        "row_periodicity": np.full(inside.size, 0.03 if scene == "rows" else 0.005),
+        "chm_mean": np.full(inside.size, 0 if scene == "low" else 7),
+    }
+    forest = np.full(inside.shape, 0.1 if scene == "no_conflict" else 0.65)
+    result = fields.scattered_tree_pasture(aux, inside, 10, forest)
+    assert bool(result.any()) == (scene == "pasture")

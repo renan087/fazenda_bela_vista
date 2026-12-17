@@ -1,4 +1,4 @@
-"""Leitura por talhão de áreas irrigadas, complementar ao classificador por pixel do Motor 7."""
+"""Leitura por talhão de pastos arborizados e áreas irrigadas, complementar ao classificador por pixel do Motor 7."""
 
 from __future__ import annotations
 
@@ -23,6 +23,56 @@ def field_image(rgb, cx, cy):
 
     crop = rgb[bounds(cy, rgb.shape[0]), bounds(cx, rgb.shape[1])]
     return cv2.resize(crop, (ow, oh), interpolation=cv2.INTER_AREA)
+
+
+def scattered_tree_pasture(aux, inside, cell_m, forest_vote):
+    """Procura copas isoladas em campo aberto onde o dossel sugere floresta contínua."""
+    if aux.get("field_rgb") is None:
+        return np.zeros_like(inside)
+    shape = inside.shape
+    light, green, rows, height = (
+        aux[key].reshape(shape) for key in ("lum", "exg", "row_periodicity", "chm_mean")
+    )
+    open_soil = (light > 0.38) & (green < 0.04) & (rows < 0.014)
+    radius = max(2, round(50 / cell_m))
+    kernel = (2 * radius + 1,) * 2
+    coverage = cv2.blur(open_soil.astype("float32"), kernel)
+    field = inside & (coverage > 0.50)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(field.astype("uint8"))
+    area = stats[:, cv2.CC_STAT_AREA]
+    tall = np.bincount(labels[height >= 5], minlength=count)
+    candidates = (area * cell_m**2 >= 20000) & (tall > 0.25 * area)
+    disputed = np.bincount(labels[forest_vote > 0.45], minlength=count)
+    candidates &= disputed > 0.10 * area
+    candidates[0] = False
+    if not candidates.any():
+        return np.zeros_like(inside)
+    detail = cv2.cvtColor(aux["field_rgb"], cv2.COLOR_RGB2GRAY)
+    pixel_area = cell_m**2 * inside.size / detail.size
+    dark = (detail < 75).astype("uint8")
+    _, _, crowns, centers = cv2.connectedComponentsWithStats(dark)
+    sizes = crowns[:, cv2.CC_STAT_AREA] * pixel_area
+    selected = (sizes >= 25) & (sizes <= 450)
+    selected[0] = False
+    x, y = (
+        ((centers[selected] + 0.5) * (np.array(shape[::-1]) / detail.shape[::-1]))
+        .astype(int)
+        .T
+    )
+    # Exige distribuição espacial das copas, evitando um único grupo de sombras.
+    field_ids = labels[y, x]
+    quadrants = (x >= stats[field_ids, 0] + stats[field_ids, 2] / 2).astype(int)
+    quadrants += 2 * (y >= stats[field_ids, 1] + stats[field_ids, 3] / 2)
+    blocks = np.bincount(field_ids * 4 + quadrants, minlength=4 * count).reshape(
+        count, 4
+    )
+    candidates &= (blocks > 0).sum(axis=1) >= 3
+    candidates &= blocks.sum(axis=1) >= np.maximum(5, area * cell_m**2 / 10000)
+    dense = cv2.blur((light < 0.32).astype("float32"), (5, 5)) > 0.45
+    near_forest = (
+        cv2.distanceTransform((~dense).astype("uint8"), cv2.DIST_L2, 3) * cell_m < 30
+    )
+    return candidates[labels] & ~near_forest
 
 
 def _pivot_ellipses(green, inside, cell_m):
