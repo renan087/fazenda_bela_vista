@@ -27971,7 +27971,7 @@ async def area_valuation_dados_prefill(prop_id: int, atualizar: int = 0, db: Ses
 
 
 @router.post("/sisgeo/imoveis/{prop_id}/avaliacao/dados/ler")
-async def area_valuation_dados_read(prop_id: int, request: Request, csrf_token: str = Form(...), tipo: str = Form(""),
+async def area_valuation_dados_read(prop_id: int, request: Request, csrf_token: str = Form(...), tipo: str = Form(""), progresso: str = Form(""),
                                     certidao: UploadFile | None = File(None), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     """Lê a certidão de inteiro teor (a da ficha ou uma enviada agora) e devolve o que achou, já conferido com o cadastro."""
     validate_csrf(request, csrf_token)
@@ -27984,8 +27984,51 @@ async def area_valuation_dados_read(prop_id: int, request: Request, csrf_token: 
     if certidao is not None and certidao.filename:
         content = await certidao.read(area_valuation_dados.MAX_CERTIDAO + 1)
         ctype = certidao.content_type or ""
+    if progresso == "1":
+        return _certidao_stream(request.app.dependency_overrides.get(get_db, get_db), _area_scope(user), prop_id, content or None, ctype, tipo)
     return await run_in_threadpool(_doc_reply, area_valuation_dados.read, db, _area_scope(user), prop_id, upload=content or None,
                                    content_type=ctype, kind=tipo)
+
+
+def _certidao_stream(nova_sessao, scope, prop_id: int, upload: bytes | None, ctype: str, tipo: str) -> StreamingResponse:
+    """Leitura da certidão com o avanço de verdade: uma linha JSON por etapa (páginas lidas, regras, IA) e a última com o
+    resultado. A leitura roda numa linha própria com a sua sessão do banco, que a da requisição fecha antes do fim."""
+    import queue
+
+    from app.services import area_valuation_dados
+    from app.services.area_records import AreaRecordError
+
+    fila: queue.Queue = queue.Queue()
+
+    def trabalho() -> None:
+        sessao = nova_sessao()
+        own = next(sessao)
+        try:
+            data = area_valuation_dados.read(own, scope, prop_id, upload=upload, content_type=ctype, kind=tipo, progress=fila.put)
+            fila.put({"fase": "fim", "ok": True, "data": data})
+        except AreaRecordError as exc:
+            fila.put({"fase": "fim", "ok": False, "message": str(exc)})
+        except Exception:
+            logger.exception("SiSGeo laudo: leitura da certidão falhou")
+            fila.put({"fase": "fim", "ok": False, "message": "Não consegui ler a certidão agora. Tente de novo em alguns minutos."})
+        finally:
+            sessao.close()
+
+    threading.Thread(target=trabalho, daemon=True, name="certidao").start()
+
+    def linhas():
+        yield json.dumps({"fase": "recebido"}) + "\n"
+        while True:
+            try:
+                ev = fila.get(timeout=15)
+            except queue.Empty:
+                yield json.dumps({"fase": "vivo"}) + "\n"  # mantém a conexão aberta numa página demorada
+                continue
+            yield json.dumps(ev, ensure_ascii=False, default=str) + "\n"
+            if ev.get("fase") == "fim":
+                return
+
+    return StreamingResponse(linhas(), media_type="application/x-ndjson", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @router.get("/sisgeo/avaliacao/foto/{photo_id}")

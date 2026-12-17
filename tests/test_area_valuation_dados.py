@@ -270,3 +270,38 @@ def test_rota_diz_qual_entrada_pelo_km_e_pela_coordenada_quando_o_google_nao_sab
     assert "3) Vire à esquerda (no km 11,8 do percurso; entrada em 14°45′00″ S · 40°31′12″ O) e siga por 5,9 km, até a porteira." in t
     assert "BR-116 (passando por Posto Serra Azul) (no km 0,3 do percurso)" in t and "entrada em" not in t.split("3)")[0]
     assert t.endswith("Total: 17,7 km, cerca de 22 min.") and len(t) <= 800
+
+
+def test_leitura_com_avanco_de_verdade_pagina_por_pagina(area_app, monkeypatch):  # noqa: F811
+    """Com progresso=1 a resposta vem em linhas: recebido → páginas lidas (feitas de total) → regras → fim com o resultado."""
+    import io
+
+    from test_certidao_escaneada import TEXTO, _imagem
+
+    monkeypatch.setattr(cr, "_haiku", lambda snippet: [])
+    monkeypatch.setattr(cr, "_haiku_ready", lambda: True)
+    import itertools
+    conta = itertools.count()
+    monkeypatch.setattr(cr, "_haiku_pagina", lambda jpg: TEXTO if next(conta) == 0 else f"Folha de continuação número {next(conta)} sem atos novos.")
+    o = Office(area_app)
+    prop = o.prop(o.client("Paulo Exemplo", "111.444.777-35"), geometry=json.dumps(SQUARE))
+    img = _imagem().convert("RGB")
+    buf = io.BytesIO()
+    img.save(buf, "PDF", save_all=True, append_images=[img, img], resolution=200)
+    res = o.app.post(f"/sisgeo/imoveis/{prop}/avaliacao/dados/ler", data={"csrf_token": o.csrf, "progresso": "1"},
+                     files={"certidao": ("c.pdf", buf.getvalue(), "application/pdf")})
+    assert res.status_code == 200 and res.headers["content-type"].startswith("application/x-ndjson")
+    evs = [json.loads(x) for x in res.text.splitlines() if x.strip()]
+    fases = [e["fase"] for e in evs]
+    assert fases[0] == "recebido" and fases[-1] == "fim" and "regras" in fases
+    pags = [(e["feitas"], e["total"]) for e in evs if e["fase"] == "paginas"]
+    assert pags[0] == (0, 3) and pags[-1] == (3, 3) and [f for f, _ in pags] == sorted(f for f, _ in pags)
+    assert fases.index("regras") > fases.index("paginas")
+    fim = evs[-1]
+    assert fim["ok"], fim
+    assert fim["ok"] and fim["data"]["leitura"]["matricula"] == "4.321" and fim["data"]["leitura"]["leitura_imagem"] == "ia"
+
+    ruim = o.app.post(f"/sisgeo/imoveis/{prop}/avaliacao/dados/ler", data={"csrf_token": o.csrf, "progresso": "1"},
+                      files={"certidao": ("x.txt", b"oi", "text/plain")})
+    ult = json.loads(ruim.text.strip().splitlines()[-1])
+    assert ult["fase"] == "fim" and not ult["ok"] and "PDF" in ult["message"]

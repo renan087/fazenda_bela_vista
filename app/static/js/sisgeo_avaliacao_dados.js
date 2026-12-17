@@ -134,10 +134,68 @@ window.SisgeoLaudoDados = (() => {
     };
     const dz = () => `<label class="avd-dz" data-dz tabindex="0"><input type="file" accept="application/pdf,image/jpeg,image/png" hidden data-dz-in><span class="ic">${ic('up', 20)}</span><div><b>Arraste o PDF ou uma foto da certidão</b><small>ou <u>clique para escolher</u> · PDF, JPG ou PNG · a foto precisa estar reta e legível</small></div></label>`;
     const thumb = `<span class="avd-th" aria-hidden="true">${Array.from({ length: 7 }, (_, i) => `<i style="top:${8 + i * 7}px;right:${8 + (i % 3) * 7}px"></i>`).join('')}</span>`;
-    const lendo = () => `<p class="avd-q">Lendo a certidão de inteiro teor…</p><p class="avd-d">Leva alguns segundos. Se ela veio escaneada, um pouco mais.</p>
-      <div class="avd-rd"><div class="avd-rd-doc" aria-hidden="true"><h4>REGISTRO DE IMÓVEIS · CERTIDÃO DE INTEIRO TEOR</h4>${'m s m m s m m s m m m s m m s m m s m m s'.split(' ').map((c, i) => `<i class="avd-ln ${c}" style="animation-delay:${(i * 0.25).toFixed(2)}s"></i>`).join('')}<span class="avd-scan"></span></div>
-      <div class="avd-rd-r"><h3>Procurando registros e averbações</h3><p>Imóvel, confrontações, proprietários e ônus</p><div class="avd-bar"><i></i></div>
-      ${['Imóvel e registro', 'Confrontações', 'Proprietários', 'Ônus e garantias', 'Averbações ambientais'].map((t, i) => `<div class="avd-rdi" style="animation-delay:${(0.6 + i * 0.75).toFixed(2)}s"><span class="avd-oi" style="animation-delay:${(0.6 + i * 0.75).toFixed(2)}s">${ic('check', 14, 2.4)}</span><b>${t}</b></div>`).join('')}</div></div>`;
+    // leitura com avanço de verdade: a barra só anda com o que o servidor avisa (envio, páginas lidas, regras, IA)
+    const ETAPAS = [['envio', 'Enviando o arquivo'], ['paginas', 'Lendo as páginas'], ['regras', 'Entendendo registros e averbações'], ['ia', 'Completando um trecho com a IA']];
+    const lendo = () => {
+      const a = st.av; const ordem = ETAPAS.map((e) => e[0]); const i = ordem.indexOf(a.etapa);
+      const item = ([k, t]) => {
+        if (k === 'envio' && !a.arquivo) return '';
+        if (k === 'ia' && !a.ia) return '';
+        const j = ordem.indexOf(k); const est = j < i ? 'ok' : j === i ? 'on' : '';
+        const det = k === 'paginas' ? a.detPag : k === 'envio' ? a.detEnvio : '';
+        return `<div class="avd-rdi${est ? ` is-${est}` : ''}" data-et="${k}"><span class="avd-oi">${est === 'ok' ? ic('check', 14, 2.4) : est === 'on' ? '<i class="avd-gira"></i>' : ''}</span><b>${t}</b><small>${esc(det || '')}</small></div>`;
+      };
+      return `<p class="avd-q">Lendo a certidão de inteiro teor…</p><p class="avd-d">${a.imagem ? 'Ela veio escaneada: cada página é lida pela imagem, por isso demora um pouco mais.' : 'Leva alguns segundos. Se ela veio escaneada, um pouco mais.'}</p>
+      <div class="avd-rd"><div class="avd-rd-doc" aria-hidden="true"><h4>REGISTRO DE IMÓVEIS · CERTIDÃO DE INTEIRO TEOR</h4>${'m s m m s m m s m m m s m m s m m s m m s'.split(' ').map((c, k) => `<i class="avd-ln ${c}" style="animation-delay:${(k * 0.25).toFixed(2)}s"></i>`).join('')}<span class="avd-scan"></span></div>
+      <div class="avd-rd-r"><h3>${esc(a.titulo)}</h3><p>${a.pct}% concluído</p><div class="avd-bar" role="progressbar" aria-label="Leitura da certidão" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${a.pct}"><i style="width:${a.pct}%"></i></div>
+      ${ETAPAS.map(item).join('')}</div></div>`;
+    };
+    const avanca = (g, ev) => {
+      const a = st.av;
+      if (ev.fase === 'envio') { a.etapa = 'envio'; a.pct = Math.max(a.pct, Math.round(15 * ev.feito / (ev.total || 1))); a.detEnvio = `${Math.round((100 * ev.feito) / (ev.total || 1))}%`; a.titulo = 'Enviando a certidão'; }
+      else if (ev.fase === 'recebido') { a.etapa = 'paginas'; a.pct = Math.max(a.pct, 15); a.detEnvio = ''; a.titulo = 'Abrindo a certidão'; }
+      else if (ev.fase === 'paginas') {
+        a.etapa = 'paginas'; a.imagem = true; const n = ev.total || 1; const f = Math.min(ev.feitas, n);
+        a.pct = Math.max(a.pct, 15 + Math.round((70 * f) / n)); a.detPag = `${f} de ${pl(n, 'página', 'páginas')}`;
+        a.titulo = f < n ? `Lendo a certidão escaneada · ${f} de ${n} páginas prontas` : 'Páginas lidas';
+      } else if (ev.fase === 'ocr') { a.etapa = 'paginas'; a.imagem = true; a.pct = Math.max(a.pct, 30); a.titulo = 'Lendo o texto da imagem'; }
+      else if (ev.fase === 'regras') { a.etapa = 'regras'; a.pct = Math.max(a.pct, 88); if (!a.detPag && ev.paginas) a.detPag = pl(ev.paginas, 'página', 'páginas'); a.titulo = 'Entendendo registros e averbações'; }
+      else if (ev.fase === 'ia') { a.etapa = 'ia'; a.ia = true; a.pct = Math.max(a.pct, 93); a.titulo = 'Completando um trecho com a IA (dados pessoais escondidos)'; }
+      else return;
+      const box = g.corpo.querySelector('[data-wz-b]');
+      const r = box && st.lendo && st.passo === 1 ? box.querySelector('.avd-rd-r') : null;
+      if (!r) return;
+      const tmp = document.createElement('div'); tmp.innerHTML = lendo(); // só troca os textos e as etapas: a barra fica, para a largura andar suave
+      const nr = tmp.querySelector('.avd-rd-r'); const bar = r.querySelector('.avd-bar');
+      r.querySelector('h3').textContent = nr.querySelector('h3').textContent; r.querySelector('p').textContent = nr.querySelector('p').textContent;
+      bar.setAttribute('aria-valuenow', a.pct); bar.firstElementChild.style.width = `${a.pct}%`;
+      r.querySelectorAll('.avd-rdi').forEach((x) => x.remove()); nr.querySelectorAll('.avd-rdi').forEach((x) => r.append(x));
+      const sub = box.querySelector('.avd-d'); const nsub = tmp.querySelector('.avd-d'); if (sub && nsub) sub.textContent = nsub.textContent;
+    };
+    const lerComAvanco = (campos, aoAvancar) => new Promise((resolve, reject) => {
+      const body = new FormData(); body.append('csrf_token', csrf); body.append('progresso', '1');
+      Object.entries(campos).forEach(([k, v]) => { if (v != null) body.append(k, v); });
+      const xhr = new XMLHttpRequest(); let lido = 0; let buf = ''; let fim = null;
+      const consome = () => {
+        const t = xhr.responseText || ''; buf += t.slice(lido); lido = t.length; let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          const ln = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+          if (!ln) continue;
+          let ev; try { ev = JSON.parse(ln); } catch { continue; }
+          if (ev.fase === 'fim') fim = ev; else aoAvancar(ev);
+        }
+      };
+      xhr.open('POST', `/sisgeo/imoveis/${PID}/avaliacao/dados/ler`);
+      if (campos.certidao) xhr.upload.onprogress = (e) => { if (e.lengthComputable) aoAvancar({ fase: 'envio', feito: e.loaded, total: e.total }); };
+      xhr.onprogress = consome;
+      xhr.onload = () => {
+        if (xhr.status >= 400) { let m = ''; try { m = JSON.parse(xhr.responseText).message; } catch { /* resposta sem JSON */ } reject(new Error(m || 'Não consegui ler a certidão agora. Tente de novo em alguns minutos.')); return; }
+        consome(); if (!fim && buf.trim()) { try { fim = JSON.parse(buf.trim()); } catch { /* linha incompleta */ } }
+        if (fim && fim.ok) resolve(fim); else reject(new Error((fim && fim.message) || 'A leitura parou no meio. Tente de novo.'));
+      };
+      xhr.onerror = () => reject(new Error('Sem conexão com o servidor. Confira a internet e tente de novo.'));
+      xhr.send(body);
+    });
     const p1 = () => {
       if (st.lendo) return lendo();
       const C = st.P.certidoes; const L = st.L;
@@ -369,11 +427,14 @@ window.SisgeoLaudoDados = (() => {
       g.corpo.scrollTop = 0;
     };
     const ler = async (g, arquivo) => {
-      st.erroLeitura = ''; st.lendo = true; desenha(g);
+      st.erroLeitura = ''; st.lendo = true;
+      st.av = { pct: 0, etapa: arquivo ? 'envio' : 'paginas', arquivo: !!arquivo, imagem: false, ia: false, detPag: '', detEnvio: '', titulo: arquivo ? 'Enviando a certidão' : 'Abrindo a certidão' };
+      desenha(g);
       const sel = g.corpo.querySelector('[data-cert]');
       const kind = sel ? sel.value : (st.P.certidoes[0]?.kind || '');
       try {
-        const out = await I.envia(`/sisgeo/imoveis/${PID}/avaliacao/dados/ler`, csrf, arquivo ? { certidao: arquivo } : { tipo: kind });
+        const out = await lerComAvanco(arquivo ? { certidao: arquivo } : { tipo: kind }, (ev) => avanca(g, ev));
+        st.av.pct = 100; st.av.etapa = 'fim';
         st.L = out.data.leitura; st.cmp = out.data.comparacao;
         const keep = { ...st.P.dados }; // a leitura nova manda nos campos que vêm da certidão
         ['onus', 'livro_folha', 'aberta_em', 'dominio', 'riscos', 'rl_averbada', 'geo_averbado', 'confrontacoes'].forEach((k) => delete keep[k]);

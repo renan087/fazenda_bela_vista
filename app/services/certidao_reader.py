@@ -265,9 +265,25 @@ def _haiku_pagina(jpg: bytes) -> str:
     return "\n".join(getattr(b, "text", "") for b in getattr(resp, "content", []) or [] if getattr(b, "type", "") == "text")
 
 
-def _transcreve(images: list[bytes], reader: Callable[[bytes], str]) -> list[str]:
-    """Várias páginas ao mesmo tempo (até 4); página que falhar fica vazia e vira aviso."""
+Avanco = Callable[[dict[str, Any]], None]
+
+
+def _avisa(progress: Avanco | None, **ev: Any) -> None:
+    if progress:
+        try:
+            progress(ev)
+        except Exception:  # quem acompanha a leitura nunca derruba a leitura
+            logger.info("Certidão: aviso de avanço falhou")
+
+
+def _transcreve(images: list[bytes], reader: Callable[[bytes], str], progress: Avanco | None = None) -> list[str]:
+    """Várias páginas ao mesmo tempo (até 4); página que falhar fica vazia e vira aviso. Cada página pronta é avisada
+    (feitas de total), para a tela mostrar o avanço de verdade."""
+    import threading
     from concurrent.futures import ThreadPoolExecutor
+
+    feitas = [0]
+    trava = threading.Lock()
 
     def one(jpg: bytes) -> str:
         try:
@@ -275,12 +291,18 @@ def _transcreve(images: list[bytes], reader: Callable[[bytes], str]) -> list[str
         except Exception as exc:
             logger.info("Certidão: IA não leu uma página (%s)", type(exc).__name__)
             return ""
+        finally:
+            with trava:
+                feitas[0] += 1
+                n = feitas[0]
+            _avisa(progress, fase="paginas", feitas=n, total=len(images))
 
     with ThreadPoolExecutor(max_workers=min(4, len(images) or 1)) as pool:
         return list(pool.map(one, images))
 
 
-def text_pages(data: bytes, content_type: str = "", *, image_reader: Callable[[bytes], str] | None = None) -> tuple[list[str], str]:
+def text_pages(data: bytes, content_type: str = "", *, image_reader: Callable[[bytes], str] | None = None,
+               progress: Avanco | None = None) -> tuple[list[str], str]:
     """Páginas de texto e como foram lidas: "" (PDF com texto, só regras locais), "ia" (PDF imagem ou foto, pela Haiku)
     ou "ocr" (leitor de imagem da máquina, quando a IA não está configurada ou falhou)."""
     is_pdf = data[:5] == b"%PDF-"
@@ -291,10 +313,13 @@ def text_pages(data: bytes, content_type: str = "", *, image_reader: Callable[[b
         return pages, ""
     reader = image_reader or (_haiku_pagina if _haiku_ready() else None)
     if reader:
-        pages = _transcreve(_page_images(data, is_pdf), reader)
+        images = _page_images(data, is_pdf)
+        _avisa(progress, fase="paginas", feitas=0, total=len(images))
+        pages = _transcreve(images, reader, progress)
         if sum(len(_sp(p)) for p in pages) >= 200:
             return _drop_repeated(_sem_rodape(pages)), "ia"
     if ocr_available():
+        _avisa(progress, fase="ocr")
         pages = _ocr_pdf(data) if is_pdf else _ocr_image(data)
         if sum(len(_sp(p)) for p in pages) >= 200:
             return _drop_repeated(_sem_rodape(pages)), "ocr"
@@ -1124,7 +1149,8 @@ def _abertura_da_ia(r: dict[str, Any], g: dict[str, Any], falta: list[str]) -> i
     return 1 if feito else 0
 
 
-def fill_with_ai(r: dict[str, Any], pages: list[str], caller: Callable[[str], list[dict[str, Any]]] | None = None) -> int:
+def fill_with_ai(r: dict[str, Any], pages: list[str], caller: Callable[[str], list[dict[str, Any]]] | None = None,
+                 progress: Avanco | None = None) -> int:
     """Manda ao Haiku só os ônus sem valor, credor ou cédula, com os dados pessoais escondidos. Devolve quantos completou."""
     sem_prazo = ("Penhora judicial", "Indisponibilidade", "Usufruto")
     faltam = [o for o in r.get("onus") or [] if o.get("situacao") != "baixada" and o.get("tipo") not in _CONTRATOS and (not o.get("valor") or not o.get("credor") or not o.get("cedula")
@@ -1142,6 +1168,7 @@ def fill_with_ai(r: dict[str, Any], pages: list[str], caller: Callable[[str], li
     if not trechos:
         return 0
     try:
+        _avisa(progress, fase="ia", trechos=len(trechos))
         got = (caller or _haiku)("\n\n".join(trechos))
     except Exception as exc:
         logger.info("Certidão: IA indisponível (%s)", type(exc).__name__)
@@ -1183,11 +1210,12 @@ def fill_with_ai(r: dict[str, Any], pages: list[str], caller: Callable[[str], li
 
 
 def read_certidao(data: bytes, content_type: str = "", *, ai: bool = True, caller: Callable[[str], list[dict[str, Any]]] | None = None,
-                  image_reader: Callable[[bytes], str] | None = None) -> dict[str, Any]:
+                  image_reader: Callable[[bytes], str] | None = None, progress: Avanco | None = None) -> dict[str, Any]:
     """Lê a certidão inteira. PDF com texto: regras locais e, se faltar algo num ônus, o Haiku só no trecho, com dados
     mascarados. PDF imagem ou foto: a Haiku transcreve as páginas (não há como mascarar antes de ler) e as mesmas regras
     interpretam o texto."""
-    pages, via = text_pages(data, content_type, image_reader=image_reader)
+    pages, via = text_pages(data, content_type, image_reader=image_reader, progress=progress)
+    _avisa(progress, fase="regras", paginas=len(pages), imagem=bool(via))
     r = parse(pages)
     if not r["matricula"] and not r["atos"] and not r["area_ha"]:
         raise CertidaoError("Não parece uma certidão de inteiro teor. Confira o arquivo.")
@@ -1199,7 +1227,7 @@ def read_certidao(data: bytes, content_type: str = "", *, ai: bool = True, calle
             r["avisos"].append(f"Não consegui ler a página {', '.join(vazias)} da certidão. Confira nela os dados que faltarem.")
         if via == "ia":
             r["avisos"].append("A certidão veio escaneada e foi lida pela IA a partir da imagem. Confira os dados, principalmente os trechos à mão.")
-    r["ia_trechos"] = fill_with_ai(r, pages, caller) if ai else 0
+    r["ia_trechos"] = fill_with_ai(r, pages, caller, progress) if ai else 0
     r["fecho_check"] = fecho_check(r)
     for o in r["onus"]:
         o.pop("_key", None)

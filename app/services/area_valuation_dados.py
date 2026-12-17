@@ -156,7 +156,7 @@ def prefill(db: Session, scope: Any, property_id: Any, *, refresh: bool = False,
 
 
 def read(db: Session, scope: Any, property_id: Any, *, upload: bytes | None = None, content_type: str = "", kind: str = "",
-         caller: Any = None) -> dict[str, Any]:
+         caller: Any = None, progress: Any = None) -> dict[str, Any]:
     """Lê a certidão enviada agora ou a guardada na ficha (`kind`) e guarda a leitura na avaliação."""
     from app.services import area_property_docs as apd
     from app.services import certidao_reader as cr
@@ -175,7 +175,7 @@ def read(db: Session, scope: Any, property_id: Any, *, upload: bytes | None = No
             raise AreaRecordError("Essa certidão não está mais na ficha do imóvel.")
         data, meta = pdfs[0][2], {"origem": "ficha", "kind": kind, "version": pdfs[0][1], "label": apd.label(kind)}
     try:
-        r = cr.read_certidao(data, content_type, caller=caller)
+        r = cr.read_certidao(data, content_type, caller=caller, progress=progress)
     except cr.CertidaoError as exc:
         raise AreaRecordError(str(exc)) from exc
     r["fonte"] = meta
