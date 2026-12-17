@@ -22,7 +22,7 @@ import numpy as np
 from PIL import Image
 
 from app.services import area_analysis as aa
-from app.services import area_canopy
+from app.services import area_canopy, area_irrigated_fields
 from app.services import area_temporal_2026 as at
 
 logger = logging.getLogger(__name__)
@@ -673,6 +673,8 @@ def extract_esri_features_10m(
         "wc_crop": (worldcover == 40).ravel() if wc_avail else np.zeros(n_px, dtype=bool),
     }
 
+    aux["field_rgb"] = area_irrigated_fields.field_image(mosaic["rgb"], cx, cy)
+
     # Preenche `features` coluna a coluna descartando cada plano imediatamente (elimina pico duplo do np.stack)
     for col_i, plane in enumerate(g10):
         features[:, col_i] = plane.ravel()
@@ -1171,6 +1173,9 @@ def classify_esri_scene(
                                 final_prob[mask, target] += 0.7
                             edge &= ~clear_edge
 
+    area_irrigated_fields.refine_irrigated_fields(
+        aux, final_prob, (fh, fw), ins.reshape(fh, fw), 30 / factor, _V7_INDEX
+    )
     meta = {
         "superpixels": int(np.sum(counts_sp > 0)),
         "slic_step_px": slic_step,

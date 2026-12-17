@@ -1,0 +1,317 @@
+"""Leitura por talhão de áreas irrigadas, complementar ao classificador por pixel do Motor 7."""
+
+from __future__ import annotations
+
+import cv2
+import numpy as np
+
+# O plano flex do worker dispõe de uma CPU.
+cv2.setNumThreads(1)
+
+
+def field_image(rgb, cx, cy):
+    """Contexto para o detector de retas, alinhado aos centros da grade de classificação."""
+    height, width = len(cy), len(cx)
+    scale = min(3, 1024 / max(height, width))
+    ow, oh = max(1, round(width * scale)), max(1, round(height * scale))
+
+    def bounds(centers, limit):
+        half = (centers[-1] - centers[0]) / max(1, 2 * (len(centers) - 1))
+        start = max(0, round(centers[0] + 0.5 - half))
+        stop = min(limit, max(start + 1, round(centers[-1] + 0.5 + half)))
+        return slice(start, stop)
+
+    crop = rgb[bounds(cy, rgb.shape[0]), bounds(cx, rgb.shape[1])]
+    return cv2.resize(crop, (ow, oh), interpolation=cv2.INTER_AREA)
+
+
+def _pivot_ellipses(green, inside, cell_m):
+    """Hough propõe círculos. Transições em 96 direções refinam a borda com uma elipse."""
+    scale = min(1.0, 512 / max(green.shape))
+    width, height = (max(1, round(size * scale)) for size in green.shape[::-1])
+    minimum = max(8, round(120 * scale / cell_m))
+    maximum = min(min(width, height) // 2, round(850 * scale / cell_m))
+    if maximum <= minimum or not inside.any():
+        return
+    smooth = cv2.medianBlur(
+        cv2.resize(green, (width, height), interpolation=cv2.INTER_AREA), 3
+    )
+    binary = np.uint8(smooth > np.percentile(green[inside], 70)) * 255
+    circles = cv2.HoughCircles(
+        cv2.GaussianBlur(binary, (5, 5), 1),
+        cv2.HOUGH_GRADIENT,
+        dp=1,
+        minDist=minimum,
+        param1=80,
+        param2=22,
+        minRadius=minimum,
+        maxRadius=maximum,
+    )
+    if circles is None:
+        return
+    angles = np.arange(96) * (2 * np.pi / 96)
+    dx, dy = np.cos(angles), np.sin(angles)
+    accepted = []
+    for x, y, r in circles[0][:32]:
+        iy, ix = round(y / scale), round(x / scale)
+        if iy >= inside.shape[0] or ix >= inside.shape[1] or not inside[iy, ix]:
+            continue
+        if min(x, y, width - 1 - x, height - 1 - y) < r * 0.85:
+            continue
+        radii = np.arange(max(minimum, r * 0.9), r * 1.15 + 1)
+
+        def sample(offset):
+            radius = radii[:, None] + offset
+            xx = np.rint(x + radius * dx).astype(int).clip(0, width - 1)
+            yy = np.rint(y + radius * dy).astype(int).clip(0, height - 1)
+            return smooth[yy, xx]
+
+        support = (sample(-2) - sample(3) > 0.045).mean(axis=1)
+        if support.max() < 0.72:
+            continue
+        crossing = sample(-1) - sample(1)
+        best = crossing.argmax(axis=0)
+        valid = crossing[best, np.arange(len(dx))] > 0.035
+        if valid.sum() < 40:
+            continue
+        points = np.column_stack((x + radii[best] * dx, y + radii[best] * dy))
+        (cx, cy), (a, b), angle = cv2.fitEllipse(points[valid].astype("float32"))
+        if min(a, b) < 1.65 * r or max(a, b) > 2.35 * r:
+            continue
+        if any(np.hypot(cx - px, cy - py) < r / 2 for px, py in accepted):
+            continue
+        accepted.append((cx, cy))
+        yield (
+            cx / scale,
+            cy / scale,
+            a / (2 * scale),
+            b / (2 * scale),
+            np.deg2rad(angle),
+        )
+
+
+def _has_tracks(light, radial):
+    """Detecta picos claros repetidos na mesma distância ao centro em vários setores."""
+    yy, xx = np.where(radial < 1.05)
+    if not len(xx):
+        return False
+    # Linhas paralelas podem produzir picos radiais em setores opostos.
+    # O tensor de estrutura separa essa orientação única da simetria circular.
+    gy, gx = np.gradient(light)
+    core = radial < 0.9
+    horizontal, vertical = gx[core], gy[core]
+    energy = np.sum(horizontal**2 + vertical**2)
+    anisotropy = np.hypot(np.sum(horizontal**2 - vertical**2), 2 * np.sum(horizontal * vertical))
+    if energy == 0 or anisotropy > 0.75 * energy:
+        return False
+    angle = np.mod(np.arctan2(yy - yy.mean(), xx - xx.mean()), 2 * np.pi)
+    bins = np.minimum((radial[yy, xx] * 40).astype(int), 39) * 12 + (
+        angle * (12 / (2 * np.pi))
+    ).astype(int).clip(0, 11)
+    counts = np.bincount(bins, minlength=480).reshape(40, 12)
+    sums = np.bincount(bins, weights=light[yy, xx], minlength=480).reshape(40, 12)
+    valid = (counts[:-2] > 0) & (counts[1:-1] > 0) & (counts[2:] > 0)
+    profile = sums / np.maximum(counts, 1)
+    peaks = profile[1:-1] - (profile[:-2] + profile[2:]) * 0.5
+    common = np.quantile(np.where(valid, peaks, 0), 0.35, axis=1)
+    maxima = (
+        np.flatnonzero(
+            (common[1:-1] > common[:-2])
+            & (common[1:-1] > common[2:])
+            & (common[1:-1] > 0.004)
+        )
+        + 1
+    )
+    return np.count_nonzero((maxima >= 7) & (maxima < 36)) >= 2
+
+
+def _annual_pivots(light, green, texture, periodic, annual_vote, inside, cell_m):
+    distance = np.full(light.shape, np.inf, "float32")
+    for x, y, a, b, theta in _pivot_ellipses(green, inside, cell_m):
+        reach = 2 * max(a, b)
+        y0, y1 = max(0, int(y - reach)), min(light.shape[0], int(y + reach) + 1)
+        x0, x1 = max(0, int(x - reach)), min(light.shape[1], int(x + reach) + 1)
+        window = np.s_[y0:y1, x0:x1]
+        yy, xx = np.ogrid[y0:y1, x0:x1]
+        rx, ry = xx - x, yy - y
+        radial = np.hypot(
+            (rx * np.cos(theta) + ry * np.sin(theta)) / a,
+            (ry * np.cos(theta) - rx * np.sin(theta)) / b,
+        )
+        core = radial < 0.90
+        if not _has_tracks(light[window], radial):
+            continue
+        # Um pivô pode irrigar perenes. Exige superfície herbácea uniforme e
+        # evidência independente de cultura anual no classificador original.
+        if (
+            np.median(texture[window][core]) > 0.035
+            or np.median(periodic[window][core]) > 0.025
+            or np.quantile(annual_vote[window][core], 0.90) < 0.25
+        ):
+            continue
+        np.minimum(distance[window], radial, out=distance[window])
+    return distance
+
+
+def _strip_candidates(light, green, cell_m, detail=None):
+    """Faixas entre bordas longas e paralelas detectadas na luminosidade e no excesso de verde."""
+    detector = cv2.createLineSegmentDetector()
+    segments = []
+    for plane in (light, green):
+        contrast = np.uint8(np.clip(plane * 380 + 20, 0, 255))
+        lines = detector.detect(contrast)[0]
+        if lines is not None:
+            segments.extend(lines[:, 0])
+    if detail is not None:
+        fine = cv2.cvtColor(detail, cv2.COLOR_RGB2GRAY)
+        detected = detector.detect(fine)[0]
+        if detected is not None:
+            ratio = np.tile(np.array(light.shape[::-1]) / np.array(fine.shape[::-1]), 2)
+            segments.extend((detected[:, 0] + 0.5) * ratio - 0.5)
+    if not segments:
+        return
+    seg = np.asarray(segments)
+    start = seg[:, :2]
+    vectors = seg[:, 2:] - start
+    length = np.linalg.norm(vectors, axis=1)
+    selected = np.argsort(length)[::-1][:300]
+    selected = selected[length[selected] >= max(12, 110 / cell_m)]
+    start, vectors, length = start[selected], vectors[selected], length[selected]
+    unit = vectors / length[:, None]
+    mid = start + vectors / 2
+    for i, direction in enumerate(unit):
+        normal = np.array([-direction[1], direction[0]])
+        separation = np.abs((mid - mid[i]) @ normal)
+        parallel = np.abs(unit @ direction) >= np.cos(np.deg2rad(6))
+        matches = np.flatnonzero(
+            parallel
+            & (separation >= max(3, 25 / cell_m))
+            & (separation < length[i] * 0.65)
+        )
+        for j in matches[matches > i]:
+            delta = start[j] - start[i]
+            t0, t1 = sorted([delta @ direction, (delta + vectors[j]) @ direction])
+            lo, hi = max(t0, 0), min(t1, length[i])
+            if hi - lo < max(10, 1.8 * separation[j]):
+                continue
+            extension = max(0, 1.5 * separation[j])
+            lo = max(min(t0, 0), lo - extension)
+            hi = min(max(t1, length[i]), hi + extension)
+            a, b = start[i] + lo * direction, start[i] + hi * direction
+            offset = ((mid[j] - mid[i]) @ normal) * normal
+            yield np.int32(np.rint([a, b, b + offset, a + offset]))
+
+
+def _annual_strips(light, green, texture, detail, annual_core, inside, cell_m):
+    shape = light.shape
+
+    # Usa os talhões irrigados como amostra espectral local de cultivo ativo.
+    green_floor = np.percentile(green[annual_core], 10)
+    bright_limit = np.percentile(light[annual_core], 90)
+    strips = np.zeros(shape, "uint8")
+    dry = np.zeros(shape, "uint8")
+    for polygon in _strip_candidates(light, green, cell_m, detail):
+        x, y, w, h = cv2.boundingRect(polygon)
+        x, y = max(x, 0), max(y, 0)
+        w, h = min(w, shape[1] - x), min(h, shape[0] - y)
+        if w < 1 or h < 1:
+            continue
+        local = np.zeros((h, w), "uint8")
+        cv2.fillConvexPoly(local, np.int32(polygon - [x, y]), 1)
+        cells = local.astype(bool)
+        region = np.s_[y : y + h, x : x + w]
+        if not cells.any():
+            continue
+        if (
+            inside[region][cells].mean() < 0.3
+            or annual_core[region][cells].mean() > 0.15
+        ):
+            continue
+        t = np.median(texture[region][cells])
+        if t > 0.048:
+            continue
+        if (
+            np.median(green[region][cells]) > green_floor * 0.55
+            and np.median(light[region][cells]) < bright_limit + 0.04
+        ):
+            strips[region] |= local
+        else:
+            dry[region] |= local
+    gap = cv2.distanceTransform(1 - strips, cv2.DIST_L2, 3) * cell_m
+    strips |= dry & (gap < 140)
+    # Reconstitui intervalos curtos entre margens paralelas da mesma quadra.
+    # O eixo é estimado pelas faixas encontradas na própria cena.
+    for contour in cv2.findContours(strips, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[
+        0
+    ]:
+        (cx, cy), (w, h), angle = cv2.minAreaRect(contour)
+        if min(w, h) < 1 or max(w, h) < 3 * min(w, h):
+            continue
+        box = np.int32(np.rint(cv2.boxPoints(((cx, cy), (w, h), angle))))
+        cover = cv2.contourArea(contour) / (w * h)
+        if cover > 0.35:
+            cv2.fillConvexPoly(strips, box, 1)
+    # Refina os limites dos talhões com GrabCut. As margens retilíneas
+    # inicializam o objeto e o corte no grafo procura a transição radiométrica.
+    if strips.any():
+        gap = cv2.distanceTransform(1 - strips, cv2.DIST_L2, 3) * cell_m
+        roi = gap < 100
+        seed = np.full(shape, cv2.GC_BGD, "uint8")
+        seed[roi] = cv2.GC_PR_BGD
+        seed[gap < 45] = cv2.GC_PR_FGD
+        seed[strips.astype(bool)] = cv2.GC_FGD
+        image = np.uint8(
+            np.clip(
+                np.stack([light * 410, (green + 0.15) * 490, texture * 2300], axis=2),
+                0,
+                255,
+            )
+        )
+        if np.count_nonzero(seed == cv2.GC_BGD) >= 5 and strips.sum() >= 5:
+            cv2.setRNGSeed(0)
+            cv2.grabCut(image, seed, None, None, None, 2, cv2.GC_INIT_WITH_MASK)
+            strips = (seed % 2).astype("uint8")
+    return strips.astype(bool)
+
+
+def refine_irrigated_fields(aux, probs, shape, inside, cell_m, indices):
+    """Ajusta os votos de uso apenas em cenas com pivô de cultivo anual corroborado."""
+    pasture, annual = indices["pastagem"], indices["lavoura"]
+    light, green, texture, periodic = (
+        aux[k].reshape(shape) for k in ("lum", "exg", "std_9", "row_periodicity")
+    )
+    distance = _annual_pivots(
+        light, green, texture, periodic, probs[:, annual].reshape(shape), inside, cell_m
+    )
+    pivot = distance <= 1
+    if not pivot.any():
+        return
+    strips = _annual_strips(
+        light, green, texture, aux.get("field_rgb"), pivot, inside, cell_m
+    )
+    grass_seed = inside & (probs[:, pasture].reshape(shape) > 0.65) & (distance > 1)
+    fringe = (distance > 1) & (distance < 1.65)
+    grass = np.zeros(shape, bool)
+    if grass_seed.sum() >= 50:
+
+        def compatible(plane):
+            values = plane[grass_seed]
+            return np.abs(plane - np.median(values)) <= max(
+                np.ptp(np.percentile(values, [10, 90])), 0.025
+            )
+
+        grass = fringe & compatible(light) & compatible(green) & compatible(texture)
+        grass &= periodic < np.percentile(periodic[grass_seed], 95)
+        open_ground = light > np.percentile(light[pivot], 90)
+        weak_rows = periodic < np.median(periodic[pivot])
+        support = cv2.blur((open_ground & weak_rows).astype("float32"), (5, 5))
+        grass |= fringe & (support >= 0.50) & (light > np.median(light[pivot]))
+    orchard = (
+        cv2.blur(((periodic > 0.020) & (texture > 0.04)).astype("float32"), (7, 7))
+        > 0.35
+    )
+    crop = pivot | (strips & ~orchard)
+    for label, mask in ((pasture, grass & ~orchard & ~crop), (annual, crop)):
+        active = (mask & inside).ravel()
+        probs[active] *= 0.10
+        probs[active, label] += 0.90

@@ -8,3 +8,4 @@ numpy==2.2.6
 zstandard==0.26.0
 # SDK oficial do Render Workflows: só o executor usa.
 render==1.14.0
+opencv-python-headless==4.12.0.88
