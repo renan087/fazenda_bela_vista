@@ -27971,7 +27971,7 @@ async def area_valuation_dados_prefill(prop_id: int, atualizar: int = 0, db: Ses
 
 
 @router.post("/sisgeo/imoveis/{prop_id}/avaliacao/dados/ler")
-async def area_valuation_dados_read(prop_id: int, request: Request, csrf_token: str = Form(...), tipo: str = Form(""), progresso: str = Form(""),
+async def area_valuation_dados_read(prop_id: int, request: Request, csrf_token: str = Form(...), tipo: str = Form(""), progresso: str = Form(""), guardar: str = Form(""),
                                     certidao: UploadFile | None = File(None), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     """Lê a certidão de inteiro teor (a da ficha ou uma enviada agora) e devolve o que achou, já conferido com o cadastro."""
     validate_csrf(request, csrf_token)
@@ -27985,12 +27985,14 @@ async def area_valuation_dados_read(prop_id: int, request: Request, csrf_token: 
         content = await certidao.read(area_valuation_dados.MAX_CERTIDAO + 1)
         ctype = certidao.content_type or ""
     if progresso == "1":
-        return _certidao_stream(request.app.dependency_overrides.get(get_db, get_db), _area_scope(user), prop_id, content or None, ctype, tipo)
+        return _certidao_stream(request.app.dependency_overrides.get(get_db, get_db), _area_scope(user), prop_id, content or None, ctype, tipo,
+                                guardar=guardar == "1", by=user.email or "")
     return await run_in_threadpool(_doc_reply, area_valuation_dados.read, db, _area_scope(user), prop_id, upload=content or None,
-                                   content_type=ctype, kind=tipo)
+                                   content_type=ctype, kind=tipo, guardar=guardar == "1", by=user.email or "")
 
 
-def _certidao_stream(nova_sessao, scope, prop_id: int, upload: bytes | None, ctype: str, tipo: str) -> StreamingResponse:
+def _certidao_stream(nova_sessao, scope, prop_id: int, upload: bytes | None, ctype: str, tipo: str, *, guardar: bool = False,
+                     by: str = "") -> StreamingResponse:
     """Leitura da certidão com o avanço de verdade: uma linha JSON por etapa (páginas lidas, regras, IA) e a última com o
     resultado. A leitura roda numa linha própria com a sua sessão do banco, que a da requisição fecha antes do fim."""
     import queue
@@ -28004,7 +28006,8 @@ def _certidao_stream(nova_sessao, scope, prop_id: int, upload: bytes | None, cty
         sessao = nova_sessao()
         own = next(sessao)
         try:
-            data = area_valuation_dados.read(own, scope, prop_id, upload=upload, content_type=ctype, kind=tipo, progress=fila.put)
+            data = area_valuation_dados.read(own, scope, prop_id, upload=upload, content_type=ctype, kind=tipo, progress=fila.put,
+                                             guardar=guardar, by=by)
             fila.put({"fase": "fim", "ok": True, "data": data})
         except AreaRecordError as exc:
             fila.put({"fase": "fim", "ok": False, "message": str(exc)})

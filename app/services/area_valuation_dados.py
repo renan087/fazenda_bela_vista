@@ -155,8 +155,42 @@ def prefill(db: Session, scope: Any, property_id: Any, *, refresh: bool = False,
     }
 
 
+def _como_pdf(data: bytes) -> bytes:
+    """A ficha guarda PDF: a foto da certidão vira um PDF de uma página."""
+    if data[:5] == b"%PDF-":
+        return data
+    import io
+
+    from PIL import Image, ImageOps
+
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    buf = io.BytesIO()
+    img.save(buf, "PDF", resolution=200)
+    return buf.getvalue()
+
+
+def _guarda_na_ficha(db: Session, scope: Any, prop: Any, upload: bytes, r: dict[str, Any], by: str = "") -> dict[str, Any] | None:
+    """Certidão enviada na leitura vai para a ficha do imóvel como inteiro teor da matrícula lida (a pessoa marcou a opção).
+    Sem a matrícula lida não dá para saber o documento: fica só a leitura, com aviso."""
+    from app.services import area_property_docs as apd
+
+    num = _digits(r.get("matricula"))
+    if not num:
+        r["avisos"].append("Não guardei a certidão na ficha: não achei o número da matrícula. Guarde pela ficha do imóvel.")
+        return None
+    kind = f"matricula:{num}"
+    campos = {"number": r.get("matricula") or num, "area_ha": f"{r['area_ha']:.4f}".replace(".", ",") if r.get("area_ha") else "",
+              "office": r.get("cartorio") or ""}
+    try:
+        out = apd.save(db, scope, prop.id, kind, _como_pdf(upload), by=by, fields=campos, read=True)
+    except AreaRecordError as exc:
+        r["avisos"].append(f"Não guardei a certidão na ficha: {exc}")
+        return None
+    return {"origem": "ficha", "kind": kind, "version": out["version"], "label": out["label"], "guardada_agora": True}
+
+
 def read(db: Session, scope: Any, property_id: Any, *, upload: bytes | None = None, content_type: str = "", kind: str = "",
-         caller: Any = None, progress: Any = None) -> dict[str, Any]:
+         caller: Any = None, progress: Any = None, guardar: bool = False, by: str = "") -> dict[str, Any]:
     """Lê a certidão enviada agora ou a guardada na ficha (`kind`) e guarda a leitura na avaliação."""
     from app.services import area_property_docs as apd
     from app.services import certidao_reader as cr
@@ -179,6 +213,8 @@ def read(db: Session, scope: Any, property_id: Any, *, upload: bytes | None = No
     except cr.CertidaoError as exc:
         raise AreaRecordError(str(exc)) from exc
     r["fonte"] = meta
+    if upload and guardar:
+        r["fonte"] = _guarda_na_ficha(db, scope, prop, upload, r, by) or meta
     from app.services.area_records import fill_registry_from_certidao
 
     fill_registry_from_certidao(prop, r)  # livro, folha e data do registro entram no cadastro se estavam vazios
@@ -188,4 +224,4 @@ def read(db: Session, scope: Any, property_id: Any, *, upload: bytes | None = No
     v.data = d
     v.updated_at = datetime.now().replace(microsecond=0)
     db.commit()
-    return {"leitura": r, "comparacao": compare(prop, r)}
+    return {"leitura": r, "comparacao": compare(prop, r), "certidoes": _certidoes(db, scope, prop.id)}

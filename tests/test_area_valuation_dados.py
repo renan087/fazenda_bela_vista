@@ -305,3 +305,31 @@ def test_leitura_com_avanco_de_verdade_pagina_por_pagina(area_app, monkeypatch):
                       files={"certidao": ("x.txt", b"oi", "text/plain")})
     ult = json.loads(ruim.text.strip().splitlines()[-1])
     assert ult["fase"] == "fim" and not ult["ok"] and "PDF" in ult["message"]
+
+
+def test_certidao_enviada_na_leitura_vai_para_a_ficha_quando_marcada(area_app, monkeypatch):  # noqa: F811
+    from test_certidao_escaneada import TEXTO, _png
+
+    monkeypatch.setattr(cr, "_haiku", lambda snippet: [])
+    o = Office(area_app)
+    prop = o.prop(o.client("Paulo Exemplo", "111.444.777-35"), geometry=json.dumps(SQUARE))
+    url = f"/sisgeo/imoveis/{prop}/avaliacao/dados/ler"
+
+    sem = o.app.post(url, data={"csrf_token": o.csrf}, files={"certidao": ("m.pdf", make_pdf(PROSA), "application/pdf")}).json()
+    assert sem["ok"] and sem["data"]["certidoes"] == [] and sem["data"]["leitura"]["fonte"]["origem"] == "enviada"
+
+    com = o.app.post(url, data={"csrf_token": o.csrf, "guardar": "1"}, files={"certidao": ("m.pdf", make_pdf(PROSA), "application/pdf")}).json()
+    fonte = com["data"]["leitura"]["fonte"]
+    assert fonte["guardada_agora"] and fonte["kind"] == "matricula:10001" and fonte["version"] == 1
+    assert [c["kind"] for c in com["data"]["certidoes"]] == ["matricula:10001"]
+    docs = o.app.get(f"/sisgeo/imoveis/{prop}/documentos").json()["data"]
+    assert any(it["kind"] == "matricula:10001" and it.get("version") == 1 for it in docs["items"])
+
+    # foto: vira PDF na ficha, e a versão anterior fica no histórico
+    monkeypatch.setattr(cr, "_haiku_ready", lambda: True)
+    monkeypatch.setattr(cr, "_haiku_pagina", lambda jpg: TEXTO.replace("4.321", "10.001").replace("R-1/M4.321", "R-1/M10.001"))
+    foto = o.app.post(url, data={"csrf_token": o.csrf, "guardar": "1"}, files={"certidao": ("c.png", _png(), "image/png")}).json()
+    assert foto["ok"], foto
+    assert foto["data"]["leitura"]["fonte"]["version"] == 2
+    pdf = o.app.get(f"/sisgeo/imoveis/{prop}/documentos").json()["data"]
+    assert any(it["kind"] == "matricula:10001" and it.get("version") == 2 for it in pdf["items"])

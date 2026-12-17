@@ -15,7 +15,7 @@ window.SisgeoLaudoDados = (() => {
   const abre = (cx) => {
     const { I, ic, esc, PID, csrf, toast, seg, ligaSeg, valSeg } = cx;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const st = { passo: 1, P: null, L: null, cmp: [], d: {}, f: {}, lendo: false, erroLeitura: '', verBx: false, abertoOnus: -1, editOnus: -1, carregando: true, cad: {} };
+    const st = { passo: 1, P: null, L: null, cmp: [], d: {}, f: {}, lendo: false, erroLeitura: '', verBx: false, abertoOnus: -1, editOnus: -1, carregando: true, cad: {}, guardar: true };
 
     // ---------------------------------------------------------- pecinhas
     const TAGS = {
@@ -132,6 +132,7 @@ window.SisgeoLaudoDados = (() => {
         row('Averbações ambientais', [L.rl ? `Reserva legal (${L.rl.ref})` : '', L.geo ? `georreferenciamento (${L.geo.ref})` : ''].filter(Boolean).join(' e ') || 'Nada averbado sobre reserva e georreferenciamento', String((L.rl ? 1 : 0) + (L.geo ? 1 : 0)), [L.rl?.pg, L.geo?.pg].filter(Boolean).join(' e '), false),
       ].join('');
     };
+    const guarda = () => `<label class="avd-gf"><span class="dt-chk"><input type="checkbox" class="dt-check" data-guardar${st.guardar ? ' checked' : ''}></span><span><b>Guardar na ficha do imóvel</b><small>A certidão enviada vira o inteiro teor da matrícula lida. Se já houver uma, a anterior fica no histórico.</small></span></label>`;
     const dz = () => `<label class="avd-dz" data-dz tabindex="0"><input type="file" accept="application/pdf,image/jpeg,image/png" hidden data-dz-in><span class="ic">${ic('up', 20)}</span><div><b>Arraste o PDF ou uma foto da certidão</b><small>ou <u>clique para escolher</u> · PDF, JPG ou PNG · a foto precisa estar reta e legível</small></div></label>`;
     const thumb = `<span class="avd-th" aria-hidden="true">${Array.from({ length: 7 }, (_, i) => `<i style="top:${8 + i * 7}px;right:${8 + (i % 3) * 7}px"></i>`).join('')}</span>`;
     // leitura com avanço de verdade: a barra só anda com o que o servidor avisa (envio, páginas lidas, regras, IA)
@@ -208,14 +209,14 @@ window.SisgeoLaudoDados = (() => {
       const erro = st.erroLeitura ? `<div class="avd-war is-err">${ic('alert', 16)}<span>${esc(st.erroLeitura)}</span></div>` : '';
       if (!L) {
         return `<p class="avd-q">Comece pela certidão de inteiro teor</p><p class="avd-d">O SiSGeo lê a certidão e preenche o que achar. Você confere tudo nos próximos passos.</p>
-          ${card}${dz()}${erro}
+          ${card}${dz()}${guarda()}${erro}
           <p class="avd-nt">Sem a certidão, siga em frente e digite os dados. O laudo sai do mesmo jeito.</p>`;
       }
       const n = contaAchados(L);
       const atencao = st.cmp.filter((c) => c.situacao === 'dv').length + (L.onus || []).filter((o) => o.situacao === 'vencida').length + (L.avisos || []).length;
       const ia = L.ia_trechos || 0;
-      return `<p class="avd-q">Certidão lida</p><p class="avd-d">${esc(fonte.origem === 'enviada' ? 'Certidão enviada agora' : (fonte.label || 'Certidão da ficha'))} · lida em ${esc(L.lida_em || '')}${L.ocr ? ' · veio escaneada' : ''}</p>
-        ${card || ''}${dz()}${erro}
+      return `<p class="avd-q">Certidão lida</p><p class="avd-d">${esc(fonte.guardada_agora ? `Certidão enviada agora e guardada na ficha (versão ${fonte.version})` : fonte.origem === 'enviada' ? 'Certidão enviada agora' : (fonte.label || 'Certidão da ficha'))} · lida em ${esc(L.lida_em || '')}${L.ocr ? ' · veio escaneada' : ''}</p>
+        ${card || ''}${dz()}${guarda()}${erro}
         <div class="avd-ok"><span class="ic">${ic('doc', 24)}</span><div><b>O SiSGeo leu ${pl(L.pages, 'página', 'páginas')} e achou ${pl(n, 'informação', 'informações')}</b><small>${atencao ? `${pl(atencao, 'precisa', 'precisam')} da sua atenção` : 'Nada fora do lugar'}${ia ? ` · ${pl(ia, 'trecho lido', 'trechos lidos')} com IA, sem dados pessoais` : ''}</small></div></div>
         <div class="avd-li">${itens()}</div>
         ${ia ? `<div class="avd-ia">${ic('raio', 16)}<span>${pl(ia, 'trecho difícil foi lido', 'trechos difíceis foram lidos')} com ajuda da IA. Nomes, CPF e endereços foram escondidos antes do envio.</span></div>` : ''}`;
@@ -433,7 +434,8 @@ window.SisgeoLaudoDados = (() => {
       const sel = g.corpo.querySelector('[data-cert]');
       const kind = sel ? sel.value : (st.P.certidoes[0]?.kind || '');
       try {
-        const out = await lerComAvanco(arquivo ? { certidao: arquivo } : { tipo: kind }, (ev) => avanca(g, ev));
+        const out = await lerComAvanco(arquivo ? { certidao: arquivo, guardar: st.guardar ? '1' : '' } : { tipo: kind }, (ev) => avanca(g, ev));
+        if (out.data.certidoes) st.P.certidoes = out.data.certidoes;
         st.av.pct = 100; st.av.etapa = 'fim';
         st.L = out.data.leitura; st.cmp = out.data.comparacao;
         const keep = { ...st.P.dados }; // a leitura nova manda nos campos que vêm da certidão
@@ -457,6 +459,7 @@ window.SisgeoLaudoDados = (() => {
         if (k === 'municipio' && uf) val = / - [A-Z]{2}$/.test(el.dataset.orig) ? `${uf[1]} - ${uf[2]}` : `${uf[1]}, ${uf[2]}`;
         el.value = val; marca(el); el.focus({ preventScroll: true });
       }));
+      const gd = b.querySelector('[data-guardar]'); if (gd) gd.addEventListener('change', () => { st.guardar = gd.checked; });
       const lb = b.querySelector('[data-ler]'); if (lb) lb.addEventListener('click', () => ler(g));
       const dzEl = b.querySelector('[data-dz]');
       if (dzEl) {
