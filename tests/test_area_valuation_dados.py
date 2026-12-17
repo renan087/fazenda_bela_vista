@@ -204,7 +204,7 @@ def test_cache_antigo_sem_rota_busca_so_a_rota_uma_vez_por_dia(monkeypatch):
         google_routes_api_key = "k"
     monkeypatch.setattr(config, "get_settings", lambda: S())
     calls = []
-    monkeypatch.setattr(apd, "route_from_city", lambda key, loc, lon, lat, client=None: calls.append(loc) or {"text": "Saindo de X: ...", "km": "5,0 km", "min": 8})
+    monkeypatch.setattr(apd, "route_from_city", lambda key, loc, lon, lat, client=None: calls.append(loc) or {"text": "Saindo do centro de X. 1) ...", "km": "5,0 km", "min": 8})
 
     class P:
         geometry = {"type": "Polygon", "coordinates": [[[-43.7, -14.3], [-43.69, -14.3], [-43.69, -14.29], [-43.7, -14.3]]]}
@@ -224,6 +224,12 @@ def test_cache_antigo_sem_rota_busca_so_a_rota_uma_vez_por_dia(monkeypatch):
     v.data["publicos"]["dados"]["rota"] = None  # Google falhou hoje: não tenta de novo no mesmo dia
     avd._public(DB(), None, P(), v, lookup=lambda *a, **k: 1 / 0)
     assert len(calls) == 1
+    # rota guardada no texto antigo ("vire à esquerda"... sem km nem coordenada): é refeita uma vez, mesmo no mesmo dia
+    v.data["publicos"]["dados"]["rota"] = {"text": "Saindo de X: vire à esquerda por 0,6 km, até a porteira.", "km": "5,0 km", "min": 8}
+    out = avd._public(DB(), None, P(), v, lookup=lambda *a, **k: 1 / 0)
+    assert len(calls) == 2 and out["rota"]["text"].startswith("Saindo do centro de")
+    avd._public(DB(), None, P(), v, lookup=lambda *a, **k: 1 / 0)
+    assert len(calls) == 2
 
 
 def test_municipio_achado_no_meio_do_endereco():

@@ -104,8 +104,10 @@ def _public(db: Session, scope: Any, prop: Any, v: Any, *, refresh: bool = False
         dados = cache.get("dados") or {}
         co = dados.get("coordenada") or {}
         # guardado antes de existir a chave (ou o Google falhou): tenta só a rota de novo, no máximo uma vez por dia
-        if sem_roteiro and google_key and not (dados.get("rota") or {}).get("text") and co.get("lon") is not None \
-                and cache.get("rota_em") != date.today().isoformat():
+        rota_txt = str((dados.get("rota") or {}).get("text") or "")
+        velha = bool(rota_txt) and not rota_txt.startswith("Saindo do centro de")  # texto antigo, sem km nem coordenada das entradas
+        if sem_roteiro and google_key and (not rota_txt or velha) and co.get("lon") is not None \
+                and (velha or cache.get("rota_em") != date.today().isoformat()):
             try:
                 dados = {**dados, "rota": area_public_data.route_from_city(google_key, prop.location or "", co["lon"], co["lat"])}
             except Exception:
