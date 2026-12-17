@@ -1871,6 +1871,7 @@ def _sync_schema() -> None:
         connection.execute(text("ALTER TABLE area_cessions ADD COLUMN IF NOT EXISTS clauses JSON"))
         connection.execute(text("ALTER TABLE area_cessions ADD COLUMN IF NOT EXISTS template_id INTEGER"))
         connection.execute(text("ALTER TABLE area_productions ADD COLUMN IF NOT EXISTS model JSON"))
+        connection.execute(text("ALTER TABLE area_productions ADD COLUMN IF NOT EXISTS report JSON"))
         connection.execute(text("CREATE INDEX IF NOT EXISTS ix_area_properties_normalized_name ON area_properties (normalized_name)"))
         _standardize_property_names(connection)
         connection.execute(text("CREATE INDEX IF NOT EXISTS ix_signing_external_signers_whatsapp_message_id ON signing_external_signers (whatsapp_message_id)"))

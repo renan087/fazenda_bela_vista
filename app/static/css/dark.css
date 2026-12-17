@@ -12849,6 +12849,26 @@ html[data-sf-theme="dark"] .pr-cx.w .pr-cxh>i { background: #D18A00; }
 html[data-sf-theme="dark"] .pr-gl small { color: var(--pr-sub); }
 html[data-sf-theme="dark"] .pr-cx.k .pr-ga i { background: #1F7A3A; }
 html[data-sf-theme="dark"] .pr-ga i.r { background: #B42318; }
+html[data-sf-theme="dark"] .pr-ldtb button { background: none; color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-ldtb button.on { color: var(--pr-ink); border-color: var(--pr-br); }
+html[data-sf-theme="dark"] .pr-ldtb em { background: var(--pr-amb); color: var(--pr-am); }
+html[data-sf-theme="dark"] .pr-ldtb em.ok { background: var(--pr-okb); color: var(--pr-ok); }
+html[data-sf-theme="dark"] .pr-lds h3 { color: var(--pr-mut); }
+html[data-sf-theme="dark"] .pr-ldl { background: none; color: var(--pr-br); }
+html[data-sf-theme="dark"] .pr-ldv { background: var(--pr-soft); }
+html[data-sf-theme="dark"] .pr-ldv span { color: var(--pr-mut); }
+html[data-sf-theme="dark"] .pr-lb i { color: var(--pr-mut); }
+html[data-sf-theme="dark"] .pr-ldh { color: var(--pr-mut); }
+html[data-sf-theme="dark"] .pr-ldh.ok { color: var(--pr-ok); }
+html[data-sf-theme="dark"] .pr-ldh.w { color: var(--pr-am); }
+html[data-sf-theme="dark"] .pr-ldn small { color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-ldav { background: var(--pr-amb); color: var(--pr-am); }
+html[data-sf-theme="dark"] .pr-ldfa { border-color: #D18A00; background: #2A2110; }
+html[data-sf-theme="dark"] .pr-ldsw small { color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-ldsw input { background: #2A3530; }
+html[data-sf-theme="dark"] .pr-ldsw input::after { background: #fff; }
+html[data-sf-theme="dark"] .pr-ldsw input:checked { background: var(--pr-br); }
+html[data-sf-theme="dark"] .pr-ldnt { background: #12202F; color: #8DBEF2; }
 /* sisgeo_rodape.css */
 html[data-sf-theme="dark"] .sr-bar { background: rgba(15,21,19,.82); color: #fff; }
 html[data-sf-theme="dark"] .aa .sr-bar .leaflet-control-attribution, html[data-sf-theme="dark"] .aa .sr-bar .maplibregl-ctrl-attrib { background: none!important; color: rgba(255,255,255,.82); }

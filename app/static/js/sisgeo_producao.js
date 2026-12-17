@@ -463,6 +463,119 @@
   };
 
   // ------------------------------------------------------------------ página de uma produção
+  // ------------------------------------------------------------------ laudo da produção: modelo da instituição + seções do SiSGeo
+  const laudo = () => {
+    const LD = D.laudo, p = D.producao;
+    if (!LD) return;
+    const st = JSON.parse(JSON.stringify(LD.dados));
+    let aba = 1;
+    const cpfMask = (v) => { const d = String(v || '').replace(/\D/g, '').slice(0, 11); return d.replace(/^(\d{3})(\d)/, '$1.$2').replace(/^(\d{3})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d)/, '.$1-$2'); };
+    const cpfOk = (v) => String(v || '').replace(/\D/g, '').length === 11;
+    const falta = () => (cpfOk(st.rt_cpf) ? 0 : 1);
+    const seg = (name, opts, cur) => `<div class="pr-seg pr-ldseg" role="radiogroup">${opts.map((o) => `<button type="button" role="radio" aria-checked="${o.k === cur}" class="${o.k === cur ? 'on' : ''}" data-seg="${name}" data-v="${esc(o.k)}">${esc(o.t)}</button>`).join('')}</div>`;
+    const v = LD.vem;
+    const vem = [['Cliente', v.cliente], ['CPF/CNPJ', v.doc || '—'], ['Município', v.mun || '—'], ['Ano base', v.ano], ['Atividade', v.atividade], ['Fase de exploração', v.forma],
+      ['Produto principal', v.produto], ['Sistema', v.sistema], ['Quantidade', v.qtd], ['Área de pasto', v.area], ['Mão de obra', v.mo], ['Planilha', v.planilha]];
+    const tab1 = () => `<section class="pr-lds"><h3>Já vem da produção<button type="button" class="pr-ldl" data-ld-editar>Editar a produção</button></h3>
+        <div class="pr-ldv">${vem.map(([a, b]) => `<div><span>${esc(a)}</span><b>${esc(b)}</b></div>`).join('')}</div></section>
+      <section class="pr-lds"><h3>Completar o modelo da instituição</h3><div class="pr-ldg">
+        <div class="pr-f"><span class="pr-lb">Tecnologia <i>· a planilha é ${esc(v.planilha.toLowerCase())}</i></span>${seg('tec', LD.tecs.map((t) => ({ k: t, t })), st.tec)}<small class="pr-ldh">Os outros níveis pedem outra planilha.</small></div>
+        ${LD.corte ? `<div class="pr-f"><span class="pr-lb">Relação com a cadeia</span>${seg('cadeia', LD.cadeias, st.cadeia)}</div>` : '<div></div>'}
+        <label class="pr-f"><span class="pr-lb">Participação no empreendimento</span><span class="pr-hw"><input class="pr-in" inputmode="numeric" data-ld="part" value="${nf(st.part, 2)}"><em>%</em></span><small class="pr-ldh">Se houver sociedade, só a parte do cliente.</small></label>
+        ${LD.confinamento ? `<label class="pr-f"><span class="pr-lb">Início do confinamento</span><input class="pr-in" inputmode="numeric" placeholder="mês/ano" maxlength="7" data-ld="conf" value="${esc(st.conf)}"></label>` : ''}
+      </div></section>
+      <section class="pr-lds"><h3>Imóveis utilizados<small>Matrícula e CAR vêm do cadastro do imóvel</small></h3>
+        <div class="pr-ldt">${LD.imoveis.map((r) => { const o = st.imoveis[String(r.id)] || { origem: 'proprio', cpf: '' }; return `<div class="pr-ldr">
+          <div class="pr-ldn"><b>${esc(r.t)}</b><small>${esc([r.mun, r.mat ? 'matrícula ' + r.mat : '', r.car ? 'com CAR' : 'sem CAR'].filter(Boolean).join(' · '))} · ${nf(r.ha, 1)} ha</small></div>
+          <label class="pr-f"><span class="pr-lb">Origem</span><select class="pr-in" data-ld-or="${r.id}">${LD.origens.map((x) => `<option value="${x.k}" ${x.k === o.origem ? 'selected' : ''}>${esc(x.t)}</option>`).join('')}</select></label>
+          <label class="pr-f ${o.origem === 'proprio' ? 'pr-ldoff' : ''}" data-ld-cw="${r.id}"><span class="pr-lb">CPF do cedente</span><input class="pr-in" inputmode="numeric" placeholder="000.000.000-00" data-ld-cpf="${r.id}" value="${esc(o.cpf)}" ${o.origem === 'proprio' ? 'disabled' : ''}>${r.cedente ? `<small class="pr-ldh ok">${esc(r.cedente)} · do contrato</small>` : ''}</label></div>`; }).join('')}</div></section>`;
+    const tab2 = () => `<section class="pr-lds"><h3>Arrendamentos e custos</h3><div class="pr-ldg c3">
+        <label class="pr-f"><span class="pr-lb">Arrendamento de terra e instalações</span><span class="pr-hw"><input class="pr-in" inputmode="numeric" data-ld="arr_terra" data-m="2" value="${nf(st.arr_terra, 2)}"><em>R$</em></span></label>
+        <label class="pr-f"><span class="pr-lb">Arrendamento de água</span><span class="pr-hw"><input class="pr-in" inputmode="numeric" data-ld="arr_agua" data-m="2" value="${nf(st.arr_agua, 2)}"><em>R$</em></span></label>
+        <label class="pr-f"><span class="pr-lb">Máquinas de terceiros</span><span class="pr-hw"><input class="pr-in" inputmode="numeric" data-ld="maq" data-m="0" value="${nf(st.maq)}"><em>%</em></span></label></div>
+        ${Object.values(st.imoveis).some((o) => o.origem !== 'proprio') ? `<p class="pr-ldav">${ic('alerta', 16, 2)}<span>Há imóvel <b>que não é próprio</b>: o modelo pede o valor do arrendamento. Se a cessão for sem custo, deixe R$ 0,00 — o laudo informa “cessão gratuita, conforme contrato”.</span></p>` : ''}
+        <div class="pr-ldg"><div class="pr-f"><span class="pr-lb">Custeio por ${esc(LD.unidade === 'vaca' ? 'matriz' : LD.unidade)} <i>· insumos + serviços, da planilha</i></span><span class="pr-hw"><input class="pr-in" disabled value="${nf(LD.custeio, 2)}"><em>R$</em></span></div>
+          <div class="pr-f"><span class="pr-lb">Custo direto por ${esc(LD.unidade === 'vaca' ? 'matriz' : LD.unidade)} <i>· todo o custo + arrendamentos</i></span><span class="pr-hw"><input class="pr-in" disabled value="${nf(LD.direto, 2)}"><em>R$</em></span></div></div></section>
+      <section class="pr-lds"><h3>Responsável técnico e validação</h3><div class="pr-ldg c4">
+        <label class="pr-f"><span class="pr-lb">Responsável técnico</span>${LD.rts.length ? `<select class="pr-in" data-ld="rt">${LD.rts.map((r) => `<option value="${esc(r.name)}" ${r.name === st.rt ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}</select>` : `<input class="pr-in" maxlength="160" placeholder="Nome do responsável" data-ld="rt" value="${esc(st.rt)}">`}</label>
+        <label class="pr-f"><span class="pr-lb">CPF do responsável</span><input class="pr-in ${cpfOk(st.rt_cpf) ? '' : 'pr-ldfa'}" inputmode="numeric" placeholder="000.000.000-00" data-ld="rt_cpf" value="${esc(st.rt_cpf)}"><small class="pr-ldh ${cpfOk(st.rt_cpf) ? '' : 'w'}" data-ld-cpfh>${cpfOk(st.rt_cpf) ? 'Guardado para os próximos laudos.' : 'O modelo pede. Fica guardado para os próximos laudos.'}</small></label>
+        <label class="pr-f"><span class="pr-lb">Local</span><input class="pr-in" maxlength="120" data-ld="local" value="${esc(st.local)}"></label>
+        <label class="pr-f"><span class="pr-lb">Data</span><input class="pr-in" inputmode="numeric" maxlength="10" placeholder="dia/mês/ano" data-ld="data" value="${esc(st.data)}"></label></div>
+        <label class="pr-f"><span class="pr-lb">Observações <i>· saem na seção 8</i></span><textarea class="pr-in pr-ldta" maxlength="2000" placeholder="Justificativas ou informações sobre a produção…" data-ld="obs">${esc(st.obs)}</textarea></label></section>`;
+    const tab3 = () => `<section class="pr-lds"><h3>O que mais entra no laudo<small>O modelo da instituição sempre entra completo</small></h3>
+        <div class="pr-ldw">${LD.secoes.map((x) => `<label class="pr-ldsw"><span><b>${esc(x.t)}</b><small>${esc(x.s)}</small></span><input type="checkbox" role="switch" data-sec="${x.k}" ${st.secoes[x.k] ? 'checked' : ''}></label>`).join('')}</div></section>
+      <p class="pr-ldnt">${ic('info', 16, 2)}<span>Estimativa técnica feita pelo SiSGeo a partir das planilhas da empresa. Quem assina confere os números antes de entregar.</span></p>`;
+    const tabs = () => [['Produção e imóveis', 'ok', '✓'], ['Custos e validação', falta() ? '' : 'ok', falta() ? falta() + ' falta' : '✓'], ['Seções do laudo', 'ok', String(LD.secoes.filter((x) => st.secoes[x.k]).length)]]
+      .map(([t, c, e], i) => `<button type="button" role="tab" aria-selected="${i + 1 === aba}" class="${i + 1 === aba ? 'on' : ''}" data-ld-aba="${i + 1}"><span class="pr-ldtt">${t}</span><span class="pr-ldts">${t.split(' ')[0]}</span><em class="${c}">${e}</em></button>`).join('');
+    const m = openModal(`<div class="pr-mh"><div><h2>Laudo da produção</h2><p>${esc(p.forma)} · ${p.ano} · ${esc(D.client.name)}</p></div><button type="button" class="pr-ib" data-pr-x aria-label="Fechar">${ic('x', 20)}</button></div>
+      <nav class="pr-ldtb" role="tablist" aria-label="Partes do laudo" data-ld-tabs>${tabs()}</nav><div class="pr-mb pr-ldb" data-ld-body></div>
+      <div class="pr-mf"><p class="pr-mfn">${ic('info', 15, 2)}<span>Os campos do modelo que já existem no SiSGeo vêm preenchidos.</span></p><button type="button" class="pr-btn" data-ld-volta></button><button type="button" class="pr-btn is-primary" data-ld-segue></button></div>`, 'md pr-ld');
+    const body = m.mo.querySelector('[data-ld-body]');
+    const draw = () => {
+      m.mo.querySelector('[data-ld-tabs]').innerHTML = tabs();
+      body.innerHTML = `<div class="pr-ldin" data-key="a${aba}">${aba === 1 ? tab1() : aba === 2 ? tab2() : tab3()}</div>`;
+      body.scrollTop = 0;
+      m.mo.querySelector('[data-ld-volta]').textContent = aba === 1 ? 'Cancelar' : 'Voltar';
+      m.mo.querySelector('[data-ld-segue]').innerHTML = aba === 3 ? `${ic('laudo', 17)}Baixar o laudo` : 'Continuar';
+      body.querySelectorAll('[data-m]').forEach((i) => maskDec(i, +i.dataset.m));
+      const part = body.querySelector('[data-ld="part"]'); if (part) maskDec(part, 2);
+    };
+    const refreshTabs = () => { m.mo.querySelector('[data-ld-tabs]').innerHTML = tabs(); };
+    m.mo.addEventListener('click', async (e) => {
+      const t = e.target.closest('button');
+      if (!t || !m.mo.contains(t)) return;
+      if (t.dataset.seg) {
+        st[t.dataset.seg] = t.dataset.v;
+        t.parentElement.querySelectorAll('button').forEach((b) => { const on = b === t; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+      } else if (t.dataset.ldAba) { aba = +t.dataset.ldAba; draw(); }
+      else if (t.hasAttribute('data-ld-editar')) { m.close(); W.open(D.wizard.producao); }
+      else if (t.hasAttribute('data-ld-volta')) { if (aba === 1) m.close(); else { aba -= 1; draw(); } }
+      else if (t.hasAttribute('data-ld-segue')) {
+        if (aba < 3) { aba += 1; draw(); return; }
+        t.disabled = true;
+        const r = await post(`${base}/${p.id}/laudo`, { dados: { ...st, part: parseDec(st.part) ?? st.part } });
+        t.disabled = false;
+        if (!r.ok) { toast(r.message || 'Não consegui gerar o laudo.', 'er'); return; }
+        toast('Gerando o laudo…');
+        D.laudo.dados = JSON.parse(JSON.stringify(st));
+        window.location.href = r.url;
+        setTimeout(m.close, 300);
+      }
+    });
+    m.mo.addEventListener('input', (e) => {
+      const t = e.target;
+      if (t.dataset.ld === 'rt_cpf' || t.dataset.ldCpf) t.value = cpfMask(t.value);
+      if (t.dataset.ld === 'conf') { const d = t.value.replace(/\D/g, '').slice(0, 6); t.value = d.length > 2 ? d.slice(0, 2) + '/' + d.slice(2) : d; }
+      if (t.dataset.ld === 'data') { const d = t.value.replace(/\D/g, '').slice(0, 8); t.value = d.replace(/^(\d{2})(\d)/, '$1/$2').replace(/^(\d{2})\/(\d{2})(\d)/, '$1/$2/$3'); }
+      if (t.dataset.ld) {
+        st[t.dataset.ld] = ['arr_terra', 'arr_agua', 'maq'].includes(t.dataset.ld) ? (parseDec(t.value) || 0) : t.value;
+        if (t.dataset.ld === 'arr_terra' || t.dataset.ld === 'arr_agua') {
+          const dir = body.querySelectorAll('.pr-ldg')[1]?.querySelectorAll('input')[1];
+          if (dir) dir.value = nf(LD.direto + ((st.arr_terra || 0) - (LD.dados.arr_terra || 0) + (st.arr_agua || 0) - (LD.dados.arr_agua || 0)) / (p.quantidade || 1), 2);
+        }
+        if (t.dataset.ld === 'rt_cpf') {
+          const ok = cpfOk(t.value); t.classList.toggle('pr-ldfa', !ok);
+          const h = body.querySelector('[data-ld-cpfh]'); if (h) { h.classList.toggle('w', !ok); h.textContent = ok ? 'Guardado para os próximos laudos.' : 'O modelo pede. Fica guardado para os próximos laudos.'; }
+          refreshTabs();
+        }
+      }
+      if (t.dataset.ldCpf) st.imoveis[t.dataset.ldCpf].cpf = t.value;
+    });
+    m.mo.addEventListener('change', (e) => {
+      const t = e.target;
+      if (t.dataset.ldOr) {
+        const o = st.imoveis[t.dataset.ldOr] || (st.imoveis[t.dataset.ldOr] = { origem: 'proprio', cpf: '' });
+        o.origem = t.value;
+        const w = body.querySelector(`[data-ld-cw="${t.dataset.ldOr}"]`);
+        w.classList.toggle('pr-ldoff', t.value === 'proprio'); w.querySelector('input').disabled = t.value === 'proprio';
+      } else if (t.dataset.ld === 'rt') {
+        st.rt = t.value;
+        const r = LD.rts.find((x) => x.name === t.value);
+        if (r && r.cpf) { st.rt_cpf = r.cpf; draw(); }
+      } else if (t.dataset.sec) { st.secoes[t.dataset.sec] = t.checked; refreshTabs(); }
+    });
+    draw();
+  };
   const producao = () => {
     const p = D.producao;
     const sim = D.sim;
@@ -495,7 +608,7 @@
         <a class="pr-back" href="${base}">${ic('volta', 16, 2.2)}Produções</a>
         <div class="pr-head"><div><h1>${esc(p.forma)} · ${p.ano}</h1><p>${pl(p.quantidade, p.unidade, p.unidades)} · ${esc(p.imoveis.map((i) => i.t).join(' e '))} · ciclo de ${esc(p.inicio)} a ${esc(p.fim)}</p>
           <span class="pr-st ${p.obtida ? '' : 'az'}">${p.obtida ? 'Produção obtida · ciclo fechado' : 'Produção prevista · ciclo em andamento'}</span></div>
-          <div class="pr-ha2"><button type="button" class="pr-btn" data-editar>${ic('lapis', 17)}Editar produção</button>
+          <div class="pr-ha2"><button type="button" class="pr-btn" data-editar>${ic('lapis', 17)}Editar produção</button><button type="button" class="pr-btn is-primary" data-laudo>${ic('laudo', 17)}Laudo em PDF</button>
             <div class="pr-mn" data-pr-menu><button type="button" class="pr-btn ib" aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações" data-mn>${ic('dots', 20, 2.4)}</button>
               <div class="pr-pop" role="menu"><button type="button" role="menuitem" data-planilha>${ic('planilha', 17)}Ver planilha</button><a role="menuitem" href="/sisgeo/configuracoes/planilhas?ano=${esc(rc.ano)}">${ic('cfg', 17)}Planilhas nas Configurações</a><button type="button" role="menuitem" class="dg" data-excluir>${ic('lixo', 17)}Excluir produção</button></div></div></div></div>
         <nav class="pr-tabs" role="tablist" aria-label="Partes da produção"><button type="button" role="tab" aria-selected="${aba === 'receita'}" class="${aba === 'receita' ? 'on' : ''}" data-aba="receita">${ic('planilha', 17)}Receita e custos</button><button type="button" role="tab" aria-selected="${aba === 'rebanho'}" class="${aba === 'rebanho' ? 'on' : ''}" data-aba="rebanho">${ic('boi', 17)}Rebanho</button></nav>
@@ -503,6 +616,7 @@
         <div class="pr-aba">${aba === 'receita' ? receitaHtml() : rebanhoHtml()}</div></div>`;
       root.querySelectorAll('[data-aba]').forEach((b) => b.addEventListener('click', () => { aba = b.dataset.aba; draw(); }));
       root.querySelector('[data-editar]').addEventListener('click', () => W.open(D.wizard.producao));
+      root.querySelector('[data-laudo]').addEventListener('click', () => laudo());
       const mn = root.querySelector('[data-pr-menu]');
       mn.querySelector('[data-mn]').addEventListener('click', (e) => { e.stopPropagation(); const on = !mn.classList.contains('on'); mn.classList.toggle('on', on); e.currentTarget.setAttribute('aria-expanded', String(on)); });
       root.querySelectorAll('[data-planilha]').forEach((b) => b.addEventListener('click', () => {

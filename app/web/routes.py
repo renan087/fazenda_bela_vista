@@ -28724,8 +28724,11 @@ def area_production_page(
         return denied
     from app.services import area_production, area_records
 
+    from app.services import area_production_report
+
     try:
         data = area_production.page_data(db, _area_scope(user), client_id, production_id)
+        data["laudo"] = area_production_report.form_data(db, _area_scope(user), client_id, production_id)
     except area_records.AreaRecordError:
         return _redirect(f"/sisgeo/clientes/{client_id}/producao")
     return templates.TemplateResponse(
@@ -28775,6 +28778,31 @@ def area_production_save(request: Request, client_id: int, csrf_token: str = For
         return {"id": prod.id, "url": f"/sisgeo/clientes/{client_id}/producao/{prod.id}", "message": "Produção gravada."}
 
     return _area_production_json(db, user, run)
+
+
+@router.post("/sisgeo/clientes/{client_id}/producao/{production_id}/laudo")
+def area_production_report_save(request: Request, client_id: int, production_id: int, csrf_token: str = Form(...), dados: str = Form(...),
+                                db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """Grava o que o técnico completou na janela do laudo; a tela então baixa o PDF."""
+    validate_csrf(request, csrf_token)
+    from app.services import area_livestock, area_production_report
+
+    def run(scope):
+        area_production_report.save(db, scope, client_id, production_id, area_livestock.parse_payload(dados))
+        return {"url": f"/sisgeo/clientes/{client_id}/producao/{production_id}/laudo.pdf", "message": "Laudo pronto."}
+
+    return _area_production_json(db, user, run)
+
+
+@router.get("/sisgeo/clientes/{client_id}/producao/{production_id}/laudo.pdf")
+def area_production_report_pdf(client_id: int, production_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    from app.services import area_production_report
+
+    def read(scope):
+        pdf, name = area_production_report.report_pdf(db, scope, client_id, production_id)
+        return pdf, f'attachment; filename="{name}"'
+
+    return _area_livestock_file(db, user, read, "application/pdf", "Não achei essa produção.")
 
 
 @router.post("/sisgeo/clientes/{client_id}/producao/{production_id}/excluir")
