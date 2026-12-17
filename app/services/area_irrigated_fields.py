@@ -590,3 +590,85 @@ def refine_cover(
         & (pasture + crop > 0.45) & (rows < 0.025)
     )
     reinforce(core | fringe, grass)
+
+
+def field_context(rgb, mpp, y, x, ry, rx):
+    """Resume a foto num entorno de 80 m, inclusive fora do limite do imóvel.
+
+    As coordenadas já incluem o halo de células. Os blocos de processamento
+    se sobrepõem apenas para calcular gradientes e médias sem emendas.
+    """
+    radius = max(1, round(4 / mpp))
+    kernel = (2 * radius + 1,) * 2
+    shape = len(y), len(x)
+    green, u, v = (np.empty(shape, np.float32) for _ in range(3))
+    block = max(1, int(500_000 / rgb.shape[1] * mpp / 10))
+    for start in range(0, len(y), block):
+        rows = slice(start, start + block)
+        ys = y[rows]
+        origin = max(0, int(ys[0]) - radius - 1)
+        strip = rgb[origin:int(ys[-1]) + radius + 2]
+        sample = np.ix_(ys - origin, x)
+
+        def average(values):
+            return cv2.blur(values, kernel)[sample]
+
+        color = average(strip).astype(np.float32)
+        green[rows] = (2 * color[:, :, 1] - color[:, :, 0] - color[:, :, 2]) / 255
+        lum = cv2.cvtColor(strip, cv2.COLOR_RGB2GRAY)
+        gx = cv2.Sobel(lum, cv2.CV_32F, 1, 0, scale=1 / (8 * 255))
+        gy = cv2.Sobel(lum, cv2.CV_32F, 0, 1, scale=1 / (8 * 255))
+        xx, yy, xy = average(gx * gx), average(gy * gy), average(gx * gy)
+        # O tensor normalizado evita que uma única borda forte domine o talhão.
+        energy = xx + yy + 1e-6
+        u[rows] = (xx - yy) / energy
+        v[rows] = 2 * xy / energy
+
+    def mean(values):
+        return cv2.blur(values, (2 * rx + 1, 2 * ry + 1))[ry:-ry, rx:-rx].copy()
+
+    center = mean(green)
+    spread = np.sqrt(np.maximum(0, mean(green * green) - center ** 2))
+    direction = np.hypot(mean(u), mean(v))
+    strength = mean(np.hypot(u, v))
+    return center, spread, direction, strength
+
+
+def refine_field_context(aux, probs, inside, cell_m, index, annual_base, orchard):
+    """Resolve apenas conflitos agrícolas com suporte local na imagem e no dossel."""
+    center, spread, direction, strength = aux["field_context"]
+    votes = probs.reshape(*inside.shape, -1)
+    green, top, texture, rows = (
+        aux[key].reshape(inside.shape) for key in ("exg", "chm_p95", "std_9", "row_periodicity")
+    )
+    grass, annual, perennial = (index[k] for k in ("pastagem", "lavoura", "lavoura_perene"))
+    open_field = (
+        inside & annual_base.reshape(inside.shape) & (top <= 2)
+        & (votes[:, :, index["agua"]] + votes[:, :, index["construcoes"]] < 0.20)
+    )
+
+    # Fileiras fracas na célula podem continuar ao longo de todo o talhão.
+    # Exige contraste entre linhas, vegetação e direção persistente no entorno.
+    aligned = (
+        open_field & (direction > np.maximum(0.32, 0.60 * strength))
+        & (spread > 0.018) & (spread < 0.045) & (green > 0.09) & (center > 0.08)
+        & (rows > 0.008) & (texture < 0.035) & (votes[:, :, annual] < 0.60)
+    )
+    # Descarte respostas isoladas. Uma ilha pequena não define um talhão.
+    count, labels = cv2.connectedComponents(aligned.astype(np.uint8))
+    area = np.bincount(labels.ravel(), minlength=count) * cell_m ** 2
+    aligned &= area[labels] >= 2500
+
+    # Vegetação baixa entre copas dispersas. Só o interior do perímetro
+    # pode fornecer votos de pasto, sem replicar pixels na borda da grade.
+    core = inside & (votes[:, :, grass] > 0.65) & (green > 0.20)
+    kernel = (2 * max(1, round(80 / cell_m)) + 1,) * 2
+    support = cv2.blur(core.astype(np.float32), kernel, borderType=cv2.BORDER_CONSTANT)
+    pasture = (
+        open_field & (green > 0.25) & (green > center) & (support > 0.15)
+        & (spread > 0.08) & (rows > 0.008) & (votes[:, :, perennial] > 0.20) & (votes[:, :, annual] < 0.60)
+        & ~orchard.reshape(inside.shape)
+    )
+    for mask, target in ((aligned, perennial), (pasture, grass)):
+        votes[mask] *= 0.25
+        votes[:, :, target][mask] += 0.75

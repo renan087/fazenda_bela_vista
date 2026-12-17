@@ -168,3 +168,35 @@ def test_cover_structure_requires_independent_evidence(pattern):
         np.testing.assert_array_equal(probs, before)
     np.testing.assert_array_equal(probs[~inside.ravel()], before[~inside.ravel()])
     np.testing.assert_allclose(probs.sum(axis=1), 1)
+
+
+def test_metric_context_is_stable_when_only_crop_extent_changes():
+    rng = np.random.default_rng(33)
+    rgb = rng.integers(0, 256, (640, 600, 3), dtype=np.uint8)
+    axis = np.arange(10, 590, 10)
+    halo = 8
+    full = fields.field_context(rgb, 1, axis, axis, halo, halo)
+    small = fields.field_context(rgb, 1, axis[7:-6], axis[3:-9], halo, halo)
+    for a, b in zip(full, small):
+        np.testing.assert_allclose(a[7:-6, 3:-9], b, atol=1e-5)
+    rgb[10:70, :, 1] = 255
+    new = fields.field_context(rgb, 1, axis, axis, halo, halo)
+    assert not np.allclose(full[0][0], new[0][0])
+    np.testing.assert_allclose(full[0][10:], new[0][10:], atol=1e-5)
+
+
+def test_context_cannot_label_outside_the_property_or_use_external_pasture_votes():
+    from app.services.area_esri_engine import _V7_INDEX as idx
+
+    shape = (40, 40)
+    inside = np.zeros(shape, bool)
+    inside[15:25, 15:25] = True
+    aux = {k: np.full(shape, v, np.float32) for k, v in
+           (("exg", 0.3), ("std_9", 0.02), ("chm_p95", 0), ("row_periodicity", 0.01))}
+    aux["field_context"] = np.stack([np.full(shape, v) for v in (0.15, 0.10, 0.5, 0.55)])
+    probs = np.zeros((inside.size, len(idx)), np.float32)
+    probs[:, idx["pastagem"]] = np.where(inside.ravel(), 0.5, 1)
+    probs[:, idx["lavoura_perene"]] = 1 - probs[:, idx["pastagem"]]
+    before = probs.copy()
+    fields.refine_field_context(aux, probs, inside, 10, idx, np.ones(shape, bool), np.zeros(shape, bool))
+    np.testing.assert_array_equal(probs, before)

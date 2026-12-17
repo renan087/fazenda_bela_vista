@@ -575,13 +575,22 @@ def extract_esri_features_10m(
 ) -> tuple[np.ndarray, dict[str, np.ndarray]]:
     """Extrai 35 (ou 51 com ESA WorldCover 10 m) atributos visuais de alta resolução + dossel na grade 10 m `(fh, fw)`."""
     # Calcula a grade de amostragem 10 m ANTES para rodar `compute_hi_feature_maps` em modo streaming de baixa memória!
-    lons = left + (np.arange(fw, dtype=np.float64) + 0.5) * fstep
-    lats = top - (np.arange(fh, dtype=np.float64) + 0.5) * fstep
+    # Use a margem de 120 m já disponível, sem alterar o zoom nem o perímetro.
+    # Projete também os centros externos antes do arredondamento para pixels.
+    step_m = fstep * 111_320
+    latitude = math.radians(top - fh * fstep / 2)
+    ry = max(1, round(80 / step_m))
+    rx = max(1, round(80 / (step_m * max(0.2, math.cos(latitude)))))
+    lons = left + (np.arange(-rx, fw + rx, dtype=np.float64) + 0.5) * fstep
+    lats = top - (np.arange(-ry, fh + ry, dtype=np.float64) + 0.5) * fstep
     mx, _ = at.lonlat_to_web_mercator(lons, np.zeros_like(lons))
     _, my = at.lonlat_to_web_mercator(np.zeros_like(lats), lats)
     h_hi, w_hi = mosaic["rgb"].shape[:2]
     cx = np.clip(np.floor((mx - mosaic["mx0"]) / max(mosaic["mx1"] - mosaic["mx0"], 1e-6) * w_hi).astype(np.int64), 0, w_hi - 1)
     cy = np.clip(np.floor((mosaic["my0"] - my) / max(mosaic["my0"] - mosaic["my1"], 1e-6) * h_hi).astype(np.int64), 0, h_hi - 1)
+    context = area_irrigated_fields.field_context(mosaic["rgb"], mosaic["mpp"], cy, cx, ry, rx)
+    cx, cy = cx[rx:-rx], cy[ry:-ry]
+    lons, lats = lons[rx:-rx], lats[ry:-ry]
     g10 = _native_features(mosaic["rgb"], mosaic["mpp"], cy, cx)
     periodic = _row_periodicity(mosaic["rgb"], mosaic["mpp"], cy, cx)
     # Contexto espacial 30 m e 50 m diretamente na grade 10 m (custo ~0,01 s)
@@ -673,6 +682,7 @@ def extract_esri_features_10m(
         "wc_crop": (worldcover == 40).ravel() if wc_avail else np.zeros(n_px, dtype=bool),
     }
 
+    aux["field_context"] = np.stack(context)
     aux["field_rgb"] = area_irrigated_fields.field_image(mosaic["rgb"], cx, cy)
 
     # Preenche `features` coluna a coluna descartando cada plano imediatamente (elimina pico duplo do np.stack)
@@ -1210,6 +1220,11 @@ def classify_esri_scene(
             aux, final_prob, ins.reshape(fh, fw), 30 / factor, _V7_INDEX, mb_nat, mb_ann,
             cover_votes=cover_votes, orchard=orchard,
         )
+
+        if "field_context" in aux:
+            area_irrigated_fields.refine_field_context(
+                aux, final_prob, ins.reshape(fh, fw), 30 / factor, _V7_INDEX, mb_ann, orchard
+            )
 
     area_irrigated_fields.refine_irrigated_fields(
         aux, final_prob, (fh, fw), ins.reshape(fh, fw), 30 / factor, _V7_INDEX
