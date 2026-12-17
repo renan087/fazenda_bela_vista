@@ -155,7 +155,8 @@ def test_rota_usa_routes_api_essentials_com_a_chave_so_no_cabecalho():
     assert b["travelMode"] == "DRIVE" and b["routingPreference"] == "TRAFFIC_UNAWARE" and b["computeAlternativeRoutes"] is False
     assert not any(k in b for k in _PRO_OU_ENTERPRISE)
     assert b["origin"]["location"]["latLng"] == {"latitude": -14.3, "longitude": -43.7}
-    assert r == {"text": "Saindo de Carinhanha (BA): vire à direita na BA-161 por 18,0 km; pegue a estrada de terra à esquerda por 5,2 km, até a porteira.",
+    assert r == {"text": "Saindo do centro de Carinhanha (BA). 1) Siga para o norte por 0,1 km; 2) Vire à direita na BA-161 (no km 0,1 do percurso) e siga por 18,0 km; "
+                         "3) Pegue a estrada de terra (à esquerda) (no km 18,1 do percurso) e siga por 5,2 km, até a porteira. Total: 23,4 km, cerca de 28 min.",
                  "km": "23,4 km", "min": 28}
 
 
@@ -246,3 +247,20 @@ def test_municipio_com_uf_escrita_de_outro_jeito_confere():
         assert situacao(cad, "Piatã (BA)") == "ok", cad
     assert situacao("Piatã, BA", "Piatã (MG)") == "dv"
     assert situacao("Piatã, BA", "Abaíra (BA)") == "dv"
+
+
+def test_rota_diz_qual_entrada_pelo_km_e_pela_coordenada_quando_o_google_nao_sabe_o_nome():
+    """"Vire à esquerda" sozinho não ajuda no campo: entra o ponto do percurso (km) e, sem nome, a coordenada da entrada."""
+    from app.services import area_public_data as apd
+    steps = [
+        {"distanceMeters": 180, "navigationInstruction": {"instructions": "Siga para o leste na Praça da Matriz em direção à Rua Rui Barbosa", "maneuver": "DEPART"}},
+        {"distanceMeters": 120, "navigationInstruction": {"instructions": "Vire à esquerda na Rua Rui Barbosa"}},
+        {"distanceMeters": 11500, "navigationInstruction": {"instructions": "Vire à direita na BR-116\nPassando por Posto Serra Azul"}},
+        {"distanceMeters": 5900, "navigationInstruction": {"instructions": "Vire à esquerda"}, "startLocation": {"latLng": {"latitude": -14.75, "longitude": -40.52}}},
+    ]
+    t = apd.route_text(steps, "Piatã (BA)", 17700, 22)
+    assert t.startswith("Saindo do centro de Piatã (BA). 1) Siga para o leste na Praça da Matriz")
+    assert "Pela Rua Rui Barbosa (0,1 km), vire à direita na BR-116 (passando por Posto Serra Azul) (no km 0,3 do percurso) e siga por 11,5 km" in t
+    assert "3) Vire à esquerda (no km 11,8 do percurso; entrada em 14°45′00″ S · 40°31′12″ O) e siga por 5,9 km, até a porteira." in t
+    assert "BR-116 (passando por Posto Serra Azul) (no km 0,3 do percurso)" in t and "entrada em" not in t.split("3)")[0]
+    assert t.endswith("Total: 17,7 km, cerca de 22 min.") and len(t) <= 800

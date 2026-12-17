@@ -238,7 +238,7 @@ _SYSTEM_PAGINA = ("Você transcreve uma página de certidão de matrícula de im
                   "Copie o texto exatamente como está, linha por linha e na ordem de leitura, inclusive trechos manuscritos, "
                   "carimbos e anotações na margem. Não resuma, não corrija e não complete nada. Mantenha números, datas, "
                   "valores e grafias como aparecem. Palavra ou trecho que não der para ler: escreva [ilegível]. "
-                  "Responda só com o texto da página, sem comentários.")
+                  "Responda só com o texto da página, sem comentários e sem formatação (nada de negrito, títulos ou tabelas).")
 
 
 def _haiku_ready() -> bool:
@@ -271,7 +271,7 @@ def _transcreve(images: list[bytes], reader: Callable[[bytes], str]) -> list[str
 
     def one(jpg: bytes) -> str:
         try:
-            return reader(jpg) or ""
+            return re.sub(r"\*\*|__|^#{1,6}\s*", "", reader(jpg) or "", flags=re.M)  # a IA às vezes marca negrito e títulos
         except Exception as exc:
             logger.info("Certidão: IA não leu uma página (%s)", type(exc).__name__)
             return ""

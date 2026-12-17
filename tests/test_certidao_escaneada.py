@@ -179,3 +179,8 @@ def test_pagina_que_a_haiku_nao_leu_vira_aviso():
     img.save(buf, "PDF", save_all=True, append_images=[img], resolution=200)
     r = cr.read_certidao(buf.getvalue(), "application/pdf", ai=False, image_reader=haiku)
     assert any("Não consegui ler a página" in a for a in r["avisos"])
+
+
+def test_negrito_da_ia_sai_do_texto():
+    r = cr.read_certidao(_png(), "image/png", ai=False, image_reader=lambda _jpg: TEXTO.replace("Fazenda Água Limpa", "**Fazenda Água Limpa**").replace("MATRÍCULA", "## MATRÍCULA"))
+    _confere(r, "ia")

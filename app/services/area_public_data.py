@@ -25,7 +25,8 @@ AMAZONIA = "CGMAT:pbqg22_15_LimAmazoniaLegal"
 # Routes API (moderna). Só recursos da faixa Essentials: carro, sem trânsito (TRAFFIC_UNAWARE), sem paradas no meio,
 # sem pedágio, sem trânsito na linha e sem modificadores de rota. A chave vai no cabeçalho, nunca na URL nem no log.
 ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
-ROUTES_FIELDS = "routes.distanceMeters,routes.duration,routes.legs.steps.distanceMeters,routes.legs.steps.navigationInstruction.instructions"
+ROUTES_FIELDS = ("routes.distanceMeters,routes.duration,routes.legs.steps.distanceMeters,routes.legs.steps.navigationInstruction.instructions,"
+                 "routes.legs.steps.navigationInstruction.maneuver,routes.legs.steps.startLocation")
 TIMEOUT = 25.0
 ENTRADA_M = 30  # a coordenada sem construções fica pelo menos 30 m para dentro da divisa
 
@@ -355,6 +356,61 @@ def _routes_body(origin: tuple[float, float], dest: tuple[float, float]) -> dict
             "computeAlternativeRoutes": False, "languageCode": "pt-BR", "regionCode": "BR", "units": "METRIC"}
 
 
+_VIA = re.compile(r"\b(?:na|no|pela|pelo|para a|para o|at[ée] a|at[ée] o)\s+((?:Rua|R\.|Av\.?|Avenida|Travessa|Tv\.|Pra[çc]a|Rodovia|Estrada|Rod\.|Alameda|"
+                  r"Via|Anel|Contorno|Marginal|[A-Z]{2,3}-\d{2,3})\b[^,;·()]{0,50})")
+_NOMEADA = re.compile(r"\b(?:na|no|pela|pelo)\s+[A-ZÀ-Ú0-9]|em dire[çc][ãa]o a|sentido")  # "na BR-116", "na Estr. p/ Planalto"
+
+
+def _via(txt: str) -> str:
+    m = _VIA.search(txt or "")
+    return re.split(r"\s+(?:em dire[çc][ãa]o|sentido|e (?:vire|siga|continue)|passando)", _sp(m.group(1)))[0].rstrip(" .") if m else ""
+
+
+def _sp(s: str) -> str:
+    return re.sub(r"\s+", " ", s or "").strip()
+
+
+def route_text(steps: list[dict[str, Any]], city: str, total_m: int = 0, mins: int = 0) -> str:
+    """Roteiro que dá para seguir no campo. Voltas curtas dentro da cidade viram "pela Rua A e Av. B"; cada volta traz o
+    ponto do percurso em km (como no hodômetro) e, quando o Google não sabe o nome da rua ou da estrada ("vire à
+    esquerda"... qual?), a coordenada da entrada para o GPS."""
+    trechos, ruas, curto, km = [], [], 0, 0
+    for st in steps:
+        d = int(st.get("distanceMeters") or 0)
+        nav = st.get("navigationInstruction") or {}
+        linhas = [_strip(x) for x in (nav.get("instructions") or "").split("\n") if _strip(x)]
+        txt = linhas[0] if linhas else ""
+        if len(linhas) > 1:  # "Passando por ..." e afins: referência que ajuda no campo
+            txt += f" ({'; '.join(x[:1].lower() + x[1:] for x in linhas[1:3])})"
+        partida = nav.get("maneuver") == "DEPART" or not trechos and not km
+        if d < 300 and not partida:
+            via = _via(txt)
+            if via and via not in ruas:
+                ruas.append(via)
+            curto += d
+            km += d
+            continue
+        trechos.append({"txt": txt, "d": d, "km": km, "loc": (st.get("startLocation") or {}).get("latLng") or {}, "ruas": ruas, "curto": curto,
+                        "partida": partida})
+        ruas, curto = [], 0
+        km += d
+    if not trechos:
+        return ""
+    out = []
+    for i, t in enumerate(trechos):
+        txt = t["txt"][:1].lower() + t["txt"][1:] if t["txt"] else "siga em frente"
+        antes = f"pela {' e '.join(t['ruas'][:3])} ({fmt_km(t['curto'])}), " if t["ruas"] else (f"rode {fmt_km(t['curto'])} e " if t["curto"] >= 150 else "")
+        onde = ""
+        if not t["partida"]:
+            lat, lon = t["loc"].get("latitude"), t["loc"].get("longitude")
+            gps = f"; entrada em {dms(lon, lat)}" if not _NOMEADA.search(t["txt"]) and lat is not None and lon is not None else ""
+            onde = f" (no km {fmt_km(t['km']).replace(' km', '')} do percurso{gps})"
+        frase = f"{antes}{txt}{onde}" + (f" por {fmt_km(t['d'])}" if t["partida"] else f" e siga por {fmt_km(t['d'])}")
+        out.append(f"{i + 1}) {frase[:1].upper()}{frase[1:]}")
+    fim = f" Total: {fmt_km(total_m)}" + (f", cerca de {mins} min." if mins else ".") if total_m else ""
+    return (f"Saindo do centro de {city}. " + "; ".join(out) + ", até a porteira." + fim)[:800]
+
+
 def route(api_key: str, origin: tuple[float, float], dest: tuple[float, float], city: str, *, client: httpx.Client | None = None) -> dict[str, Any] | None:
     """Rota de carro do centro da cidade até o imóvel (Google Routes API, faixa Essentials), resumida nos trechos de 500 m ou mais.
     Sem chave, sem cota ou fora do ar: devolve None e a pessoa escreve o roteiro à mão."""
@@ -380,18 +436,12 @@ def route(api_key: str, origin: tuple[float, float], dest: tuple[float, float], 
     if not rt:
         logger.info("SiSGeo laudo: rota do Google sem resultado")
         return None
-    steps = [st for leg in rt.get("legs") or [] for st in leg.get("steps") or [] if (st.get("distanceMeters") or 0) >= 500]
-    parts = []
-    for st in steps[:6]:
-        txt = _strip(((st.get("navigationInstruction") or {}).get("instructions") or "").replace("\n", " "))
-        txt = txt[:1].lower() + txt[1:] if txt else ""
-        if txt:
-            parts.append(f"{txt} por {fmt_km(st['distanceMeters'])}")
+    steps = [st for leg in rt.get("legs") or [] for st in leg.get("steps") or []]
     total_m = int(rt.get("distanceMeters") or 0)
     dur = str(rt.get("duration") or "0s").rstrip("s")
     mins = round(float(dur or 0) / 60) if re.fullmatch(r"\d+(?:\.\d+)?", dur or "") else 0
-    text = f"Saindo de {city}: " + "; ".join(parts) + ", até a porteira." if parts else ""
-    return {"text": text[:600], "km": fmt_km(total_m), "min": mins}
+    text = route_text(steps, city, total_m, mins)
+    return {"text": text, "km": fmt_km(total_m), "min": mins}
 
 
 def _city_seat(location: str) -> tuple[tuple[float, float], str] | None:
