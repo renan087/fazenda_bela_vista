@@ -331,3 +331,8 @@ span.cd-cel{cursor:default}span.cd-cel:hover{background:transparent}
 .lc-op.is-off{cursor:default}.lc-op.is-off .lc-op-ic{background:#F3F5F2;color:#7A857E}.lc-op.is-off b{color:#5B6660}
 @media (max-width:639px){.lc-gera-p{position:fixed;left:12px;right:12px;top:auto;bottom:12px;min-width:0;max-width:none}.lc-gera.is-meio .lc-gera-p{left:12px;transform:none}.lc-op small{max-width:100%}}
 @media (prefers-reduced-motion:reduce){.lc-gera>.cc-bt svg:last-child{transition:none}}
+/* cabeçalho da lista com "Adicionar" */
+.cd-cap-h{display:flex;align-items:center;justify-content:space-between;gap:12px}.cd-cap-h .cd-cap{flex:1;min-width:0}
+.cd-add,.cd-cap-h .dx-add{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin:4px 6px -6px 0;padding:0 4px;border:0;background:none;font:600 13px Inter,system-ui,sans-serif;color:#446A36;cursor:pointer}
+.cd-add:hover,.cd-cap-h .dx-add:hover{color:#3A5C2E;text-decoration:underline}
+.cd-add:focus-visible{outline:2px solid #446A36;outline-offset:2px;border-radius:8px}

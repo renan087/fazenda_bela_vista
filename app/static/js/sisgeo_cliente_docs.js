@@ -7,7 +7,7 @@ window.SisgeoClienteDocs = (() => {
   const P = {
     doc: 'M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5', user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0', casa: 'M3 10.5 12 3l9 7.5V21H3zM9 21v-6h6v6',
     grade: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', alerta: 'M12 4 2.8 20h18.4zM12 10v4M12 17h.01', ok: 'M5 12l5 5 9-11', x: 'm6 6 12 12M18 6 6 18',
-    giro: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7', vai: 'm9 6 6 6-6 6', lapis: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', fora: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
+    giro: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7', vai: 'm9 6 6 6-6 6', lapis: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', fora: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', mais: 'M12 5v14M5 12h14',
   };
   const ic = (k, s = 18, w = 1.9) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[k]}"/></svg>`;
   const pl = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
@@ -122,9 +122,9 @@ window.SisgeoClienteDocs = (() => {
       const n = { todos: lista.length, pend: lista.filter(precisa).length, ok: lista.filter((d) => !precisa(d)).length };
       corpo = `<div class="cd-dupla cd-in"><section class="cd-card cd-lista" aria-label="Lista de documentos">
           <div class="cd-seg" role="group" aria-label="Filtrar documentos">${[['todos', 'Todos'], ['pend', 'Precisam de atenção'], ['ok', 'Em dia']].map(([k, t]) => `<button type="button" data-cd-f="${k}" aria-pressed="${S.f === k}">${t}<span>${n[k]}</span></button>`).join('')}</div>
-          <h3 class="cd-cap">Documentos de ${esc(quem)}</h3>
+          ${S.aba === 'imo' ? `<h3 class="cd-cap">Documentos de ${esc(quem)}</h3>` : `<div class="cd-cap-h"><h3 class="cd-cap">Documentos de ${esc(quem)}</h3><button type="button" class="cd-add" data-act="file-new" data-id="${c.id}">${ic('mais', 15, 2.2)}Adicionar</button></div>`}
           <div class="cd-rows">${ver.map(linha).join('') || `<p class="cd-vz">${S.f === 'pend' ? 'Nada precisa de atenção aqui.' : 'Nenhum documento em dia ainda.'}</p>`}</div>
-          ${S.aba === 'imo' && pImo && window.SisgeoDocumentos ? `<h3 class="cd-cap">Matrícula e outros documentos</h3><div class="cd-dx">${window.SisgeoDocumentos.bloco(pImo.p)}</div>` : ''}
+          ${S.aba === 'imo' && pImo && window.SisgeoDocumentos ? `<div class="cd-cap-h"><h3 class="cd-cap">Matrícula e outros documentos</h3>${window.SisgeoDocumentos.botao(pImo.p)}</div><div class="cd-dx">${window.SisgeoDocumentos.bloco(pImo.p)}</div>` : ''}
         </section>
         <div class="cd-veu" data-cd-veu${S.folha ? '' : ' hidden'}></div>
         <aside class="cd-card cd-det${S.folha ? ' is-aberta' : ''}" data-cd-det aria-label="Documento escolhido" aria-live="polite">${detalhe(atual)}</aside></div>`;

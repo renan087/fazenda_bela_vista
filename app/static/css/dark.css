@@ -11960,6 +11960,8 @@ html[data-sf-theme="dark"] .ca-sk i { background: linear-gradient(90deg,#1A231F,
   html[data-sf-theme="dark"] .cc-kpi+.cc-kpi { border-top: 1px solid #222C27; }
 }
 html[data-sf-theme="dark"] .lc-filtros .cd-seg { background: #121916; border: 1px solid #222C27; }
+html[data-sf-theme="dark"] .cd-add, html[data-sf-theme="dark"] .cd-cap-h .dx-add { background: none; color: #9BCB6B; }
+html[data-sf-theme="dark"] .cd-add:hover, html[data-sf-theme="dark"] .cd-cap-h .dx-add:hover { color: #9BCB6B; }
 html[data-sf-theme="dark"] .lc-mini { background: #1D2A1D; color: #9BCB6B; }
 html[data-sf-theme="dark"] .lc-mini path { fill: rgba(155,203,107,.35); stroke: #9BCB6B; }
 html[data-sf-theme="dark"] .lc-mini.is-vz { background: #1A231F; color: #8C978F; }

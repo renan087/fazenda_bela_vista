@@ -64,11 +64,11 @@ window.SisgeoDocumentos = (() => {
     const bt = (a, t, cls = 'ri-btn dx-env') => `<button type="button" class="${cls}" data-act="dx" data-dx-a="${a}" data-id="${pid}" data-kind="${esc(it.kind)}">${a === 'enviar' ? ic('up', 15) : ''}${t}</button>`;
     const mi = (a, icon, t, cls = '') => `<button type="button" role="menuitem" class="${cls}" data-act="dx" data-dx-a="${a}" data-id="${pid}" data-kind="${esc(it.kind)}">${ic(icon, 17)}${t}</button>`;
     const fora = base(it.kind) === 'matricula';
-    const menuFalta = (fora || it.dispensavel) ? `<div class="ri-menu" data-menu><button type="button" class="ri-ib is-plain" data-menu-b aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações de ${esc(it.label)}" title="Mais ações">${ic('dots', 20, 3)}</button>
+    const menuFalta = `<div class="ri-menu" data-menu><button type="button" class="ri-ib is-plain" data-menu-b aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações de ${esc(it.label)}" title="Mais ações">${ic('dots', 20, 3)}</button>
       <div class="ri-menu-p" role="menu" data-menu-p hidden>${mi('enviar', 'up', fora ? 'Enviar a certidão' : 'Enviar o PDF')}
         ${it.dispensavel ? mi('dispensar', 'nao', 'Não se aplica a este imóvel') : ''}
-        ${fora ? `<hr>${mi('nao_e', 'lixo', 'Esta matrícula não é deste imóvel', 'is-danger')}` : ''}</div></div>` : '';
-    const acao = tem ? menu(pid, it) : it.status === 'dispensado' ? bt('pedir', 'Voltar a pedir', 'ri-link dx-ped') : bt('enviar', 'Enviar') + menuFalta;
+        ${fora ? `<hr>${mi('nao_e', 'lixo', 'Esta matrícula não é deste imóvel', 'is-danger')}` : ''}</div></div>`;
+    const acao = tem ? menu(pid, it) : it.status === 'dispensado' ? bt('pedir', 'Voltar a pedir', 'ri-link dx-ped') : menuFalta;
     const nome = `${esc(it.label)}${tem && it.version > 1 ? ` <span class="dx-v">v${it.version}</span>` : ''}`;
     return `<div class="ri-li dx-li${tem ? '' : ' is-falta'}${it.status === 'dispensado' ? ' is-disp' : ''}"><span class="dx-s ${st}" aria-hidden="true">${ic(it.status === 'velho' ? 'alert' : tem ? 'check' : it.status === 'dispensado' ? 'nao' : 'doc', 15, 2)}</span>
       <span class="ri-li-t"><b>${nome}</b><small class="${it.status === 'velho' ? 'is-w' : ''}">${esc(it.sub)}</small></span>${tem ? pill : ''}${acao}</div>`;
