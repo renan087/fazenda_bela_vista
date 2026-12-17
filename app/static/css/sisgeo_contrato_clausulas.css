@@ -124,6 +124,9 @@
 .ccl-dlg-f{display:flex;justify-content:flex-end;gap:10px;padding:14px 24px 20px;border-top:1px solid var(--ccl-line2)}
 .ccl-field{display:flex;flex-direction:column;gap:6px}
 .ccl-field>span{font-size:13px;font-weight:600}
+.ccl-field textarea{padding:10px 14px;border:1px solid #C9D2C6;border-radius:12px;font:inherit;font-size:15px;color:var(--ccl-ink);background:#fff;resize:vertical;min-height:80px}
+.ccl-dlg-h p{margin:6px 0 0;font-size:14px;line-height:1.5;color:var(--ccl-sub)}
+.ccl-show-m{display:none}
 .ccl-field input{min-height:44px;padding:0 14px;border:1px solid #C9D2C6;border-radius:12px;font:inherit;font-size:15px;color:var(--ccl-ink);background:#fff}
 .ccl-chips{display:flex;flex-wrap:wrap;gap:6px}
 .ccl-chip{min-height:36px;padding:0 12px;border-radius:999px;border:0;background:var(--ccl-brand-l);color:var(--ccl-brand-d);font-size:13px;font-weight:600;white-space:nowrap}
@@ -159,6 +162,7 @@
   .ccl-top{padding:10px 12px;gap:8px}
   .ccl-name h1{font-size:17px}
   .ccl-acts .ccl-hide-m{display:none}
+  .ccl-acts .ccl-show-m{display:inline}
   .ccl-body{padding:12px;gap:12px}
   .ccl-pal{display:none}
   .ccl-doc{padding:16px 14px 20px;border-radius:14px}

@@ -29011,6 +29011,206 @@ async def area_contract_clause_delete(clause_id: int, request: Request, csrf_tok
     return await run_in_threadpool(_area_clauses_reply, db, user, None, lambda scope: area_cession_clauses.delete_mine(db, scope, clause_id), "Cláusula excluída.")
 
 
+# --------------------------------------------------------------------------- SiSGeo · Configurações · contrato padrão
+
+@router.get("/sisgeo/configuracoes")
+def area_settings_page(request: Request, user: User = Depends(get_current_user_web)):
+    denied = _require_sisgeo(request, user)
+    return denied or _redirect("/sisgeo/configuracoes/contratos")
+
+
+@router.get("/sisgeo/configuracoes/contratos")
+def area_templates_page(request: Request, tipo: str = "comodato", db: Session = Depends(get_db), user: User = Depends(get_current_user_web),
+                        csrf_token: str = Depends(get_csrf_token)):
+    """Contrato padrão de cada tipo de cessão: a versão em uso, o rascunho e o histórico."""
+    denied = _require_sisgeo(request, user)
+    if denied:
+        return denied
+    from app.services import area_contract_templates
+
+    data = area_contract_templates.overview(db, _area_scope(user), user.email or "")
+    db.commit()
+    data["kind"] = tipo if tipo in area_contract_templates.KIND_KEYS else "comodato"
+    return templates.TemplateResponse(
+        "sisgeo_configuracoes_contratos.html",
+        _base_context(request, user, csrf_token, "area_analysis", title="Contratos padrão", ax_active="configuracoes", **_sisgeo_ctx(user), cfg=data),
+    )
+
+
+@router.get("/sisgeo/configuracoes/contratos/{kind}/editar")
+def area_template_editor_page(kind: str, request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web),
+                              csrf_token: str = Depends(get_csrf_token)):
+    """O editor de cláusulas no modo contrato padrão: abre o rascunho (ou cria um a partir do padrão em uso)."""
+    denied = _require_sisgeo(request, user)
+    if denied:
+        return denied
+    from app.services import area_contract_templates, area_records
+
+    scope = _area_scope(user)
+    try:
+        row = area_contract_templates.start_draft(db, scope, kind, user.email or "")
+        db.commit()
+    except area_records.AreaRecordError:
+        db.rollback()
+        return _redirect("/sisgeo/configuracoes/contratos")
+    data = area_contract_templates.editor(db, scope, row)
+    return templates.TemplateResponse(
+        "sisgeo_contrato_clausulas.html",
+        _base_context(request, user, csrf_token, "area_analysis", title=f"Contrato padrão · {data['cession']['title']}", ax_active="configuracoes", **_sisgeo_ctx(user), ccl=data),
+    )
+
+
+def _area_templates_reply(db: Session, user: User, action, ok_message: str, editor_kind: str | None = None) -> JSONResponse:
+    """Roda a ação do contrato padrão, grava e devolve a página (ou o editor) atualizada."""
+    from app.services import area_contract_templates, area_records
+
+    scope = _area_scope(user)
+    try:
+        result = action(scope)
+        db.commit()
+        out = {"ok": True, "message": ok_message}
+        if editor_kind and isinstance(result, area_contract_templates.AreaContractTemplate):
+            out["data"] = area_contract_templates.editor(db, scope, result)
+        else:
+            out["page"] = area_contract_templates.overview(db, scope, user.email or "")
+            db.commit()
+        return JSONResponse(out)
+    except area_records.AreaRecordError as exc:
+        db.rollback()
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    except Exception:
+        db.rollback()
+        logger.exception("Falha ao gravar o contrato padrão")
+        return JSONResponse({"ok": False, "message": "Não consegui salvar agora. Tente de novo em alguns minutos."}, status_code=500)
+
+
+@router.post("/sisgeo/configuracoes/contratos/{kind}/rascunho")
+async def area_template_save(kind: str, request: Request, csrf_token: str = Form(...), clauses: str = Form("[]"),
+                             db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_contract_templates
+
+    items = _area_clauses_json(clauses)
+    return await run_in_threadpool(_area_templates_reply, db, user,
+                                   lambda scope: area_contract_templates.save_draft(db, scope, kind, items, user.email or ""), "Rascunho salvo.", kind)
+
+
+@router.post("/sisgeo/configuracoes/contratos/{kind}/previa")
+async def area_template_preview(kind: str, request: Request, csrf_token: str = Form(...), clauses: str = Form("[]"),
+                                db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """O PDF de exemplo com as cláusulas da tela, sem salvar nada."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_contract_templates, area_records
+
+    scope = _area_scope(user)
+    try:
+        row = area_contract_templates.draft(db, scope, kind) or area_contract_templates.ensure(db, scope, kind)
+        content = await run_in_threadpool(area_contract_templates.pdf, db, scope, row, _area_clauses_json(clauses))
+    except area_records.AreaRecordError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    return Response(content, media_type="application/pdf", headers={"Content-Disposition": "inline; filename=previa-contrato-padrao.pdf", "Cache-Control": "no-store"})
+
+
+@router.post("/sisgeo/configuracoes/contratos/{kind}/aprovar")
+async def area_template_approve(kind: str, request: Request, csrf_token: str = Form(...), note: str = Form(""), clauses: str = Form(""),
+                                db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """Aprova o rascunho (salvando antes as cláusulas da tela, se vierem): ele vira o padrão em uso."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_contract_templates
+
+    def run(scope):
+        if clauses:
+            area_contract_templates.save_draft(db, scope, kind, _area_clauses_json(clauses), user.email or "")
+        row = area_contract_templates.approve(db, scope, kind, user.email or "", note)
+        return row.number
+
+    return await run_in_threadpool(_area_templates_reply, db, user, run, "Nova versão aprovada. Os contratos novos já usam ela.")
+
+
+@router.post("/sisgeo/configuracoes/contratos/{kind}/descartar")
+async def area_template_discard(kind: str, request: Request, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_contract_templates, area_records
+
+    def run(scope):
+        row = area_contract_templates.draft(db, scope, kind)
+        if row is None:
+            raise area_records.AreaRecordError("Não há rascunho para descartar.")
+        area_contract_templates.delete(db, scope, row.id)
+
+    return await run_in_threadpool(_area_templates_reply, db, user, run, "Rascunho descartado.")
+
+
+@router.post("/sisgeo/configuracoes/contratos/versoes/{template_id}/usar")
+async def area_template_use(template_id: int, request: Request, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_contract_templates
+
+    return await run_in_threadpool(_area_templates_reply, db, user, lambda scope: area_contract_templates.use(db, scope, template_id),
+                                   "Pronto: essa versão voltou a ser o padrão em uso.")
+
+
+@router.post("/sisgeo/configuracoes/contratos/versoes/{template_id}/rascunho")
+async def area_template_draft_from(template_id: int, request: Request, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """Começa (ou troca) o rascunho com o texto de uma versão do histórico."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_contract_templates
+
+    def run(scope):
+        row = area_contract_templates.get(db, scope, template_id)
+        area_contract_templates.start_draft(db, scope, row.kind, user.email or "", row.id)
+
+    return await run_in_threadpool(_area_templates_reply, db, user, run, "Rascunho pronto para editar.")
+
+
+@router.post("/sisgeo/configuracoes/contratos/versoes/{template_id}/excluir")
+async def area_template_delete(template_id: int, request: Request, csrf_token: str = Form(...), replacement: str = Form(""),
+                               db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_contract_templates
+
+    return await run_in_threadpool(_area_templates_reply, db, user, lambda scope: area_contract_templates.delete(db, scope, template_id, replacement or None),
+                                   "Versão excluída.")
+
+
+@router.get("/sisgeo/configuracoes/contratos/versoes/{template_id}/pdf")
+def area_template_pdf(template_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """Como a versão fica no PDF, com dados de exemplo."""
+    denied = _require_sisgeo(request, user)
+    if denied:
+        return denied
+    from app.services import area_contract_templates, area_records
+
+    try:
+        row = area_contract_templates.get(db, _area_scope(user), template_id)
+    except area_records.AreaRecordError:
+        return _redirect("/sisgeo/configuracoes/contratos")
+    content = area_contract_templates.pdf(db, _area_scope(user), row)
+    return Response(content, media_type="application/pdf",
+                    headers={"Content-Disposition": f"inline; filename=contrato-padrao-{row.kind}-v{row.number}.pdf", "Cache-Control": "no-store"})
+
+
 @router.get("/sisgeo/cessoes/{cession_id}/contrato")
 @router.get("/sisgeo/cessoes/{cession_id}/assinado")
 def area_cession_pdf(cession_id: int, request: Request, ver: int = 0, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):

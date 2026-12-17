@@ -250,6 +250,7 @@ def save_cession(db: Session, scope: Any, prop_id: Any, data: dict, user_email: 
     kind = str(data.get("kind") or "comodato")
     if kind not in KINDS:
         raise AreaRecordError("Escolha comodato, arrendamento ou parceria.")
+    kind_changed = c.id is not None and c.kind != kind
     lessee = get_client(db, scope, data.get("lessee_id"))
     if lessee is None:
         raise AreaRecordError(f"Escolha o {KINDS[kind][2].lower()}: o cliente que vai usar o imóvel.")
@@ -319,6 +320,10 @@ def save_cession(db: Session, scope: Any, prop_id: Any, data: dict, user_email: 
     c.notes = str(data.get("notes") or "").strip()[:1500]
     if c.status == "emitido":
         c.status = "rascunho"  # mudou depois de emitido: precisa emitir de novo
+    if c.id is None or c.template_id is None or kind_changed:
+        from app.services import area_contract_templates
+
+        c.template_id = area_contract_templates.ensure(db, scope, kind).id if c.clauses is None else c.template_id
     if c.id is None:
         db.add(c)
     db.flush()
@@ -390,8 +395,11 @@ def contract_data(db: Session, scope: Any, c: AreaCession) -> dict:
     parcels = [x for x in (prop.parcels or []) if x.get("registration")] if prop else []
     if not parcels and prop and prop.registration:
         parcels = [{"name": "", "registration": prop.registration, "book": "", "sheet": "", "date": "", "office": prop.registry_office or ""}]
+    from app.services import area_contract_templates
+
     docs = area_company.for_documents(db, scope)
     company = area_company.get(db, scope)
+    tpl = area_contract_templates.for_cession(db, scope, c)
     return {
         "kind": c.kind, "labels": KINDS[c.kind],
         "grantors": [_person(get_client(db, scope, g["client_id"])) or {"name": g["name"]} for g in c.grantors or []],
@@ -405,7 +413,7 @@ def contract_data(db: Session, scope: Any, c: AreaCession) -> dict:
                     "city": " - ".join(x for x in (getattr(company, "city", "") or "", getattr(company, "state", "") or "") if x) if company else "",
                     "technician": (docs.get("technicians") or [None])[0]},
         "logo": company.logo if company and company.has_logo else None,
-        "clauses": c.clauses,
+        "clauses": c.clauses, "template": tpl.clauses if tpl else None, "template_label": area_contract_templates.label(tpl),
     }
 
 
@@ -461,7 +469,8 @@ def renew(db: Session, scope: Any, c: AreaCession, user_email: str = "") -> Area
     new = AreaCession(organization_id=c.organization_id, property_id=c.property_id, kind=c.kind, lessee_id=c.lessee_id, lessee_name=c.lessee_name,
                       grantors=list(c.grantors or []), whole=c.whole, area_ha=c.area_ha, start_date=start, end_date=end, uses=list(c.uses or []),
                       improvements=list(c.improvements or []), price=dict(c.price or {}), witnesses=list(c.witnesses or []), sign_place=c.sign_place,
-                      sign_date=start, status="rascunho", clauses=list(c.clauses) if c.clauses else None, created_by=user_email)
+                      sign_date=start, status="rascunho", clauses=list(c.clauses) if c.clauses else None, template_id=c.template_id if c.clauses else None,
+                      created_by=user_email)
     db.add(new)
     db.flush()
     return new

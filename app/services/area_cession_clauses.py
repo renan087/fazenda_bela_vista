@@ -108,8 +108,8 @@ def fill(text: str, vals: dict[str, str]) -> str:
 # --------------------------------------------------------------------------- o modelo do SiSGeo
 
 
-def model(data: dict) -> list[dict]:
-    """As cláusulas do modelo para este contrato, com as marcas no lugar dos dados: [{key, title, paras}]."""
+def builtin(data: dict) -> list[dict]:
+    """As cláusulas do modelo do SiSGeo para este contrato, com as marcas no lugar dos dados: [{key, title, paras}]."""
     kind, labels = data["kind"], data["labels"]
     many = len(data.get("grantors") or []) > 1
     G, L = "[[proprietarios]]", "[[cessionario]]"
@@ -162,22 +162,42 @@ def model(data: dict) -> list[dict]:
     return out
 
 
-def current(data: dict) -> list[dict]:
-    """As cláusulas deste contrato, na ordem, com as marcas: [{key, title, paras, edited, mine}]. Sem lista guardada, é o modelo."""
-    base = {m["key"]: m for m in model(data)}
-    saved = data.get("clauses")
+def expand(base: list[dict], saved: list | None) -> list[dict]:
+    """Aplica uma lista guardada sobre a base: [{key, title, paras, edited, mine}]. Sem lista guardada, é a própria base."""
+    by_key = {m["key"]: m for m in base}
     if not saved:
-        return [{**m, "edited": False, "mine": False} for m in base.values()]
+        return [{"key": m["key"], "title": m["title"], "paras": list(m["paras"]), "edited": False, "mine": False} for m in base]
     out = []
     for item in saved:
         key = item.get("key") or ""
         if item.get("paras"):
-            out.append({"key": key, "title": item.get("title") or MODEL_TITLES.get(key, "Cláusula"), "paras": list(item["paras"]),
-                        "edited": key in MODEL_TITLES, "mine": bool(item.get("mine"))})
-        elif key in base:
-            out.append({**base[key], "edited": False, "mine": False})
-        # cláusula do modelo de outro tipo de contrato (o tipo mudou depois): fica de fora
+            title = item.get("title") or (by_key[key]["title"] if key in by_key else MODEL_TITLES.get(key, "Cláusula"))
+            paras = list(item["paras"])
+            edited = key in by_key and (paras != by_key[key]["paras"] or title != by_key[key]["title"])
+            out.append({"key": key, "title": title, "paras": paras, "edited": edited, "mine": bool(item.get("mine")) and key not in by_key})
+        elif key in by_key:
+            m = by_key[key]
+            out.append({"key": key, "title": m["title"], "paras": list(m["paras"]), "edited": False, "mine": False})
+        # cláusula de outro tipo de contrato ou que saiu do contrato padrão: fica de fora
     return out
+
+
+def model(data: dict) -> list[dict]:
+    """A base deste contrato: o contrato padrão da empresa (``data["template"]``) sobre o modelo do SiSGeo."""
+    base = builtin(data)
+    if not data.get("template"):
+        return base
+    return [{"key": c["key"], "title": c["title"], "paras": c["paras"]} for c in expand(base, data["template"])]
+
+
+def current(data: dict) -> list[dict]:
+    """As cláusulas deste contrato, na ordem, com as marcas: [{key, title, paras, edited, mine}]. Sem lista guardada, é a base."""
+    return expand(model(data), data.get("clauses"))
+
+
+def freeze(data: dict) -> list[dict]:
+    """O texto completo de cada cláusula, para o contrato não mudar mais se o contrato padrão mudar."""
+    return [{"key": c["key"], "title": c["title"], "paras": c["paras"], **({"mine": True} if c["mine"] else {})} for c in current(data)]
 
 
 def resolve(data: dict) -> list[tuple[str, list[str]]]:
@@ -299,35 +319,48 @@ def delete_mine(db: Session, scope: Any, clause_id: Any) -> None:
 # --------------------------------------------------------------------------- página do editor
 
 
+def doc(data: dict) -> dict:
+    """As partes fixas do documento (itens 1 a 4, abertura, foro e assinaturas), como no PDF."""
+    from app.services import area_cession_pdf
+
+    labels = data["labels"]
+    many = len(data["grantors"]) > 1
+    lessee = data["lessee"]
+    person = lambda g: {"name": g.get("name", ""), "civil": g.get("marital_status") or "", "doc": g.get("document_label") or "", "address": g.get("address") or ""}  # noqa: E731
+    return {
+        "h1": f"{labels[1] if many else labels[3]} · proprietário{'s' if many else ''}", "h2": labels[2], "h4": f"Relação entre {labels[1].lower()} e {labels[2].lower()}",
+        "grantors": [person(g) for g in data["grantors"]], "lessee": person(lessee),
+        "property": {"name": data["property"]["name"], "location": data["property"]["location"],
+                     "parcels": [{"registration": p.get("registration") or "", "office": p.get("office") or ""} for p in data["property"]["parcels"]]},
+        "relation": [{"k": k, "v": v, "span": s} for k, v, s in area_cession_pdf.relation_cells(data)],
+        "intro": area_cession_pdf.intro(data), "foro": area_cession_pdf.foro_text(data),
+        "close": f"E, por estarem de acordo, as partes assinam este contrato em {len(data['grantors']) + 1} vias, na presença de duas testemunhas.",
+        "where": (f"{area_cession_pdf.place_label(data['sign_place'])}, " if data["sign_place"] else "") + f"{_long_date(data['sign_date'])}.",
+        "signers": [{"name": g.get("name", ""), "role": labels[3]} for g in data["grantors"]] + [{"name": lessee.get("name", ""), "role": labels[2]}],
+    }
+
+
+def payload(db: Session, scope: Any, data: dict, cession: dict, urls: dict, mode: str = "cession", base_label: str = "") -> dict:
+    """O que a página de cláusulas precisa, para um contrato ou para o contrato padrão."""
+    return {"mode": mode, "cession": cession, "urls": urls, "base_label": base_label or f"Modelo do SiSGeo · {data['labels'][0]}",
+            "values": values(data), "tokens": tokens(data["kind"], data["labels"]),
+            "model": model(data), "clauses": current(data), "mine": [mine_dict(r) for r in list_mine(db, scope)], "doc": doc(data)}
+
+
 def editor(db: Session, scope: Any, c: AreaCession) -> dict:
-    """Tudo o que a página de cláusulas precisa."""
+    """Tudo o que a página de cláusulas de um contrato precisa."""
     from app.models.area_record import AreaProperty
-    from app.services import area_cession_pdf, area_cessions
+    from app.services import area_cessions
 
     data = area_cessions.contract_data(db, scope, c)
     labels = data["labels"]
     prop = db.get(AreaProperty, c.property_id)
-    many = len(data["grantors"]) > 1
-    lessee = data["lessee"]
     owner_client = (c.grantors or [{}])[0].get("client_id") if c.grantors else None
     back_client = c.lessee_id or owner_client or (prop.client_id if prop else None)
-    return {
-        "cession": {"id": c.id, "kind": c.kind, "kind_label": labels[0], "labels": list(labels), "status": c.status, "has_signed": bool(c.signed_at),
-                    "property": prop.name if prop else "", "lessee": lessee.get("name") or c.lessee_name,
-                    "back": f"/sisgeo/clientes/{back_client}/contratos" if back_client else "/sisgeo/clientes",
-                    "title": f"Contrato de {labels[0].lower()} rural"},
-        "values": values(data), "tokens": tokens(c.kind, labels),
-        "model": model(data), "clauses": current(data), "mine": [mine_dict(r) for r in list_mine(db, scope)],
-        "doc": {
-            "h1": f"{labels[1] if many else labels[3]} · proprietário{'s' if many else ''}", "h2": labels[2], "h4": f"Relação entre {labels[1].lower()} e {labels[2].lower()}",
-            "grantors": [{"name": g.get("name", ""), "civil": g.get("marital_status") or "", "doc": g.get("document_label") or "", "address": g.get("address") or ""} for g in data["grantors"]],
-            "lessee": {"name": lessee.get("name", ""), "civil": lessee.get("marital_status") or "", "doc": lessee.get("document_label") or "", "address": lessee.get("address") or ""},
-            "property": {"name": data["property"]["name"], "location": data["property"]["location"],
-                         "parcels": [{"registration": p.get("registration") or "", "office": p.get("office") or ""} for p in data["property"]["parcels"]]},
-            "relation": [{"k": k, "v": v, "span": s} for k, v, s in area_cession_pdf.relation_cells(data)],
-            "intro": area_cession_pdf.intro(data), "foro": area_cession_pdf.foro_text(data),
-            "close": f"E, por estarem de acordo, as partes assinam este contrato em {len(data['grantors']) + 1} vias, na presença de duas testemunhas.",
-            "where": (f"{area_cession_pdf.place_label(data['sign_place'])}, " if data["sign_place"] else "") + f"{_long_date(data['sign_date'])}.",
-            "signers": [{"name": g.get("name", ""), "role": labels[3]} for g in data["grantors"]] + [{"name": lessee.get("name", ""), "role": labels[2]}],
-        },
-    }
+    cession = {"id": c.id, "kind": c.kind, "kind_label": labels[0], "labels": list(labels), "status": c.status, "has_signed": bool(c.signed_at),
+               "property": prop.name if prop else "", "lessee": data["lessee"].get("name") or c.lessee_name,
+               "back": f"/sisgeo/clientes/{back_client}/contratos" if back_client else "/sisgeo/clientes",
+               "subtitle": f"Contratos de {data['lessee'].get('name') or c.lessee_name} · {prop.name if prop else ''}",
+               "title": f"Contrato de {labels[0].lower()} rural"}
+    urls = {"save": f"/sisgeo/cessoes/{c.id}/clausulas/salvar", "preview": f"/sisgeo/cessoes/{c.id}/clausulas/previa"}
+    return payload(db, scope, data, cession, urls, base_label=data.get("template_label") or "")

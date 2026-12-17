@@ -56,7 +56,8 @@ class AreaCession(Base):
     signed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     signed_pdf: Mapped[bytes | None] = deferred(mapped_column(LargeBinary, nullable=True))
     notes: Mapped[str] = mapped_column(Text, default="")
-    clauses: Mapped[list | None] = mapped_column(JSON, nullable=True)  # cláusulas deste contrato; vazio = as do modelo do SiSGeo
+    clauses: Mapped[list | None] = mapped_column(JSON, nullable=True)  # cláusulas deste contrato; vazio = as do contrato padrão
+    template_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # versão do contrato padrão em que se baseia
     created_by: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
@@ -71,6 +72,30 @@ class AreaContractClause(Base):
     organization_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
     title: Mapped[str] = mapped_column(String(120), default="")
     paras: Mapped[list] = mapped_column(JSON, default=list)  # texto principal e parágrafos, com marcas [[...]] de dados do cadastro
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class AreaContractTemplate(Base):
+    """Uma versão do contrato padrão da empresa para um tipo de cessão (comodato, arrendamento ou parceria).
+
+    Só a versão "ativo" vale para os contratos novos; "rascunho" está em edição e "anterior" fica no histórico.
+    As cláusulas seguem o mesmo formato das do contrato: vazio = o modelo do SiSGeo.
+    """
+
+    __tablename__ = "area_contract_templates"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(15), default="comodato", index=True)
+    number: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(String(10), default="rascunho")  # rascunho, ativo ou anterior
+    clauses: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    source: Mapped[str] = mapped_column(String(10), default="")  # "sisgeo" na versão criada sozinha
+    approved_by: Mapped[str] = mapped_column(String(255), default="")
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_by: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

@@ -1,0 +1,13 @@
+{% extends "area_analysis_layout.html" %}
+{# Configurações do SiSGeo · Contratos padrão: a versão em uso de cada tipo de cessão, o rascunho e o histórico de versões.
+   Tudo montado por sisgeo_configuracoes_contratos.js a partir de cfg. #}
+{% block title %}{{ title }}{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_configuracoes_contratos.css') }}?v=1">{% endblock %}
+{% block body_class %} ax-rola{% endblock %}
+{% block content %}
+<div class="cfc" data-cfc data-csrf="{{ csrf_token }}">
+    <noscript><p style="padding:24px">Para ver os contratos padrão, ative o JavaScript do navegador.</p></noscript>
+</div>
+<script type="application/json" data-cfc-data>{{ cfg|tojson }}</script>
+{% endblock %}
+{% block scripts_extra %}<script src="{{ url_for('static', path='js/sisgeo_configuracoes_contratos.js') }}?v=1" defer></script>{% endblock %}

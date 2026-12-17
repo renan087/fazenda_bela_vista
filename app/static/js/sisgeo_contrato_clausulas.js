@@ -33,6 +33,7 @@
   const sig = (items) => JSON.stringify(items.map((c) => ({ key: c.key, title: c.title, paras: c.paras })));
   const plain = (t) => String(t || '').replace(/\[\[([a-z_]+)\]\]/g, (m, k) => P.values[k] || '');
   const ro = () => P.cession.status === 'assinado';
+  const tpl = () => P.mode === 'template';
 
   const S = { items: clone(P.clauses), saved: sig(P.clauses), past: [], future: [], drag: null, over: null, moving: null, sheet: null, menuKey: null,
     flash: null, toast: null, q: '', top: false, busy: false };
@@ -133,7 +134,7 @@
   const palette = () => `<aside class="ccl-pal" aria-label="Cláusulas modelo">
       <div><h2>Cláusulas modelo</h2><p class="ccl-pal-p">Arraste para dentro do documento, onde quiser. Ou use o + para pôr no fim.</p></div>
       <label class="ccl-search">${ic('search', 18, 2)}<input type="search" data-q value="${esc(S.q)}" placeholder="Procurar cláusula" aria-label="Procurar cláusula"></label>
-      <div class="ccl-cap">Modelo do SiSGeo · ${esc(P.cession.kind_label)}</div>
+      <div class="ccl-cap">${esc(P.base_label || `Modelo do SiSGeo · ${P.cession.kind_label}`)}</div>
       ${P.model.map((m) => palItem(`model:${m.key}`, m.title, plain(m.paras[0]))).join('')}
       <div class="ccl-cap">Minhas cláusulas <span>da sua empresa</span></div>
       ${P.mine.length ? P.mine.map((m) => palItem(`mine:${m.id}`, m.title, plain(m.paras[0]))).join('') : '<p class="ccl-vz">Nenhuma ainda. Ao escrever uma cláusula, marque “Guardar em Minhas cláusulas” para usar em outros contratos.</p>'}
@@ -179,7 +180,7 @@
   const doc = () => {
     const d = P.doc;
     return `<article class="ccl-doc" data-doc aria-label="Documento do contrato">
-      <div class="ccl-doc-t">${esc(P.cession.title)}</div><div class="ccl-doc-rule"></div>
+      <div class="ccl-doc-t">${esc(P.cession.doc_title || P.cession.title)}</div><div class="ccl-doc-rule"></div>
       ${fixed()}<p class="ccl-p ccl-intro">${esc(d.intro)}</p>
       <div data-list>${list()}</div>
       <div class="ccl-end"><div class="ccl-lock" style="margin:0">${ic('lock', 15, 2)}Sempre no fim do contrato</div>
@@ -195,19 +196,21 @@
     const movingItem = S.moving ? fresh(S.moving) : null;
     root.classList.toggle('ccl-ro', ro());
     root.innerHTML = `<header class="ccl-top">
-        <a class="ccl-back" href="${esc(c.back)}" data-back aria-label="Voltar para Contratos">${ic('back', 20, 2)}</a>
-        <div class="ccl-name"><small>Contratos de ${esc(c.lessee)} · ${esc(c.property)}</small><div class="ccl-name-r"><h1>${esc(c.title)}</h1>${pill()}</div></div>
+        <a class="ccl-back" href="${esc(c.back)}" data-back aria-label="${tpl() ? 'Voltar para Configurações' : 'Voltar para Contratos'}">${ic('back', 20, 2)}</a>
+        <div class="ccl-name"><small>${esc(c.subtitle || `Contratos de ${c.lessee} · ${c.property}`)}</small><div class="ccl-name-r"><h1>${esc(c.title)}</h1>${pill()}</div></div>
         ${dirty ? '<span class="ccl-dirty"><i></i>Alterações não salvas</span>' : ''}
         <div class="ccl-acts">
           ${ro() ? '' : `<button type="button" class="ccl-ib" data-undo aria-label="Desfazer" title="Desfazer (Ctrl+Z)"${S.past.length ? '' : ' disabled'}>${ic('undo', 19, 2)}</button>`}
           <div class="ccl-menu"><button type="button" class="ccl-ib" data-top aria-haspopup="menu" aria-expanded="${S.top}" aria-label="Mais ações">${ic('dots', 20, 3)}</button>
             ${S.top ? `<div class="ccl-menu-p" role="menu"><button type="button" role="menuitem" data-preview>${ic('eye')}Ver como fica no PDF</button>${ro() ? '' : `<button type="button" role="menuitem" data-reset>${ic('reset')}Voltar às cláusulas do modelo</button>`}</div>` : ''}</div>
           <button type="button" class="ccl-btn ccl-hide-m" data-preview>${ic('eye')}Ver como fica no PDF</button>
-          ${ro() ? '' : `<button type="button" class="ccl-btn is-primary" data-save${S.busy ? ' disabled' : ''}>${ic('ok', 18, 2.2)}${S.busy ? 'Salvando…' : 'Salvar'}</button>`}
+          ${ro() ? '' : tpl() ? `<button type="button" class="ccl-btn" data-save${S.busy ? ' disabled' : ''}>${S.busy ? 'Salvando…' : 'Salvar rascunho'}</button><button type="button" class="ccl-btn is-primary" data-approve${S.busy ? ' disabled' : ''}>${ic('ok', 18, 2.2)}<span class="ccl-hide-m">Aprovar como padrão</span><span class="ccl-show-m">Aprovar</span></button>`
+            : `<button type="button" class="ccl-btn is-primary" data-save${S.busy ? ' disabled' : ''}>${ic('ok', 18, 2.2)}${S.busy ? 'Salvando…' : 'Salvar'}</button>`}
         </div></header>
       <div class="ccl-body">${ro() ? '' : palette()}
         <main class="ccl-main">
           ${ro() ? `<div class="ccl-tip is-warn">${ic('lock', 18, 2)}<span>Este contrato já está assinado, então as cláusulas não mudam mais. Para um contrato novo, use Renovar o contrato na aba Contratos.</span></div>`
+            : tpl() ? `<div class="ccl-tip">${ic('info', 18, 2)}<span>Este é o <b>contrato padrão</b>: a base de todo contrato de ${esc(c.kind_label.toLowerCase())} novo. <span class="ccl-tok">Trechos em verde</span> são dados de exemplo; em cada contrato viram os dados do cadastro. O rascunho só vale depois de aprovado.</span></div>`
             : `<div class="ccl-tip">${ic('info', 18, 2)}<span>A numeração das cláusulas e dos parágrafos se ajusta sozinha. <span class="ccl-tok">Trechos em verde</span> vêm do cadastro e mudam com ele.</span></div>`}
           ${c.status === 'emitido' ? `<div class="ccl-tip is-warn">${ic('info', 18, 2)}<span>Este contrato já foi emitido. Se você salvar mudanças, ele volta para Rascunho e precisa ser conferido e emitido de novo.</span></div>` : ''}
           ${movingItem ? `<div class="ccl-moving" role="status"><span>Onde <b>${esc(movingItem.title)}</b> deve ficar? Toque em “Pôr aqui”.</span><button type="button" data-cancel>Cancelar</button></div>` : ''}
@@ -377,7 +380,7 @@
         <p style="font-size:12px">Com um só parágrafo além do texto principal, ele vira “Parágrafo único”. Os nomes se ajustam sozinhos. Enter cria um parágrafo novo.</p>
         ${model && c.edited ? `<button type="button" class="ccl-btn" data-model style="align-self:flex-start">${ic('reset')}Voltar ao texto do modelo</button>` : ''}
         <label class="ccl-keep"><span class="dt-chk"><input type="checkbox" class="dt-check" data-keep${c ? '' : ' checked'}></span><span><b>Guardar em Minhas cláusulas</b><small>Fica na coluna da esquerda para usar em outros contratos.</small></span></label>
-        <p class="ccl-note">${ic('info', 16, 2)}<span>${model ? 'A mudança vale só para este contrato. A cláusula modelo do SiSGeo continua igual.' : 'Depois de pronta, arraste para o lugar certo.'}</span></p>
+        <p class="ccl-note">${ic('info', 16, 2)}<span>${model ? (tpl() ? 'A mudança entra na nova versão do contrato padrão quando ela for aprovada.' : 'A mudança vale só para este contrato. A cláusula modelo continua igual.') : 'Depois de pronta, arraste para o lugar certo.'}</span></p>
         <p class="ccl-note" data-dlg-err role="alert" hidden style="color:#B42318"></p>
       </div>
       <footer class="ccl-dlg-f"><button type="button" class="ccl-btn" data-dlg-close>Cancelar</button><button type="button" class="ccl-btn is-primary" data-dlg-ok>${ic('ok', 18, 2.2)}Pronto</button></footer></div>`;
@@ -508,7 +511,7 @@
     if (S.busy) return;
     S.busy = true;
     render();
-    const out = await post(`/sisgeo/cessoes/${P.cession.id}/clausulas/salvar`, { clauses: payload() });
+    const out = await post(P.urls.save, { clauses: payload() });
     S.busy = false;
     if (!out.ok) { say(out.message || 'Não consegui salvar agora.', false, true); return; }
     P = out.data;
@@ -516,12 +519,39 @@
     S.saved = sig(S.items);
     S.past = [];
     S.future = [];
+    if (tpl()) { say('Rascunho salvo. Ele só vale depois de aprovado.', false); return; }
     say(out.reopened ? 'Cláusulas salvas. O contrato voltou para Rascunho: confira e emita de novo.' : 'Cláusulas salvas. O PDF já sai com elas.', false);
+  };
+  const approve = () => {
+    const layer = root.querySelector('[data-layer]');
+    dlgBack = document.activeElement;
+    const n = P.cession.number;
+    layer.innerHTML = `<div data-cf><div class="ccl-shade" data-dlg-close></div><div class="ccl-dlg is-sm" role="dialog" aria-modal="true" aria-labelledby="ccl-ap-t" data-dlg>
+      <header class="ccl-dlg-h"><div><h2 id="ccl-ap-t">Aprovar a versão ${n} como contrato padrão?</h2><p>Ela passa a ser a base dos contratos de ${esc(P.cession.kind_label.toLowerCase())} novos. A versão em uso vai para o histórico e pode voltar a ser usada quando quiser.</p></div><button type="button" class="ccl-ib" data-dlg-close aria-label="Fechar">${ic('x', 18, 2)}</button></header>
+      <div class="ccl-dlg-b"><label class="ccl-field"><span>O que mudou <em style="font-style:normal;font-weight:400;color:#7A857E">(opcional, aparece no histórico)</em></span>
+        <textarea maxlength="300" rows="3" data-ap-note placeholder="Ex.: Cláusula nova de cercas e porteiras."></textarea></label>
+        <p class="ccl-note">${ic('info', 16, 2)}<span>Contratos em rascunho que seguem o padrão, sem cláusulas mudadas, passam a usar esta versão. Contratos emitidos, assinados ou editados não mudam.</span></p></div>
+      <footer class="ccl-dlg-f"><button type="button" class="ccl-btn" data-dlg-close>Cancelar</button><button type="button" class="ccl-btn is-primary" data-cf-ok>${ic('ok', 18, 2.2)}Aprovar versão ${n}</button></footer></div></div>`;
+    const box = layer.querySelector('[data-cf]');
+    box.querySelector('[data-ap-note]').focus();
+    box.addEventListener('click', async (e) => {
+      if (e.target.closest('[data-dlg-close]')) { closeDialog(); return; }
+      const ok = e.target.closest('[data-cf-ok]');
+      if (!ok || S.busy) return;
+      S.busy = true;
+      ok.disabled = true;
+      ok.textContent = 'Aprovando…';
+      const out = await post(P.urls.approve, { clauses: payload(), note: box.querySelector('[data-ap-note]').value });
+      S.busy = false;
+      if (!out.ok) { ok.disabled = false; ok.textContent = 'Tentar de novo'; say(out.message || 'Não consegui aprovar agora.', false, true); return; }
+      S.saved = sig(S.items);
+      location.href = P.cession.back;
+    });
   };
   const preview = () => {
     const f = document.createElement('form');
     f.method = 'post';
-    f.action = `/sisgeo/cessoes/${P.cession.id}/clausulas/previa`;
+    f.action = P.urls.preview;
     f.target = '_blank';
     [['csrf_token', csrf], ['clauses', payload()]].forEach(([n, v]) => { const i = document.createElement('input'); i.type = 'hidden'; i.name = n; i.value = v; f.append(i); });
     document.body.append(f);
@@ -544,7 +574,8 @@
     if (S.top) S.top = false;
     if ('undo' in d) { undo(); return; }
     if ('preview' in d) { render(); preview(); return; }
-    if ('reset' in d) { commit(P.model.map((m) => ({ ...clone(m), edited: false, mine: false })), 'O contrato voltou às cláusulas do modelo do SiSGeo.', null); return; }
+    if ('reset' in d) { commit(P.model.map((m) => ({ ...clone(m), edited: false, mine: false })), tpl() ? 'O rascunho voltou ao texto do modelo do SiSGeo.' : 'O contrato voltou às cláusulas do contrato padrão.', null); return; }
+    if ('approve' in d) { approve(); return; }
     if ('save' in d) {
       if (P.cession.status === 'emitido') confirmBox('Salvar e voltar para rascunho?', 'Este contrato já foi emitido. Ao salvar as cláusulas novas, ele volta para Rascunho e precisa ser conferido e emitido de novo. O PDF antigo deixa de valer.', 'Salvar mesmo assim', save);
       else save();
