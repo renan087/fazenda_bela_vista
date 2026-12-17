@@ -56,6 +56,22 @@
       input.value = nf(v, d);
     });
   };
+  // troca só o que mudou, sem recriar a tela (nada pisca, o foco e a rolagem ficam); data-key diferente recria o bloco
+  const morph = (a, b) => {
+    const ac = [...a.childNodes], bc = [...b.childNodes];
+    bc.forEach((nb, i) => {
+      const na = ac[i];
+      if (!na) { a.appendChild(nb); return; }
+      if (na.nodeType !== nb.nodeType || na.nodeName !== nb.nodeName || (na.nodeType === 1 && na.getAttribute('data-key') !== nb.getAttribute('data-key'))) { a.replaceChild(nb, na); return; }
+      if (na.nodeType !== 1) { if (na.nodeValue !== nb.nodeValue) na.nodeValue = nb.nodeValue; return; }
+      [...na.attributes].forEach((at) => { if (!nb.hasAttribute(at.name)) na.removeAttribute(at.name); });
+      [...nb.attributes].forEach((at) => { if (na.getAttribute(at.name) !== at.value) na.setAttribute(at.name, at.value); });
+      if (na.tagName === 'INPUT' || na.tagName === 'TEXTAREA') { if (na !== document.activeElement && na.value !== nb.value) na.value = nb.value; return; }
+      morph(na, nb);
+    });
+    for (let i = ac.length - 1; i >= bc.length; i -= 1) a.removeChild(ac[i]);
+  };
+  const paint = (el, html) => { const t = document.createElement(el.tagName); t.innerHTML = html; morph(el, t); };
   const parseDec = (s) => { const t = String(s || '').replace(/\./g, '').replace(',', '.'); const v = parseFloat(t); return isFinite(v) ? v : null; };
   // o que falta no cadastro: primeiro a unidade da produção, depois os outros grupos obrigatórios
   const cadFalta = (sim, f) => {
@@ -299,17 +315,12 @@
       const ok = podeSeguir();
       const rc = sim && sim.receita;
       const nota = S.passo === 3 && sim && sim.rebanho && !sim.fora_do_pasto ? `<p class="pr-mfn">${ic('info', 15, 2)}<span>Marcamos os imóveis onde estão os animais do cliente e a área que cada um cede. A produção precisa de pasto para <b>${nf(sim.rebanho.ua)} UA</b> (UA = unidade animal, um boi de 450 kg). Quantas UA cada hectare sustenta vem da análise dos pastos de cada imóvel.</span></p>` : '';
-      const scroll = m.mo.querySelector('.pr-wc');
-      const top = scroll && scroll.dataset.p === String(S.passo) ? scroll.scrollTop : 0;
-      m.mo.innerHTML = `<div class="pr-mh"><div><h2>${S.id ? 'Editar produção' : 'Nova produção'} · pecuária</h2><p>${subs[S.passo - 1]}</p></div><button type="button" class="pr-ib" data-pr-x aria-label="Fechar">${ic('x', 20)}</button></div>
+      paint(m.mo, `<div class="pr-mh"><div><h2>${S.id ? 'Editar produção' : 'Nova produção'} · pecuária</h2><p>${subs[S.passo - 1]}</p></div><button type="button" class="pr-ib" data-pr-x aria-label="Fechar">${ic('x', 20)}</button></div>
         <ol class="pr-stp" aria-label="Passos">${stp}</ol>
-        <div class="pr-wg"><div class="pr-wc" data-p="${S.passo}">${body}</div><aside class="pr-rs ${S.rsm ? 'aberto' : ''}" aria-label="Resumo da produção" aria-live="polite">${resumo()}</aside></div>
+        <div class="pr-wg"><div class="pr-wc" data-key="p${S.passo}">${body}</div><aside class="pr-rs ${S.rsm ? 'aberto' : ''}" aria-label="Resumo da produção" aria-live="polite">${resumo()}</aside></div>
         <div class="pr-rsm"><span>Receita líquida <b>${rc && S.n > 0 && S.forma ? brl(rc.liquida) : '—'}</b></span><button type="button" class="pr-btn sm" data-rsm>${S.rsm ? 'Fechar resumo' : 'Ver resumo'}</button></div>
-        <div class="pr-mf">${nota}<button type="button" class="pr-btn" data-volta>${S.passo === 1 ? 'Cancelar' : 'Voltar'}</button><button type="button" class="pr-btn is-primary ${ok ? '' : 'off'}" aria-disabled="${!ok}" data-segue>${S.passo < 4 ? 'Continuar' : S.busy ? 'Gravando…' : S.id ? 'Gravar alterações' : 'Confirmar produção'}</button></div>`;
-      const wc = m.mo.querySelector('.pr-wc');
-      if (wc) wc.scrollTop = top;
-      m.mo.querySelectorAll('[data-pr-x]').forEach((b) => b.addEventListener('click', close));
-      bind();
+        <div class="pr-mf">${nota}<button type="button" class="pr-btn" data-volta>${S.passo === 1 ? 'Cancelar' : 'Voltar'}</button><button type="button" class="pr-btn is-primary ${ok ? '' : 'off'}" aria-disabled="${!ok}" data-segue>${S.passo < 4 ? 'Continuar' : S.busy ? 'Gravando…' : S.id ? 'Gravar alterações' : 'Confirmar produção'}</button></div>`);
+      m.mo.querySelectorAll('[data-ha]').forEach((input) => { if (!input.prMask) { maskDec(input, 2); input.prMask = true; } });
     };
     const close = () => { if (m) { m.close(); m = null; } };
     const syncForm = () => {
@@ -319,53 +330,38 @@
         if (k && !S.nTocado) { const f = formOf(k); S.n = f ? f.qtd : S.n; }
       }
     };
-    const bind = () => {
-      const q = (sel) => m.mo.querySelectorAll(sel);
-      q('[data-ano]').forEach((b) => b.addEventListener('click', () => { const a = +b.dataset.ano; set({ ano: a, ini: `01/01/${a}`, fim: `31/12/${a}` }); }));
-      const dt = (input, key) => input && input.addEventListener('change', () => { const v = input.value.trim(); if (/^\d{2}\/\d{2}\/\d{4}$/.test(v)) set({ [key]: v }); else { toast('Escreva a data como 01/01/' + S.ano + '.', 'er'); input.value = S[key]; } });
-      dt(m.mo.querySelector('[data-ini]'), 'ini');
-      dt(m.mo.querySelector('[data-fim]'), 'fim');
-      q('[data-ini],[data-fim]').forEach((input) => input.addEventListener('input', () => {
-        const d = input.value.replace(/\D/g, '').slice(0, 8);
-        input.value = d.length > 4 ? `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}` : d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d;
-      }));
-      q('[data-atv]').forEach((b) => b.addEventListener('click', () => { S.atv = b.dataset.atv; if (S.atv === 'corte' && !S.fs) S.fs = 'cre'; syncForm(); render(); refresh(); }));
-      q('[data-fase]').forEach((b) => b.addEventListener('click', () => {
-        const k = b.dataset.fase;
+    // um ouvinte só para a janela toda: os elementos ficam entre um desenho e outro e não acumulam cliques
+    const cur = () => (sim.imoveis || []).filter((v) => v.on).map((v) => ({ id: v.id, ha: S.digitado[v.id] != null ? S.digitado[v.id] : null }));
+    const onClick = async (e) => {
+      const b = e.target.closest('button');
+      if (!b || !m || !m.mo.contains(b)) return;
+      const d = b.dataset;
+      if ('prX' in d) { close(); return; }
+      if (d.ano) { const a = +d.ano; set({ ano: a, ini: `01/01/${a}`, fim: `31/12/${a}` }); return; }
+      if (d.atv) { S.atv = d.atv; if (S.atv === 'corte' && !S.fs) S.fs = 'cre'; syncForm(); render(); refresh(); return; }
+      if (d.fase) {
+        const k = d.fase;
         let n = ['c', 'r', 'e'].filter((z) => (z === k ? !S.fs.includes(z) : S.fs.includes(z))).join('');
         if (n === 'ce') n = 'cre'; // quem faz cria e engorda também faz a recria
-        S.fs = n; syncForm(); render(); refresh();
-      }));
-      q('[data-nv]').forEach((b) => b.addEventListener('click', () => set({ nv: b.dataset.nv })));
-      q('[data-mo]').forEach((b) => b.addEventListener('click', () => set({ mo: b.dataset.mo })));
-      q('[data-sx]').forEach((b) => b.addEventListener('click', () => { S.sx = b.dataset.sx; syncForm(); render(); refresh(); }));
-      q('[data-lc]').forEach((b) => b.addEventListener('click', () => { S.lc = b.dataset.lc; syncForm(); render(); refresh(); }));
-      const qn = m.mo.querySelector('[data-qtd]');
-      if (qn) {
-        qn.addEventListener('input', () => { qn.value = qn.value.replace(/\D/g, '').slice(0, 6); S.n = parseInt(qn.value || '0', 10); S.nTocado = true; refresh(); m.mo.querySelector('.pr-rs').innerHTML = resumo(); const sg = m.mo.querySelector('[data-segue]'); const ok = podeSeguir(); sg.classList.toggle('off', !ok); sg.setAttribute('aria-disabled', String(!ok)); });
+        S.fs = n; syncForm(); render(); refresh(); return;
       }
-      m.mo.querySelector('[data-menos]')?.addEventListener('click', () => set({ n: Math.max(1, (S.n || 1) - 1), nTocado: true }));
-      m.mo.querySelector('[data-mais]')?.addEventListener('click', () => set({ n: (S.n || 0) + 1, nTocado: true }));
-      q('[data-im]').forEach((b) => b.addEventListener('click', () => {
-        const id = +b.dataset.im;
-        const cur = (sim.imoveis || []).filter((v) => v.on).map((v) => ({ id: v.id, ha: S.digitado[v.id] != null ? S.digitado[v.id] : null }));
-        const has = cur.some((v) => v.id === id);
+      if (d.nv) { set({ nv: d.nv }); return; }
+      if (d.mo) { set({ mo: d.mo }); return; }
+      if (d.sx) { S.sx = d.sx; syncForm(); render(); refresh(); return; }
+      if (d.lc) { S.lc = d.lc; syncForm(); render(); refresh(); return; }
+      if ('menos' in d || 'mais' in d) {
+        set({ n: 'mais' in d ? (S.n || 0) + 1 : Math.max(1, (S.n || 1) - 1), nTocado: true });
+        const qi = m.mo.querySelector('[data-qtd]'); if (qi) qi.value = S.n; // o campo pode estar com o cursor
+        return;
+      }
+      if (d.im) {
+        const id = +d.im, now = cur(), has = now.some((v) => v.id === id);
         delete S.digitado[id];
-        set({ imoveis: has ? cur.filter((v) => v.id !== id) : cur.concat([{ id, ha: null }]) });
-      }));
-      q('[data-ha]').forEach((input) => {
-        maskDec(input, 2);
-        input.addEventListener('change', () => {
-          const id = +input.dataset.ha;
-          const v = parseDec(input.value);
-          if (v == null) delete S.digitado[id]; else S.digitado[id] = v;
-          const cur = (sim.imoveis || []).filter((x) => x.on).map((x) => ({ id: x.id, ha: S.digitado[x.id] != null ? S.digitado[x.id] : null }));
-          set({ imoveis: cur });
-        });
-      });
-      m.mo.querySelector('[data-rsm]')?.addEventListener('click', () => set({ rsm: !S.rsm }, false));
-      m.mo.querySelector('[data-volta]').addEventListener('click', () => { if (S.passo === 1) close(); else set({ passo: S.passo - 1, rsm: false }, false); });
-      m.mo.querySelector('[data-segue]').addEventListener('click', async () => {
+        set({ imoveis: has ? now.filter((v) => v.id !== id) : now.concat([{ id, ha: null }]) }); return;
+      }
+      if ('rsm' in d) { set({ rsm: !S.rsm }, false); return; }
+      if ('volta' in d) { if (S.passo === 1) close(); else set({ passo: S.passo - 1, rsm: false }, false); return; }
+      if ('segue' in d) {
         if (!podeSeguir()) {
           if (S.passo === 1) toast('Marque ao menos uma fase da exploração.', 'er');
           else if (S.passo === 2) toast('Informe a quantidade.', 'er');
@@ -373,12 +369,32 @@
           return;
         }
         if (S.passo < 4) { set({ passo: S.passo + 1, rsm: false }, false); return; }
+        if (S.busy) return;
         set({ busy: true }, false);
         const r = await post(`${base}/salvar`, { dados: payload(), producao: S.id ? String(S.id) : null });
         if (!r.ok) { set({ busy: false }, false); toast(r.message || 'Não consegui gravar.', 'er'); return; }
         toast(r.message || 'Produção gravada.');
         window.location.href = r.url;
-      });
+      }
+    };
+    const onInput = (e) => {
+      const t = e.target;
+      if ('ini' in t.dataset || 'fim' in t.dataset) {
+        const d = t.value.replace(/\D/g, '').slice(0, 8);
+        t.value = d.length > 4 ? `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}` : d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d;
+      } else if ('qtd' in t.dataset) {
+        t.value = t.value.replace(/\D/g, '').slice(0, 6); S.n = parseInt(t.value || '0', 10); S.nTocado = true; render(); refresh();
+      }
+    };
+    const onChange = (e) => {
+      const t = e.target;
+      const key = 'ini' in t.dataset ? 'ini' : 'fim' in t.dataset ? 'fim' : null;
+      if (key) { const v = t.value.trim(); if (/^\d{2}\/\d{2}\/\d{4}$/.test(v)) set({ [key]: v }); else { toast('Escreva a data como 01/01/' + S.ano + '.', 'er'); t.value = S[key]; } return; }
+      if (t.dataset.ha) {
+        const id = +t.dataset.ha, v = parseDec(t.value);
+        if (v == null) delete S.digitado[id]; else S.digitado[id] = v;
+        set({ imoveis: cur() });
+      }
     };
     const open = (prod) => {
       const atual = anoAtual();
@@ -391,6 +407,9 @@
       sim = null;
       m = openModal('', 'wz');
       m.ov.addEventListener('pr-close', () => { m = null; });
+      m.mo.addEventListener('click', onClick);
+      m.mo.addEventListener('input', onInput);
+      m.mo.addEventListener('change', onChange);
       render();
       refresh();
     };
@@ -457,7 +476,8 @@
         <section class="pr-cf"><header><h3>Imóveis usados</h3><small>${nf(p.ha, 1)} ha${sim.fora_do_pasto ? '' : ' · ' + nf(p.ua) + ' UA'}</small></header><ul class="pr-li">${p.imoveis.map((v) => `<li><span><b>${esc(v.t)}</b></span><em>${nf(v.ha, 1)} ha${sim.fora_do_pasto ? '' : ' · ' + nf(v.ua) + ' UA'}</em></li>`).join('')}</ul></section>`;
     };
     const draw = () => {
-      root.innerHTML = `<div class="pr-pg">
+      setTimeout(() => { root.dataset.vis = '1'; }, 0);
+      root.innerHTML = `<div class="pr-pg${root.dataset.vis ? ' ja' : ''}">
         <a class="pr-back" href="${base}">${ic('volta', 16, 2.2)}Produções</a>
         <div class="pr-head"><div><h1>${esc(p.forma)} · ${p.ano}</h1><p>${pl(p.quantidade, p.unidade, p.unidades)} · ${esc(p.imoveis.map((i) => i.t).join(' e '))} · ciclo de ${esc(p.inicio)} a ${esc(p.fim)}</p>
           <span class="pr-st ${p.obtida ? '' : 'az'}">${p.obtida ? 'Produção obtida · ciclo fechado' : 'Produção prevista · ciclo em andamento'}</span></div>
@@ -495,7 +515,8 @@
     let busy = false;
     const draw = () => {
       const next = Math.max(...D.anos.map(Number)) + 1;
-      root.innerHTML = `<div class="pr-pg">
+      setTimeout(() => { root.dataset.vis = '1'; }, 0);
+      root.innerHTML = `<div class="pr-pg${root.dataset.vis ? ' ja' : ''}">
         <div class="pr-head"><div class="pr-ht"><span class="pr-hic">${ic('cfg', 24, 1.8)}</span><div><small>Empresa · Configurações</small><h1>Planilhas de custo e receita</h1></div></div>
           <div class="pr-ha2"><button type="button" class="pr-btn" data-novo-ano>${ic('mais', 17, 2.2)}Preços de ${next}</button><button type="button" class="pr-btn is-primary" data-precos>${ic('lapis', 17)}Editar preços de ${esc(D.ano)}</button></div></div>
         <nav class="pr-tabs" aria-label="Seções das configurações"><a href="/sisgeo/configuracoes/contratos">${ic('doc', 17)}Contratos</a><span class="on" aria-current="page">${ic('planilha', 17)}Planilhas</span><span class="off">${ic('laudo', 17)}Laudos<u>Em breve</u></span><span class="off">${ic('casa', 17)}Dados da empresa<u>Em breve</u></span></nav>

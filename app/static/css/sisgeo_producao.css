@@ -9,6 +9,7 @@
 .pr h1,.pr h2,.pr h3,.pr h4,.pr-ov h2,.pr-ov h3,.pr-ov h4{margin:0}
 @keyframes prIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .pr-pg{max-width:1280px;margin:0 auto;padding:22px 32px 48px;display:flex;flex-direction:column;gap:16px;animation:prIn .25s ease both}
+.pr-pg.ja{animation:none}
 /* botões */
 .pr-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--pr-ln);background:#fff;color:var(--pr-ink);font-size:14px;font-weight:600;white-space:nowrap;text-decoration:none;transition:background-color .15s,border-color .15s,transform .1s}
 .pr-btn:hover{background:var(--pr-soft);border-color:#C9D2C6;color:var(--pr-ink)}
