@@ -8,6 +8,7 @@ A leitura da certidão e os dados públicos ficam guardados na avaliação só p
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date, datetime
 from typing import Any
 
@@ -31,6 +32,20 @@ def _digits(s: str) -> str:
     return "".join(c for c in str(s or "") if c.isdigit())
 
 
+def _cidade_uf(s: str) -> tuple[str, str]:
+    """"Planalto, BA", "Planalto - BA", "Planalto/BA" e "Planalto (BA)" → ("planalto", "ba")."""
+    m = re.match(r"\s*(.+?)\s*(?:[-–/,(]\s*([A-Za-z]{2})\s*\)?)?\s*$", s or "")
+    return (_norm(m.group(1)), (m.group(2) or "").lower()) if m else ("", "")
+
+
+def _mesmo_municipio(cadastro: str, certidao: str) -> bool:
+    cid_a, uf_a = _cidade_uf(cadastro)
+    cid_b, uf_b = _cidade_uf(certidao)
+    if not cid_a or not cid_b:
+        return False
+    return (cid_a == cid_b or cid_a in cid_b) and (not uf_a or not uf_b or uf_a == uf_b)
+
+
 def compare(prop: Any, leitura: dict[str, Any] | None) -> list[dict[str, Any]]:
     """Cadastro × certidão. Situação: ok (confere), dv (diferente) ou "" (a certidão não trouxe)."""
     r = leitura or {}
@@ -43,8 +58,7 @@ def compare(prop: Any, leitura: dict[str, Any] | None) -> list[dict[str, Any]]:
     nome_c = r.get("denominacao", "")
     row("nome", "Nome do imóvel", prop.name or "", nome_c, bool(nome_c) and (_norm(nome_c) in _norm(prop.name) or _norm(prop.name) in _norm(nome_c)))
     mun_c = r.get("municipio", "")
-    cad_mun = _norm((prop.location or "").split("-")[0].split("/")[0])
-    row("municipio", "Município", prop.location or "", mun_c, bool(mun_c) and cad_mun != "" and cad_mun in _norm(mun_c))
+    row("municipio", "Município", prop.location or "", mun_c, bool(mun_c) and _mesmo_municipio(prop.location or "", mun_c))
     mat_c = r.get("matricula", "")
     row("matricula", "Matrícula", prop.registration or "", mat_c, bool(mat_c) and _digits(mat_c) in [_digits(x) for x in (prop.registration or "").replace(";", ",").split(",")])
     car_c = r.get("cartorio", "")

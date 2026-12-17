@@ -216,3 +216,19 @@ def test_municipio_achado_no_meio_do_endereco():
     hit = apd._city_seat("Fazenda Boa, zona rural, Carinhanha - BA")
     assert hit and hit[1] == "Carinhanha (BA)"
     assert apd._city_seat("Carinhanha, BA")[1] == "Carinhanha, BA"
+
+
+def test_municipio_com_uf_escrita_de_outro_jeito_confere():
+    from types import SimpleNamespace
+
+    from app.services import area_valuation_dados as avd
+
+    def situacao(cad: str, cert: str) -> str:
+        prop = SimpleNamespace(name="Fazenda Água Limpa", location=cad, registration="4321", registry_office="", declared_area_ha=48.5, area_ha=48.5)
+        rows = avd.compare(prop, {"municipio": cert, "matricula": "4.321", "area_ha": 48.5, "denominacao": "Fazenda Água Limpa"})
+        return next(r["situacao"] for r in rows if r["key"] == "municipio")
+
+    for cad in ("Piatã, BA", "Piatã - BA", "Piatã/BA", "Piatã (BA)", "Piatã"):
+        assert situacao(cad, "Piatã (BA)") == "ok", cad
+    assert situacao("Piatã, BA", "Piatã (MG)") == "dv"
+    assert situacao("Piatã, BA", "Abaíra (BA)") == "dv"

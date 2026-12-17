@@ -820,12 +820,20 @@ def _sem_faixa(pages: list[str]) -> list[str]:
 
 
 def _matricula(text: str) -> str:
-    """Número da matrícula: entre os citados, o que os atos repetem (R-1/M-4.321); senão o primeiro."""
-    cands = [m.group(1) for m in re.finditer(r"(?:MATR[IÍl1]CULA|\bMat\.)\s*(?:N[ºo°.]*|n[uú]mero)?\s*:?\s*(\d{1,3}(?:\.\d{3})+|\d{1,7})\b", text, F)]
-    if not cands:
-        return ""
-    nos_atos = {re.sub(r"\D", "", x) for x in re.findall(r"\b(?:R|AV)\s*[-.]?\s*\d{1,3}\s*[-/]\s*M?\s*[-.]?\s*(\d{1,3}(?:\.\d{3})+|\d{3,7})", text, re.I)}
-    return next((c for c in cands if re.sub(r"\D", "", c) in nos_atos), cands[0])
+    """Número da matrícula: entre os citados, o que os atos repetem (R-1/M-4.321); sem nenhum citado que bata, o número
+    que os atos repetem (a matrícula de um vizinho, "Mat. 2.508 | Fazenda...", nunca ganha dos atos); senão o primeiro.
+    O cabeçalho pode trazer o número na linha de baixo e entre traços ("MATRÍCULA\n- 2750 -")."""
+    cands = [m.group(1) for m in re.finditer(r"(?:MATR[IÍl1]CULA|\bMat\.)\s*(?:N[ºo°.]*|n[uú]mero)?\s*:?[\s\-–—]*(\d{1,3}(?:\.\d{3})+|\d{1,7})\b", text, F)]
+    atos = [re.sub(r"\D", "", x) for x in re.findall(r"\b(?:R|AV)\s*[-.]?\s*\d{1,3}\s*[-/]\s*M?\s*[-.]?\s*(\d{1,3}(?:\.\d{3})+|\d{3,7})", text, re.I)]
+    nos_atos = set(atos)
+    achado = next((c for c in cands if re.sub(r"\D", "", c) in nos_atos), "")
+    if achado:
+        return achado
+    if atos:
+        mais = max(nos_atos, key=atos.count)
+        if atos.count(mais) >= 2 or not cands:
+            return _mat_fmt(mais)
+    return cands[0] if cands else ""
 
 
 def parse(pages: list[str], *, today: date | None = None) -> dict[str, Any]:

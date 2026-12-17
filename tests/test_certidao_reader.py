@@ -250,3 +250,21 @@ def test_livro_folha_e_data_do_registro_vao_para_o_cadastro():
                                parcels=[{"name": "", "registration": "10001", "book": "2-X", "sheet": "", "date": "", "office": "Cartório de Vila Serena"}])
     fill_registry_from_certidao(digitado, r)
     assert registry_fields(digitado) == {"registration_book": "2-X", "registration_sheet": "114", "registration_date": "14/03/2009"}
+
+
+def test_matricula_na_linha_de_baixo_entre_tracos_e_vizinho_com_matricula():
+    """Cabeçalho em caixas ("MATRÍCULA" e, embaixo, "- 4321 -") e memorial citando a matrícula do vizinho antes dos atos."""
+    texto = """LIVRO Nº 2 - REGISTRO GERAL
+REGISTRO DE IMÓVEIS DE PIATÃ - BA
+MATRÍCULA
+- 4321 -
+FICHA
+- 1 - FRENTE
+IMÓVEL: Fazenda Água Limpa, zona rural do município de Piatã, Estado da Bahia, com área de 48,5000 ha.
+deste, segue confrontando com CNS: 00.111-0 | Mat. 2508 | FAZENDA BOA ESPERANÇA, com azimute 90°00' e distância de 100,00 m;
+R.01-4.321 – Piatã, 12/03/1998 – COMPRA E VENDA. ADQUIRENTE: [pessoa].
+AV.02-4.321 – Piatã, 10/06/2022 – ALTERAÇÃO DE DENOMINAÇÃO.
+"""
+    assert cr.parse([texto])["matricula"] == "4321"
+    sem_cabecalho = texto.replace("MATRÍCULA\n- 4321 -\n", "")
+    assert cr.parse([sem_cabecalho])["matricula"] == "4.321"  # os atos repetem 4.321: o vizinho (2508) não ganha
