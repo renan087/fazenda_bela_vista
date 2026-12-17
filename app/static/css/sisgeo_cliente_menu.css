@@ -93,6 +93,7 @@
   .cm-pop::before{content:"";display:block;width:40px;height:4px;margin:2px auto 6px;border-radius:99px;background:#D5DCD3}
   .cm-pop-h .cm-x{display:grid}
   .cm-box.is-open>.cm-pop{transform:none}
+  .cm:has(.cm-box.is-open){z-index:1205} /* a gaveta fica dentro da barra: a barra sobe acima do véu (1200) */
   .cm-res{top:auto;left:0;right:0;bottom:0;width:100%;max-height:88vh;border-radius:20px 20px 0 0;transform:translateY(100%)}
 }
 .cm-eu-v{display:none}
