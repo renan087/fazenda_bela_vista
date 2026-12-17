@@ -137,3 +137,18 @@ def test_report_includes_productions_only_when_asked(cap):
     assert "PRODUÇÕES DE 2026 NESTE IMÓVEL" not in sem
     assert "PRODUÇÕES DE 2026 NESTE IMÓVEL" in com and "Cria" in com and "Média · familiar" in com
     assert "banco" not in com.lower() and "simulador" not in com.lower()
+
+
+def test_report_by_stocking_method_is_in_hectares(cap):
+    saved = cap.app.post(f"/sisgeo/clientes/{cap.client}/producao/salvar", data={"csrf_token": cap.csrf, "dados": json.dumps(
+        {"ano": 2026, "forma": "cria", "quantidade": 30, "inicio": "01/01/2026", "fim": "31/12/2026", "sistema": "ext"})})
+    assert saved.status_code == 200, saved.text
+    met = cap.post("calculo", dados={"cen": "emb", "sis": "ext", "met": "tab"})
+    assert met.status_code == 200 and met.json()["data"]["cap"]["metodo"] == "tab"
+    reply = cap.app.get(f"{cap.url}/1/laudo.pdf?ano=2026")
+    pdf = pypdfium2.PdfDocument(reply.content)
+    text = "\n".join(page.get_textpage().get_text_range() for page in pdf)
+    assert len(pdf) == 3 and "QUADRO EM HECTARES" in text and "Lotação por sistema de exploração" in text
+    assert "ocupam 24,0 ha" in text  # 30 vacas × 0,80 ha por vaca no extensivo
+    low = text.lower()
+    assert "tabela" not in low and "natureza do resultado" not in low and "banco" not in low

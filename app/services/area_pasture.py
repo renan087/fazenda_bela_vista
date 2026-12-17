@@ -386,11 +386,12 @@ def _table_view(db: Session, scope: Any, prods: list[dict], area: float) -> dict
         if not lk:
             continue
         n_here = p["qtd"] * p.get("parte", 1.0)  # produção dividida entre imóveis: a parte das cabeças que fica aqui
-        rows.append({"id": p["id"], "t": p["t"], "qtd": round(n_here), "un": p["un"], "uns": p["uns"], "sistema": lk["sistema"], "ua": lk["ua"],
+        rows.append({"id": p["id"], "forma": p["forma"], "sis": lk["sis"] if "sis" in lk else p["sis"], "uahas": dict(table[p["forma"]]["uaha"]), "t": p["t"], "qtd": round(n_here), "un": p["un"], "uns": p["uns"], "sistema": lk["sistema"], "ua": lk["ua"],
                      "uaha": lk["uaha"], "ha_cab": lk["ha"], "precisa": round(p["qtd"] * lk["ha"], 2), "ha": round(n_here * lk["ha"], 1), "outros": p["outros"]})
     used = sum(r["ha"] for r in rows)
+    cria = ht.lookup(db, scope, "cria", "ext", table) or {}
     return {"linhas": rows, "ha": used, "area": area, "livre": max(0.0, area - used), "falta": max(0.0, used - area),
-            "pct": (used / area * 100) if area else 0.0}
+            "pct": (used / area * 100) if area else 0.0, "cria_ha": cria.get("ha") or 0.0}
 
 
 def property_capacity(db: Session, scope: Any, prop_id: int) -> tuple[float | None, float]:

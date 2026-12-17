@@ -1,4 +1,5 @@
 """Laudo da capacidade dos pastos: 3 páginas A4 (resumo, pastos e rebanho, método e referências).
+Com o método de lotação por sistema de exploração, as mesmas 3 páginas saem em hectares (_draw_stocking).
 
 Mostra só a capacidade do ano: as contas de águas e seca, silagem e reserva ficam na tela do SiSGeo. O laudo é da empresa
 de assistência técnica e não cita banco, agente financeiro nem simulador.
@@ -44,13 +45,13 @@ def _kpis(d: _Laudo, items: list[tuple[str, str, str]]) -> None:
     d.y += h + 16
 
 
-def _bar(d: _Laudo, label: str, value: float, top: float, color: str) -> None:
+def _bar(d: _Laudo, label: str, value: float, top: float, color: str, unit: str = "UA") -> None:
     x0, w = LEFT + 150, WIDTH - 150 - 90
     d.p.text(LEFT, d.y + 13, label, 10.5, 500, INK)
     d.p.rect(x0, d.y + 3, w, 14, "#EEF1ED", radius=5)
     if top > 0 and value > 0:
         d.p.rect(x0, d.y + 3, max(6, w * min(1.0, value / top)), 14, color, radius=5)
-    d.p.text(RIGHT, d.y + 14, f"{nf(value)} UA", 10.5, 700, INK, align="right")
+    d.p.text(RIGHT, d.y + 14, f"{nf(value, 1)} ha" if unit == "ha" else f"{nf(value)} UA", 10.5, 700, INK, align="right")
     d.y += 26
 
 
@@ -85,6 +86,8 @@ def _map(data: dict) -> Any:
 
 
 def _draw(data: dict, total: int) -> tuple[bytes, int]:
+    if data["cap"].get("metodo") == "tab":
+        return _draw_stocking(data, total)
     c, prop, cl = data["cap"], data["property"], data["client"]
     t, reb = c["total"], c["rebanho"]
     head = {"logo": data.get("logo"), "name": data["company"].get("name", ""), "document": data["company"].get("document", ""), "city": data["company"].get("city", "")}
@@ -215,3 +218,179 @@ def _named(pastos: list[dict]) -> list[dict]:
     from app.services.area_pasture import CAPINS, STATES
 
     return [{**p, "capim_nome": CAPINS[p["cap"]][0], "estado_nome": STATES[p["est"]][0].capitalize()} for p in pastos]
+
+
+# ---------------------------------------------------------------- método da lotação por sistema de exploração (em hectares)
+# O laudo não cita a "tabela" da empresa: fala em lotação de referência e índices de referência.
+SYSTEMS = [("ext", "Extensivo"), ("semi", "Semi-intensivo"), ("int", "Intensivo")]
+STOCK_REFS = [REFERENCES[1].replace("[2]", "[1]"), REFERENCES[0].replace("[1]", "[2]")]
+
+
+def _grid(d: _Laudo, cols: list[tuple[str, float, str]], rows: list[list[str]], foot: list[list[str]] | None = None,
+          mark: list[int | None] | None = None, size: float = 10) -> None:
+    """Quadro com destaque verde numa célula por linha (o sistema da produção) e rodapé de várias linhas (total e pasto livre)."""
+    from app.services.area_report import _fit_text
+
+    unit = WIDTH / sum(w for _, w, _ in cols)
+    xs, x = [], LEFT
+    for _, w, _ in cols:
+        xs.append(x)
+        x += w * unit
+    row_h = size * 2.4
+
+    def line(vals: list[str], weight: int, color: str, bg: str | None = None, hl: int | None = None) -> None:
+        if bg:
+            d.p.rect(LEFT, d.y, WIDTH, row_h, bg)
+        if hl is not None:
+            d.p.rect(xs[hl], d.y, cols[hl][1] * unit, row_h, "#EEF3EB")
+        for i, t in enumerate(vals):
+            w, align = cols[i][1] * unit, cols[i][2]
+            bold = hl == i
+            t = _fit_text(t, size, 700 if bold else weight, w - 14)
+            y = d.y + row_h / 2 + size * 0.35
+            c = DARK if bold else color
+            if align == "right":
+                d.p.text(xs[i] + w - 7, y, t, size, 700 if bold else weight, c, align="right")
+            else:
+                d.p.text(xs[i] + 7, y, t, size, 700 if bold else weight, c)
+        d.y += row_h
+
+    d.need(row_h * (2 + min(len(rows), 3)))
+    line([t for t, _, _ in cols], 600, SUB, SOFT)
+    for i, r in enumerate(rows):
+        d.need(row_h)
+        line(r, 400, INK, hl=(mark[i] if mark else None))
+        d.p.line(LEFT, d.y, RIGHT, d.y, LINE)
+    for j, f in enumerate(foot or []):
+        d.need(row_h)
+        line(f, 700, DARK if j else INK, "#EEF3EB" if j else SOFT)
+    d.y += 12
+
+
+def _draw_stocking(data: dict, total: int) -> tuple[bytes, int]:
+    c, prop, cl = data["cap"], data["property"], data["client"]
+    T, P = c["tabela"], c["producoes"]
+    head = {"logo": data.get("logo"), "name": data["company"].get("name", ""), "document": data["company"].get("document", ""), "city": data["company"].get("city", "")}
+    d = _Laudo(total, f"Capacidade dos pastos · {prop['name']}", 0, head)
+    area, occ, free = T["area"], T["ha"], T["livre"]
+    ano = P["ano"]
+    sit = "obtida" if int(ano) < data["issued"].year else "prevista"
+    n = len(T["linhas"])
+    data_uso = c["analise"].get("data") or ""
+
+    # 1 · resumo
+    d.title("Capacidade de apascentamento")
+    d.p.text(LEFT, d.y + 2, f"Quanto pasto as produções do imóvel ocupam no ano · emitido em {data['issued'].strftime('%d/%m/%Y')}", 10.5, 400, SUB)
+    d.y += 18
+    d.kv([("Cliente", cl["name"], 2), ("CPF ou CNPJ", cl.get("document", ""), 1), ("Imóvel", prop["name"], 2), ("Município", prop.get("location", ""), 1),
+          ("Matrícula(s)", prop.get("registration", ""), 1), ("Área de pasto", f"{nf(area, 1)} ha", 1), ("Ano das produções", f"{ano} · {sit}", 1),
+          ("Método", "Lotação por sistema de exploração", 2), ("Data do estudo", long_date(data["issued"]), 1)])
+    d.need(96)
+    d.p.rect(LEFT, d.y, WIDTH, 84, DARK, radius=12)
+    d.p.text(LEFT + 20, d.y + 24, "CONCLUSÃO", 9.5, 600, "#C9DDBF", spacing=0.6)
+    if not n:
+        big, small = f"Nenhuma produção de {ano} ocupa o pasto do imóvel.", f"Os {nf(area, 1)} ha de pasto estão livres para as produções do cliente."
+    elif T["falta"] > 0:
+        big = f"As produções de {ano} pedem {nf(occ, 1)} ha e o imóvel tem {nf(area, 1)} ha de pasto."
+        small = f"Faltam {nf(T['falta'], 1)} ha de pasto. A área considera as cabeças, o rebanho que acompanha cada uma e a lotação do sistema."
+    else:
+        big = f"As produções de {ano} ocupam {nf(occ, 1)} ha dos {nf(area, 1)} ha de pasto do imóvel."
+        small = f"Ficam {nf(free, 1)} ha de pasto livre. A área considera as cabeças, o rebanho que acompanha cada uma e a lotação do sistema."
+    for size in (16, 15, 14, 13):
+        if len(_lines(big, size, 800, WIDTH - 40)) == 1:
+            break
+    d.p.text(LEFT + 20, d.y + 50, _lines(big, size, 800, WIDTH - 40)[0], size, 800, "#FFFFFF")
+    d.p.text(LEFT + 20, d.y + 70, _lines(small, 10.5, 400, WIDTH - 40)[0], 10.5, 400, "#DDE8D6")
+    d.y += 100
+    d.need(92)
+    _kpis(d, [("Pasto do imóvel", f"{nf(area, 1)} ha", "da análise de uso do solo"),
+              ("Ocupado pelas produções", f"{nf(occ, 1)} ha", f"{n} {'produção' if n == 1 else 'produções'} · {nf(T['pct'])}% do pasto"),
+              ("Pasto livre" if T["falta"] <= 0 else "Falta de pasto", f"{nf(free if T['falta'] <= 0 else T['falta'], 1)} ha",
+               "para outras produções" if T["falta"] <= 0 else "para as produções do ano")])
+    d.need(90)
+    d.heading(1, "Pasto do imóvel e pasto ocupado")
+    d.need(60)
+    top = max(area, occ)
+    _bar(d, "Pasto do imóvel", area, top, GREEN, "ha")
+    _bar(d, "Ocupado pelas produções", occ, top, LIGHT, "ha")
+    d.y += 8
+    d.heading(2, "Parecer")
+    if not n:
+        _numbered(d, 1, "Nenhuma produção usa o pasto do imóvel.", f"Não há produção de {ano} cadastrada para este imóvel.")
+    elif T["falta"] > 0:
+        _numbered(d, 1, "As produções passam do pasto do imóvel.", f"Elas pedem {nf(occ, 1)} ha e o imóvel tem {nf(area, 1)} ha de pasto.")
+        _numbered(d, 2, "É preciso ajustar.", f"Reduzir o rebanho, levar parte da produção para outro imóvel ou mudar o sistema de exploração para liberar {nf(T['falta'], 1)} ha.")
+    else:
+        _numbered(d, 1, f"As produções cabem no pasto do imóvel.", f"Elas ocupam {nf(T['pct'])}% dos {nf(area, 1)} ha de pasto.")
+        vacas = int(free / T["cria_ha"]) if T.get("cria_ha") else 0
+        if free >= 1 and vacas:
+            _numbered(d, 2, "Há espaço para crescer.", f"Os {nf(free, 1)} ha livres comportam mais {vacas} vacas de cria no sistema extensivo ({nf(T['cria_ha'], 2)} ha por vaca).")
+        else:
+            _numbered(d, 2, "O pasto está no limite.", "As produções do ano ocupam praticamente todo o pasto do imóvel.")
+    _numbered(d, 3, "Base do estudo.", f"Pastos medidos por análise de imagens de satélite{' em ' + data_uso if data_uso else ''} e área de cada produção "
+                                           "calculada pela lotação de referência do seu sistema de exploração (página 3).")
+
+    # 2 · pastos e quadro em hectares
+    _new_page(d)
+    d.heading(3, "Os pastos do imóvel")
+    img = _map(data)
+    if img is not None:
+        h = WIDTH * img.height / img.width
+        d.need(h + 10)
+        d.p.image(img, LEFT, d.y, WIDTH, h)
+        d.y += h + 12
+    d.table([("Pasto", 2.4, "left"), ("Capim", 2.8, "left"), ("Estado", 1.2, "left"), ("Área (ha)", 1.1, "right"), ("Do pasto", 1, "right")],
+            [[f"{i + 1}. {p['nome']}", p["capim_nome"], p["estado_nome"], nf(p["ha"], 1), f"{nf(p['ha'] / area * 100 if area else 0)}%"]
+             for i, p in enumerate(_named(c["pastos"]))], ["Total", "", "", nf(area, 1), "100%"])
+    d.heading(4, f"Quadro em hectares · produções de {ano}")
+    if n:
+        foot = [["Total ocupado pelas produções", "", "", "", "", "", nf(occ, 1)]]
+        foot.append([f"Pasto livre ({nf(area, 1)} − {nf(occ, 1)} ha)", "", "", "", "", "", nf(free, 1)] if T["falta"] <= 0
+                    else [f"Falta de pasto ({nf(occ, 1)} − {nf(area, 1)} ha)", "", "", "", "", "", nf(T["falta"], 1)])
+        _grid(d, [("Produção", 2.5, "left"), ("Sistema", 1.4, "left"), ("Cabeças", 1.2, "right"), ("UA por cabeça", 1.25, "right"), ("UA/ha", 0.8, "right"),
+                  ("ha por cabeça", 1.2, "right"), ("Pasto que ocupa (ha)", 1.65, "right")],
+              [[r["t"], r["sistema"], f"{nf(r['qtd'])} {r['un'] if r['qtd'] == 1 else r['uns']}", nf(r["ua"], 2), nf(r["uaha"], 1), nf(r["ha_cab"], 2), nf(r["ha"], 1)]
+               for r in T["linhas"]], foot)
+        d.note("Pasto que ocupa = cabeças × ha por cabeça. ha por cabeça = UA por cabeça ÷ UA/ha do sistema, arredondada para cima de 0,05 em 0,05."
+               + (" Produção dividida entre imóveis: entra só a parte das cabeças que fica neste imóvel." if any(r["outros"] for r in T["linhas"]) else ""))
+    else:
+        d.note(f"Nenhuma produção de {ano} cadastrada para este imóvel.")
+
+    # 3 · método e referências
+    _new_page(d)
+    d.heading(5, "Método")
+    d.para("A área de pasto de cada produção é calculada pela lotação de referência do seu sistema de exploração [1][2]. Cada unidade da produção, "
+           "como a vaca com o bezerro ou o boi magro, equivale a um número de UA. Cada hectare de pasto sustenta um número de UA, que cresce do "
+           "sistema extensivo ao intensivo. Uma UA é um animal de 450 kg de peso vivo.", 10.5)
+    d.need(40)
+    d.p.text((LEFT + RIGHT) / 2, d.y + 20, "Área = cabeças × (UA por cabeça ÷ UA/ha)", 15, 700, DARK, align="center")
+    d.y += 36
+    if n:
+        seen, rows, mark = set(), [], []
+        for r in T["linhas"]:
+            key = (r["forma"], r["sis"])
+            if key in seen:
+                continue
+            seen.add(key)
+            rows.append([r["t"], nf(r["ua"], 2)] + [nf(r["uahas"].get(k, 0), 1) for k, _ in SYSTEMS])
+            mark.append(2 + [k for k, _ in SYSTEMS].index(r["sis"]) if r["sis"] in dict(SYSTEMS) else None)
+        d.para("Índices de referência usados neste laudo", 10.5, INK, 600, gap=2)
+        _grid(d, [("Forma de exploração", 2.6, "left"), ("UA por cabeça", 1.3, "right")] + [(t, 1.2, "right") for _, t in SYSTEMS], rows, mark=mark)
+        d.note("UA/ha que o pasto sustenta em cada sistema. Em destaque, o sistema de exploração de cada produção.")
+    d.heading(6, "Referências")
+    for r in STOCK_REFS:
+        d.para(r, 9.5, SUB, gap=2)
+    tech = data.get("technician") or {}
+    d.need(100)
+    d.y += 44
+    half = (WIDTH - 40) / 2
+    for i, (name, sub) in enumerate([(tech.get("name") or "Responsável técnico", " · ".join(x for x in (tech.get("title", ""), tech.get("council", "")) if x)),
+                                     (data["company"].get("name") or "Empresa de assistência técnica", data["company"].get("document", ""))]):
+        x = LEFT + i * (half + 40)
+        d.p.line(x, d.y, x + half, d.y, "#9AA59E")
+        d.p.text(x + half / 2, d.y + 16, name, 11, 600, INK, align="center")
+        if sub:
+            d.p.text(x + half / 2, d.y + 31, sub, 9.5, 400, SUB, align="center")
+    d.y += 40
+    pdf = d.finish()
+    return pdf, d.page
