@@ -65,3 +65,25 @@ def test_scattered_crowns_require_open_field_and_conflicting_canopy(scene):
     forest = np.full(inside.shape, 0.1 if scene == "no_conflict" else 0.65)
     result = fields.scattered_tree_pasture(aux, inside, 10, forest)
     assert bool(result.any()) == (scene == "pasture")
+
+
+@pytest.mark.parametrize("mode", ["weak_rows", "smooth", "outside", "isolated"])
+def test_perennial_block_requires_interior_and_row_evidence(mode):
+    inside = np.ones((80, 90), bool)
+    orchard = np.zeros_like(inside)
+    orchard[10:70, 10:80] = True
+    orchard[25:48, 30:55] = False
+    if mode == "isolated":
+        orchard[:, 25:] = False
+    if mode == "outside":
+        inside[35, 42] = False
+    periodic = np.where(orchard, 0.04, 0.012).astype("float32")
+    texture = np.full(inside.shape, 0.05, "float32")
+    if mode == "smooth":
+        texture[25:48, 30:55] = 0.015
+    blocks = fields._orchard_blocks(
+        orchard, orchard.astype("float32"), periodic, texture, inside, 10
+    )
+    assert bool(blocks[35, 42]) == (mode == "weak_rows")
+    assert not blocks[10, 20]
+    assert not blocks[5, 42]

@@ -367,6 +367,41 @@ def _strip_interior(strips, inside, cell_m):
     return interior, margin
 
 
+def _orchard_blocks(orchard, perennial, periodic, texture, inside, cell_m):
+    """Reconstrói quadras com fileiras descontínuas a partir de talhões perenes vizinhos."""
+    seeds = orchard & (perennial > 0.4) & inside
+    blocks = np.zeros_like(inside)
+    contours = cv2.findContours(
+        seeds.astype("uint8"), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+    )[0]
+    for contour in contours:
+        box = cv2.minAreaRect(contour)
+        width, height = box[1]
+        if min(width, height) * cell_m < 100 or max(width, height) > 3 * min(
+            width, height
+        ):
+            continue
+        corners = cv2.boxPoints(box)
+        x, y, w, h = cv2.boundingRect(corners)
+        x, y = max(0, x), max(0, y)
+        region = np.s_[y : y + h, x : x + w]
+        polygon = np.zeros(seeds[region].shape, "uint8")
+        cv2.fillConvexPoly(polygon, np.rint(corners - [x, y]).astype("int32"), 1)
+        mask = polygon.astype(bool) & inside[region]
+        if np.count_nonzero(seeds[region] & mask) < 0.50 * width * height:
+            continue
+        blocks[region] |= mask
+    # O retângulo pode incluir pasto nas extremidades. Reserva uma faixa
+    # de transição de 50 m e exige textura e repetição locais no interior.
+    if not blocks.any():
+        return blocks
+    weak_rows = (periodic > 0.008) & (texture > 0.035)
+    support = cv2.blur(weak_rows.astype("float32"), (7, 7))
+    padded = np.pad(blocks.astype("uint8"), 1)
+    depth = cv2.distanceTransform(padded, cv2.DIST_L2, 5)[1:-1, 1:-1] * cell_m
+    return (depth > 50) & (support > 0.15) & (cv2.blur(texture, (5, 5)) > 0.035)
+
+
 def refine_irrigated_fields(aux, probs, shape, inside, cell_m, indices):
     """Ajusta os votos de uso apenas em cenas com pivô de cultivo anual corroborado."""
     pasture, annual = indices["pastagem"], indices["lavoura"]
@@ -435,7 +470,17 @@ def refine_irrigated_fields(aux, probs, shape, inside, cell_m, indices):
     grove = (orchard_density > 0.04) & (perennial > 0.25) & ~core
     crop &= ~grove | pivot
     grass &= ~grove | (boundary < 100)
-    for label, mask in ((pasture, grass & ~orchard & ~crop), (annual, crop)):
+    blocks = _orchard_blocks(
+        orchard, perennial, periodic, texture, inside & ~pivot & ~core, cell_m
+    )
+    blocks &= ~protected & (native < 0.5)
+    grass &= ~blocks
+    crop &= ~blocks
+    for label, mask in (
+        (indices["lavoura_perene"], blocks),
+        (pasture, grass & ~orchard & ~crop),
+        (annual, crop),
+    ):
         active = (mask & inside).ravel()
         probs[active] *= 0.10
         probs[active, label] += 0.90
