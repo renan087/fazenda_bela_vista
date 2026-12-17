@@ -151,6 +151,10 @@ def fill_registry_from_certidao(prop: AreaProperty, leitura: dict | None) -> boo
     if not prop.registry_office and r.get("cartorio"):
         prop.registry_office = _clean(r.get("cartorio"), 180)
         changed = True
+    conhecidas = {digits(x) for x in re.findall(r"\d[\d.]*", prop.registration or "")}
+    conhecidas |= {digits(p.get("registration")) for p in (prop.parcels or []) if isinstance(p, dict)}
+    if digits(mat) not in conhecidas:  # leitura não cria matrícula nova no imóvel: uma leitura errada virava 2ª matrícula no laudo
+        return changed
     data = str((r.get("transmissao") or {}).get("data") or "")
     return fill_registry(prop, registration=mat, book=str(r.get("livro") or ""), sheet=str(r.get("folha") or ""),
                          date=data if re.fullmatch(r"\d{2}/\d{2}/\d{4}", data) else "", office=str(r.get("cartorio") or "")) or changed
@@ -378,9 +382,10 @@ def delete_client(db: Session, org_id: int | None, client_id: Any) -> None:
     client = get_client(db, org_id, client_id)
     if client is None:
         raise AreaRecordError("Não achei esse cliente. Atualize a página.")
-    from app.services import area_client_files, area_livestock
+    from app.services import area_client_files, area_livestock, area_production
 
     area_livestock.delete_for_client(db, client.id)
+    area_production.delete_for_client(db, client.id)
     area_client_files.delete_for_client(db, client.id)
     db.delete(client)
 

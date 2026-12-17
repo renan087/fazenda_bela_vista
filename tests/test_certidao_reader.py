@@ -283,3 +283,19 @@ R.01-4.321 – Piatã, 12/03/2026 – COMPRA E VENDA. ADQUIRENTE: [pessoa].
     ]
     for av in jeitos:
         assert cr.parse([base + av])["denominacao"] == "Fazenda Água Limpa", av
+
+
+def test_leitura_com_outra_matricula_nao_vira_segunda_matricula_do_imovel():
+    """Uma certidão lida com o número errado (ex.: o do vizinho) não acrescenta matrícula ao cadastro nem ao laudo."""
+    from types import SimpleNamespace
+
+    from app.services.area_records import fill_registry_from_certidao
+
+    r = cr.parse([PROSA], today=date(2026, 12, 15))
+    imovel = SimpleNamespace(registration="2.750", registry_office="Cartório de Vila Serena",
+                             parcels=[{"name": "", "registration": "2.750", "book": "", "sheet": "", "date": "", "office": "Cartório de Vila Serena"}])
+    fill_registry_from_certidao(imovel, r)  # a leitura achou 10.001
+    assert [p["registration"] for p in imovel.parcels] == ["2.750"] and imovel.registration == "2.750"
+    sem_linhas = SimpleNamespace(registration="2750", registry_office="", parcels=None)
+    fill_registry_from_certidao(sem_linhas, r)
+    assert sem_linhas.parcels is None
