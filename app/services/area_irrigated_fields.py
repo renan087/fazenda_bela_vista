@@ -101,7 +101,9 @@ def _has_tracks(light, radial):
     core = radial < 0.9
     horizontal, vertical = gx[core], gy[core]
     energy = np.sum(horizontal**2 + vertical**2)
-    anisotropy = np.hypot(np.sum(horizontal**2 - vertical**2), 2 * np.sum(horizontal * vertical))
+    anisotropy = np.hypot(
+        np.sum(horizontal**2 - vertical**2), 2 * np.sum(horizontal * vertical)
+    )
     if energy == 0 or anisotropy > 0.75 * energy:
         return False
     angle = np.mod(np.arctan2(yy - yy.mean(), xx - xx.mean()), 2 * np.pi)
@@ -274,6 +276,47 @@ def _annual_strips(light, green, texture, detail, annual_core, inside, cell_m):
     return strips.astype(bool)
 
 
+def _strip_interior(strips, inside, cell_m):
+    """Estima a largura útil de cada conjunto alongado pela continuidade transversal."""
+    interior = np.zeros_like(inside)
+    margin = np.zeros_like(inside)
+    contours = cv2.findContours(
+        (strips & inside).astype("uint8"), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+    )[0]
+    for contour in contours:
+        center, (width, height), angle = cv2.minAreaRect(contour)
+        if min(width, height) < 3 or max(width, height) < 4 * min(width, height):
+            continue
+        if cv2.contourArea(contour) < 0.5 * width * height:
+            continue
+        theta = np.deg2rad(angle + (90 if height > width else 0))
+        x, y, w, h = cv2.boundingRect(contour)
+        region = np.s_[y : y + h, x : x + w]
+        yy, xx = np.ogrid[y : y + h, x : x + w]
+        along = (xx - center[0]) * np.cos(theta) + (yy - center[1]) * np.sin(theta)
+        across = (yy - center[1]) * np.cos(theta) - (xx - center[0]) * np.sin(theta)
+        bins = np.rint(across).astype(int)
+        bins -= bins.min()
+        valid = inside[region] & (np.abs(along) <= max(width, height) / 2)
+        footprint = np.zeros((h, w), "uint8")
+        cv2.drawContours(footprint, [contour], -1, 1, cv2.FILLED, offset=(-x, -y))
+        component = footprint.astype(bool) & strips[region]
+        total = np.bincount(bins[valid], minlength=bins.max() + 1)
+        count = np.bincount(bins[valid & component], minlength=len(total))
+        # Uma borda curta ou uma falha local não define a largura do talhão.
+        supported = (count >= 0.75 * total) & (total > max(width, height) * 0.5)
+        radius = max(1, round(30 / cell_m))
+        stable = cv2.erode(
+            supported.astype("uint8")[None, :], np.ones((1, 2 * radius + 1), "uint8")
+        )[0]
+        core = valid & stable[bins].astype(bool)
+        if not core.any():
+            continue
+        interior[region] |= core
+        margin[region] |= valid & component & ~core
+    return interior, margin
+
+
 def refine_irrigated_fields(aux, probs, shape, inside, cell_m, indices):
     """Ajusta os votos de uso apenas em cenas com pivô de cultivo anual corroborado."""
     pasture, annual = indices["pastagem"], indices["lavoura"]
@@ -310,7 +353,38 @@ def refine_irrigated_fields(aux, probs, shape, inside, cell_m, indices):
         cv2.blur(((periodic > 0.020) & (texture > 0.04)).astype("float32"), (7, 7))
         > 0.35
     )
-    crop = pivot | (strips & ~orchard)
+    core, margin = _strip_interior(strips, inside, cell_m)
+    dry = (light > np.percentile(light[pivot], 90)) & (
+        green < np.percentile(green[pivot], 10)
+    )
+    native = probs[:, indices["vegetacao"]].reshape(shape)
+    protected = (probs[:, indices["agua"]] + probs[:, indices["construcoes"]]).reshape(
+        shape
+    ) > 0.5
+    core &= ~protected & (texture < 0.08) & ((native < 0.6) | dry | (texture < 0.045))
+    strips = (strips & ~(margin & dry & (texture < 0.04))) | core
+    orchard_density = cv2.blur(orchard.astype("float32"), (15, 15))
+    crop = pivot | (strips & (~orchard | (core & (dry | (orchard_density < 0.5)))))
+    grass &= inside & (orchard_density < 0.20)
+    # Nos cantos junto ao perímetro, exige pasto observado dentro do imóvel.
+    boundary = cv2.distanceTransform(inside.astype("uint8"), cv2.DIST_L2, 3) * cell_m
+    near_grass = (
+        cv2.distanceTransform((~grass).astype("uint8"), cv2.DIST_L2, 3) * cell_m
+    )
+    grass |= (
+        fringe
+        & ~protected
+        & (native < 0.25)
+        & (boundary < 100)
+        & (near_grass < 100)
+        & (orchard_density < 0.15)
+        & (texture < 0.08)
+    )
+    grass |= margin & ~protected & dry & (orchard_density < 0.08) & (texture < 0.04)
+    perennial = probs[:, indices["lavoura_perene"]].reshape(shape)
+    grove = (orchard_density > 0.04) & (perennial > 0.25) & ~core
+    crop &= ~grove | pivot
+    grass &= ~grove | (boundary < 100)
     for label, mask in ((pasture, grass & ~orchard & ~crop), (annual, crop)):
         active = (mask & inside).ravel()
         probs[active] *= 0.10

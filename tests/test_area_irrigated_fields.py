@@ -4,7 +4,9 @@ import pytest
 from app.services import area_irrigated_fields as fields
 
 
-@pytest.mark.parametrize("pattern,expected", [("rings", True), ("rows", False), ("disk", False)])
+@pytest.mark.parametrize(
+    "pattern,expected", [("rings", True), ("rows", False), ("disk", False)]
+)
 def test_pivot_tracks_require_repeated_concentric_arcs(pattern, expected):
     y, x = np.mgrid[-90:91, -90:91]
     radius = np.hypot(x, y) / 80
@@ -15,3 +17,28 @@ def test_pivot_tracks_require_repeated_concentric_arcs(pattern, expected):
     else:
         light = np.where(radius < 1, 0.3, 0.5)
     assert bool(fields._has_tracks(light, radius)) == expected
+
+
+@pytest.mark.parametrize("transpose", [True, False])
+def test_strip_interior_recovers_gap_and_excludes_side_spur(transpose):
+    strips = np.zeros((60, 160), bool)
+    strips[20:40, 10:150] = True
+    strips[24:34, 60:75] = False
+    strips[15:20, 80:100] = True
+    inside = np.ones_like(strips)
+    inside[:, :15] = False
+    if transpose:
+        strips, inside = strips.T, inside.T
+    core, margin = fields._strip_interior(strips, inside, 10)
+    assert not (core & ~inside).any()
+    if transpose:
+        core, margin = core.T, margin.T
+    assert core[28, 65]
+    assert margin[17, 90] and not core[17, 90]
+
+
+def test_compact_field_is_not_extended():
+    strips = np.zeros((70, 70), bool)
+    strips[10:60, 10:60] = True
+    core, margin = fields._strip_interior(strips, np.ones_like(strips), 10)
+    assert not core.any() and not margin.any()
