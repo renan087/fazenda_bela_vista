@@ -175,12 +175,7 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
     if clima.get("tem"):
         d.note(f"Chuva média do imóvel: {nf(clima['chuva'])} mm por ano (TerraClimate, {clima.get('periodo', '1991 a 2020')}). "
                f"Quando a chuva é menor do que o capim pede, a produção cai na mesma proporção. Teto do sistema na região: {nf(ctx['teto'], 1)} UA/ha.")
-    d.need(60)
-    d.p.rect(LEFT, d.y, WIDTH, 50, "#FFF6E5", radius=10)
-    for i, line in enumerate(_lines("Natureza do resultado. Estimativa técnica com base em produções de referência e na avaliação de campo. "
-                                    "Pode variar com o regime de chuvas e o manejo do pasto.", 10, 400, WIDTH - 28)[:2]):
-        d.p.text(LEFT + 14, d.y + 20 + i * 15, line, 10, 600 if i == 0 else 400, "#7A5200")
-    d.y += 64
+    d.y += 8
     d.heading(n + 1, "Referências")
     for r in REFERENCES:
         d.para(r, 9.5, SUB, gap=2)

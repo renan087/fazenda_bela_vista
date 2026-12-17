@@ -239,14 +239,9 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
         d.table([("Grupo", 3, "left"), ("A produção pede", 1.3, "right"), ("No cadastro", 1.2, "right"), ("Situação", 1.8, "left")],
                 [[x["t"], nf(x["pede"]), nf(x["tem"]), "Confere" if x["ok"] else f"Faltam {nf(x['pede'] - x['tem'])}" + ("" if x["obrigatorio"] else " (recomendado)")]
                  for x in sim["cadastro"]], size=10)
-    d.heading(k, "Método e natureza do resultado")
+    d.heading(k, "Método")
     d.para("A receita e o custo vêm da evolução do rebanho da planilha escolhida (forma de exploração, tecnologia e mão de obra), com os preços "
            f"de referência de {calc['ref']} da região. A capacidade dos pastos vem da análise de uso do solo e do laudo de capacidade de "
            "apascentamento da empresa.", 10.5)
-    d.need(56)
-    d.p.rect(LEFT, d.y, WIDTH, 46, "#FFF6E5", radius=10)
-    d.p.text(LEFT + 14, d.y + 19, "Natureza do resultado", 10, 700, "#7A5200")
-    d.p.text(LEFT + 14, d.y + 34, "Estimativa técnica com base em índices e preços de referência. Pode variar com o clima, o mercado e o manejo.", 10, 400, "#7A5200")
-    d.y += 58
     pdf = d.finish()
     return pdf, d.page
