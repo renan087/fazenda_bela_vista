@@ -526,12 +526,17 @@ def page_data(db: Session, scope: Any, client_id: Any, prop_id: Any = None, year
 
 # --------------------------------------------------------------------------- laudo em PDF (3 páginas)
 
-def report_pdf(db: Session, scope: Any, client_id: Any, prop_id: Any, technician: int = 0) -> tuple[bytes, str]:
+def report_pdf(db: Session, scope: Any, client_id: Any, prop_id: Any, technician: int = 0, productions: bool = False, year: Any = None) -> tuple[bytes, str]:
+    """Laudo em PDF. Com productions, entra o quadro das produções do ano que usam o imóvel (escolha do usuário na tela)."""
     from app.services import area_company, area_pasture_pdf
     from app.services.area_records import fmt_document
 
     client, prop = _prop_of_client(db, scope, client_id, prop_id)
-    c = compute(db, scope, prop, client)
+    try:
+        year = int(year) if year else date.today().year
+    except (TypeError, ValueError):
+        year = date.today().year
+    c = compute(db, scope, prop, client, year)
     if not c["tem"]:
         raise AreaRecordError("Faça a análise de uso do solo do imóvel antes de gerar o laudo.")
     docs = area_company.for_documents(db, scope)
@@ -546,6 +551,7 @@ def report_pdf(db: Session, scope: Any, client_id: Any, prop_id: Any, technician
         "logo": company.logo if company and getattr(company, "has_logo", False) else None,
         "technician": {"name": tech.get("name", ""), "title": tech.get("role", ""), "council": area_company.registry_label(tech.get("registry", ""))},
         "geometry": prop.geometry, "uso": _uso_map(db, scope, prop),
+        "producoes": productions and bool(c["producoes"]["linhas"]),
     }
     pdf = area_pasture_pdf.build(data)
     slug = re.sub(r"[^a-z0-9]+", "_", name_key(prop.name or "imovel").lower()).strip("_")[:40] or "imovel"

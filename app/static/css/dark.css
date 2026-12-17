@@ -11493,6 +11493,7 @@ html[data-sf-theme="dark"] .pc-ck small { color: var(--pc-sub); }
 html[data-sf-theme="dark"] .pc-ck input { background: #2A3530; }
 html[data-sf-theme="dark"] .pc-ck input::after { background: #fff; }
 html[data-sf-theme="dark"] .pc-ck input:checked { background: var(--pc-br); }
+html[data-sf-theme="dark"] .pc-ck.off b { color: var(--pc-sub); }
 html[data-sf-theme="dark"] .pc-imp { background: var(--pc-okb); }
 html[data-sf-theme="dark"] .pc-imp s { color: var(--pc-mut); }
 html[data-sf-theme="dark"] .pc-imp b { color: var(--pc-ok); }

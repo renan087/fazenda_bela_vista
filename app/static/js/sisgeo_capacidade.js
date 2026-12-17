@@ -219,6 +219,19 @@
     });
   };
 
+  // laudo em PDF: o usuário escolhe se entra o quadro das produções do ano
+  const laudo = () => {
+    const P = D.cap.producoes, tem = P.linhas.length > 0;
+    const L = openLayer(`<div class="pc-mh"><div><h2>Laudo em PDF</h2><p>${esc(D.cap.imovel.nome)} · capacidade dos pastos</p></div><button type="button" class="pc-ib" data-x aria-label="Fechar">${ic('x', 20, 2)}</button></div>
+      <div class="pc-mb"><label class="pc-ck ${tem ? '' : 'off'}"><span><b>Incluir as produções de ${P.ano}</b><small>${tem ? `Quadro com ${P.linhas.length === 1 ? 'a produção' : 'as ' + P.linhas.length + ' produções'} do ano que usam este imóvel: planilha, cabeças, área e UA.` : `Nenhuma produção de ${P.ano} usa este imóvel.`}</small></span><input type="checkbox" role="switch" data-prod ${tem ? '' : 'disabled'} aria-label="Incluir as produções de ${P.ano} no laudo"></label></div>
+      <div class="pc-mf"><button type="button" class="pc-btn" data-x>Cancelar</button><a class="pc-btn is-primary" data-baixa href="#">${ic('pdf', 17, 2)}Baixar o laudo</a></div>`, 'mo sm');
+    const a = L.box.querySelector('[data-baixa]'), sw = L.box.querySelector('[data-prod]');
+    const url = () => `/sisgeo/clientes/${D.client.id}/capacidade/${D.imovel}/laudo.pdf?ano=${D.ano}${sw.checked ? '&producoes=1' : ''}`;
+    a.href = url();
+    sw.addEventListener('change', () => { a.href = url(); });
+    a.addEventListener('click', () => { setTimeout(L.close, 150); toast('Gerando o laudo…'); });
+  };
+
   // ------------------------------------------------------------------ abas
   const tabPastos = (C) => `<p class="pc-nota">${ic('mapa', 16, 2)}<span>As áreas vêm da análise de uso do solo${C.analise.data ? ' de ' + esc(C.analise.data) : ''}. O capim de cada pasto é você quem escolhe: o SiSGeo só sugere. <a href="/sisgeo?imovel=${D.imovel}">Abrir a análise</a></span></p>
     <section class="pc-cd pc-list" aria-label="Pastos">${C.pastos.map((p) => `<button type="button" class="pc-pr" data-pasto="${p.key}"><span class="pc-sw">${ic('capim', 20, 2)}</span>
@@ -296,7 +309,7 @@
     const cl = C.clima;
     const sub = C.tem ? [C.imovel.mun, C.analise.data ? 'pastos da análise de ' + C.analise.data : '', cl.tem ? `chuva de ${nf(cl.chuva)} mm` : 'sem a chuva do imóvel'].filter(Boolean).join(' · ') : C.imovel.mun;
     const anoSel = `<label class="pc-sel pc-ano"><span class="pc-sr-only">Ano</span><select class="pc-in" data-ano>${(D.anos || [D.ano]).map((a) => `<option value="${a}" ${a === D.ano ? 'selected' : ''}>Ano ${a}</option>`).join('')}</select>${ic('baixo', 18, 2.2)}</label>`;
-    const head = `<div class="pc-head"><div><h1>Capacidade dos pastos</h1><p>${esc(sub)}</p></div><div class="pc-ha">${C.tem ? anoSel : ''}${sel}${C.tem ? `<a class="pc-btn" href="/sisgeo/clientes/${D.client.id}/capacidade/${D.imovel}/laudo.pdf">${ic('pdf', 17, 2)}Laudo em PDF</a>` : ''}</div></div>`;
+    const head = `<div class="pc-head"><div><h1>Capacidade dos pastos</h1><p>${esc(sub)}</p></div><div class="pc-ha">${C.tem ? anoSel : ''}${sel}${C.tem ? `<button type="button" class="pc-btn" data-laudo>${ic('pdf', 17, 2)}Laudo em PDF</button>` : ''}</div></div>`;
     if (!C.tem) {
       const semPasto = C.analise.tem;
       root.innerHTML = `<div class="pc-pg">${head}<section class="pc-cd"><div class="pc-vz">${ic('mapa', 30, 1.8)}<b>${semPasto ? 'A análise não achou pasto neste imóvel' : 'Este imóvel ainda não tem análise de uso do solo'}</b>
@@ -341,6 +354,7 @@
     });
   };
   const bindHead = () => {
+    root.querySelector('[data-laudo]')?.addEventListener('click', laudo);
     root.querySelector('[data-imovel]')?.addEventListener('change', (e) => {
       const u = new URL(location.href); u.searchParams.set('imovel', e.target.value); location.href = u.toString();
     });

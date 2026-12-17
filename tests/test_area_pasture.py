@@ -119,3 +119,21 @@ def test_productions_of_the_year_occupy_the_pasture(cap):
     assert vazio["ano"] == 2026 and 2026 in vazio["anos"]  # ano sem produção cai no atual
     page = cap.app.get(cap.url + "?ano=2026")
     assert page.status_code == 200
+
+
+def test_report_includes_productions_only_when_asked(cap):
+    url = f"/sisgeo/clientes/{cap.client}/producao/salvar"
+    saved = cap.app.post(url, data={"csrf_token": cap.csrf, "dados": json.dumps({"ano": 2026, "forma": "cria", "quantidade": 30, "inicio": "01/01/2026", "fim": "31/12/2026"})})
+    assert saved.status_code == 200, saved.text
+
+    def text(query):
+        reply = cap.app.get(f"{cap.url}/1/laudo.pdf{query}")
+        assert reply.status_code == 200
+        pdf = pypdfium2.PdfDocument(reply.content)
+        return "\n".join(page.get_textpage().get_text_range() for page in pdf)
+
+    sem = text("?ano=2026")
+    com = text("?ano=2026&producoes=1")
+    assert "PRODUÇÕES DE 2026 NESTE IMÓVEL" not in sem
+    assert "PRODUÇÕES DE 2026 NESTE IMÓVEL" in com and "Cria" in com and "Média · familiar" in com
+    assert "banco" not in com.lower() and "simulador" not in com.lower()

@@ -28942,11 +28942,12 @@ def area_pasture_climate(request: Request, client_id: int, imovel: int, csrf_tok
 
 
 @router.get("/sisgeo/clientes/{client_id}/capacidade/{imovel}/laudo.pdf")
-def area_pasture_report(client_id: int, imovel: int, tecnico: int = 0, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+def area_pasture_report(client_id: int, imovel: int, tecnico: int = 0, producoes: int = 0, ano: int = 0,
+                        db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     from app.services import area_pasture
 
     def read(scope):
-        pdf, name = area_pasture.report_pdf(db, scope, client_id, imovel, tecnico)
+        pdf, name = area_pasture.report_pdf(db, scope, client_id, imovel, tecnico, bool(producoes), ano or None)
         return pdf, f'attachment; filename="{name}"'
 
     return _area_livestock_file(db, user, read, "application/pdf", "Faça a análise de uso do solo do imóvel antes de gerar o laudo.")

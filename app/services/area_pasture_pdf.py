@@ -151,11 +151,15 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
         d.note("UA de cada categoria = peso médio ÷ 450 kg [2].")
     else:
         d.note("Nenhum animal declarado na relação de semoventes deste imóvel.")
+    n = 5
+    if data.get("producoes"):
+        _productions(d, c, ua_year)
+        n = 6
 
     # 3 · método e referências
     _new_page(d)
     ctx = c["ctx"]
-    d.heading(5, "Método")
+    d.heading(n, "Método")
     d.para("A capacidade de suporte é a forragem que o gado aproveita no ano dividida pelo consumo de uma UA no mesmo período [1][2]. "
            "A produção de cada capim vem da literatura técnica [4][5][6], ajustada à chuva do município e ao estado do pasto avaliado em campo.", 10.5)
     d.need(40)
@@ -177,7 +181,7 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
                                     "Pode variar com o regime de chuvas e o manejo do pasto.", 10, 400, WIDTH - 28)[:2]):
         d.p.text(LEFT + 14, d.y + 20 + i * 15, line, 10, 600 if i == 0 else 400, "#7A5200")
     d.y += 64
-    d.heading(6, "Referências")
+    d.heading(n + 1, "Referências")
     for r in REFERENCES:
         d.para(r, 9.5, SUB, gap=2)
     tech = data.get("technician") or {}
@@ -194,6 +198,22 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
     d.y += 40
     pdf = d.finish()
     return pdf, d.page
+
+
+def _productions(d: _Laudo, c: dict, ua_year: float) -> None:
+    """Quadro das produções do ano que usam o pasto do imóvel (área e UA gravadas em cada produção)."""
+    P = c["producoes"]
+    d.need(120)
+    d.heading(5, f"Produções de {P['ano']} neste imóvel")
+    d.table([("Produção", 2.6, "left"), ("Planilha", 1.7, "left"), ("Quantidade", 1.3, "right"), ("Cabeças", 0.9, "right"), ("Área (ha)", 1, "right"), ("UA", 0.8, "right")],
+            [[x["t"], x["planilha"], f"{nf(x['qtd'])} {x['un'] if x['qtd'] == 1 else x['uns']}", nf(x["cab"]), nf(x["ha"], 1), nf(x["ua"], 1)] for x in P["linhas"]],
+            ["Total", "", "", nf(P["cabecas"]), nf(P["ha"], 1), nf(P["ua"], 1)])
+    use = (P["ua"] / ua_year * 100) if ua_year else 0.0
+    if P["ua"] <= ua_year + 0.5:
+        d.note(f"As produções de {P['ano']} usam {nf(use)}% da capacidade do pasto ({nf(P['ua'])} de {nf(ua_year)} UA no ano). "
+               "UA de cada produção pela evolução do rebanho da sua planilha.")
+    else:
+        d.note(f"As produções de {P['ano']} pedem {nf(P['ua'])} UA e o pasto sustenta {nf(ua_year)} UA no ano: passam {nf(P['ua'] - ua_year)} UA.")
 
 
 def _named(pastos: list[dict]) -> list[dict]:
