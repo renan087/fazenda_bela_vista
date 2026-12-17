@@ -79,6 +79,9 @@
 .cm-bt{display:flex;align-items:center;justify-content:center;gap:8px;height:44px;border-radius:12px;background:#446A36;color:#FFFFFF;font-weight:600;text-decoration:none;transition:background-color .15s}.cm-bt:hover{background:#3A5C2E;color:#FFFFFF}
 /* tablet: sem os nomes longos no botão do cliente */
 @media (max-width:1180px){.cm-eu{max-width:220px}}
+/* tablet e notebook: as 6 seções não cabem com ícone e nome; sai o ícone (e, até 1180px, a seta e o nome do cliente) para nada ficar escondido */
+@media (min-width:900px) and (max-width:1399px){.cm-tab{gap:6px;padding:0 10px}.cm-tab>svg:first-child{display:none}}
+@media (min-width:900px) and (max-width:1180px){.cm-tab>svg:last-child{display:none}.cm-eu{width:52px;padding:0 6px}.cm-eu-t,.cm-eu>svg{display:none}}
 /* celular e tablet estreito: seções em faixa que rola; submenu e resumo sobem de baixo */
 @media (max-width:899px){
   .cm{gap:8px;padding:8px 12px}

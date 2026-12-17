@@ -40,10 +40,27 @@ def test_herd_evolution_and_revenue_match_the_sheet():
     ev = ap.evolve("cc", 90)
     assert (round(ev["ua"], 1), round(ev["heads"]), ev["groups"]) == (171.0, 257, {"fa": 90, "fb": 44, "ma": 37, "mb": 53})
     calc = ap.calculate("cc", 90, ap.DEFAULT_SHEET, 2026, ev)
-    assert (round(calc["gross"]), round(calc["cost"]), round(calc["net"])) == (297416, 96881, 200535)
+    assert (round(calc["gross"]), round(calc["cost"]), round(calc["net"])) == (316906, 121525, 195381)
     assert ap.ua(500) == 1.11  # UA trunca em 2 casas
     leite = ap.per_unit("leite", ap.DEFAULT_SHEET, 2026)
-    assert (round(leite["gross"]), round(leite["cost"]), round(leite["net"])) == (8235, 3149, 5086)
+    assert (round(leite["gross"]), round(leite["cost"]), round(leite["net"])) == (11391, 4585, 6806)
+
+
+def test_levels_and_labour_change_the_sheet():
+    sheet = ap.DEFAULT_SHEET
+    net = {lv: ap.per_unit("leite", sheet, 2026, ap.model_for(sheet, "leite", lv))["net"] for lv in ap.LEVELS}
+    assert net["b"] < net["m"] < net["a"]  # 9 a 11 kg x 25 a 30 kg de leite por vaca/dia
+    low = ap.evolve("leite", 100, ap.model_for(sheet, "leite", "b"))
+    high = ap.evolve("leite", 100, ap.model_for(sheet, "leite", "a"))
+    milk = lambda ev: next(s["q"] for s in ev["sales"] if s["t"].startswith("Leite"))
+    assert milk(high) > 3 * milk(low)
+    m = ap.model_for(sheet, "cc", "m")
+    fam = ap.calculate("cc", 37, sheet, 2026, None, m, "fam")
+    con = ap.calculate("cc", 37, sheet, 2026, None, m, "con")
+    assert fam["gross"] == con["gross"] and round(con["cost"] - fam["cost"]) == round(fam["mob"]) > 0
+    assert any(g["t"] == "Mão de obra contratada" for g in con["costs"]) and not any(g["t"] == "Mão de obra contratada" for g in fam["costs"])
+    # textos certos para cada forma
+    assert "bezerro" in ap.model_for(sheet, "cria", "a")["l"] and "kg de leite" in ap.model_for(sheet, "leite", "a")["l"]
 
 
 def test_herd_group_maps_category_and_age():
@@ -107,6 +124,35 @@ def test_sheet_prices_are_saved_and_recalculate(prod):
     reply = prod.app.post("/sisgeo/configuracoes/planilhas/salvar", data={"csrf_token": prod.csrf, "dados": json.dumps({"ano": "2026", "precos": {"bez": 5000}, "ref": "dez/2026"})})
     assert reply.status_code == 200, reply.text
     cria = next(f for f in reply.json()["data"]["forms"] if f["key"] == "cria")
-    assert cria["receita"] > before and reply.json()["data"]["ref"] == "dez/2026"
+    assert cria["modelos"][1]["receita"] > before and reply.json()["data"]["ref"] == "dez/2026"
+    cria = next(f for f in reply.json()["data"]["forms"] if f["key"] == "cria")
+    assert [m["k"] for m in cria["modelos"]] == ["b", "m", "a"] and all(m["liquida_con"] < m["liquida"] for m in cria["modelos"])
     nova = prod.app.post("/sisgeo/configuracoes/planilhas/ano", data={"csrf_token": prod.csrf, "ano": "2027"})
     assert nova.status_code == 200 and "2027" in nova.json()["data"]["anos"]
+
+
+def test_production_keeps_a_copy_of_the_model(prod):
+    prod.animals()
+    body = {"ano": 2026, "forma": "cc", "quantidade": 60, "inicio": "01/01/2026", "fim": "31/12/2026", "nivel": "a", "mao_obra": "con"}
+    sim = prod.post("/simular", body).json()["sim"]
+    md = sim["modelo"]
+    assert md["nivel"] == "a" and md["curto"] == "Alta · contratada" and [v["k"] for v in md["niveis"]] == ["b", "m", "a"] and md["salario"] > 0
+    saved = prod.post("/salvar", body).json()
+    first = prod.app.get(f"{prod.url}/{saved['id']}")
+    assert first.status_code == 200 and "Alta tecnologia" in first.text
+    # a empresa muda o modelo: a produção gravada segue com a cópia; uma nova usa o modelo novo
+    campos = {"nat": 90, "mD": 4, "boi": 21, "vaca": 14, "nov": 12, "ext": 220, "iatf": 120, "adm": 3, "sal": 32666, "cpv": 250}
+    r = prod.app.post("/sisgeo/configuracoes/planilhas/modelo", data={"csrf_token": prod.csrf, "dados": json.dumps(
+        {"ano": "2026", "forma": "cc", "nivel": "a", "t": "Alta com IATF", "l": "Natalidade de 90%", "s": "IATF", "campos": campos})})
+    assert r.status_code == 200, r.text
+    cc = next(f for f in r.json()["data"]["forms"] if f["key"] == "cc")
+    assert cc["modelos"][2]["t"] == "Alta com IATF" and cc["modelos"][2]["editado"]
+    again = prod.post("/simular", {**body, "ano": 2027}).json()["sim"]
+    assert again["modelo"]["t"] == "Alta com IATF"
+    page = prod.app.get(f"{prod.url}/{saved['id']}")
+    assert "Alta tecnologia" in page.text and "Alta com IATF" not in page.text
+    bad = prod.app.post("/sisgeo/configuracoes/planilhas/modelo", data={"csrf_token": prod.csrf, "dados": json.dumps(
+        {"ano": "2026", "forma": "cc", "nivel": "a", "t": "X", "campos": {**campos, "nat": 150}})})
+    assert bad.status_code == 422 and "natalidade" in bad.json()["message"]
+    back = prod.app.post("/sisgeo/configuracoes/planilhas/modelo", data={"csrf_token": prod.csrf, "dados": json.dumps({"ano": "2026", "forma": "cc", "nivel": "a", "padrao": True})})
+    assert next(f for f in back.json()["data"]["forms"] if f["key"] == "cc")["modelos"][2]["t"] == "Alta tecnologia"

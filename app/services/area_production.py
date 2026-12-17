@@ -34,8 +34,110 @@ FUNRURAL = 0.015
 # Índices padrão do rebanho (editáveis no futuro): natalidade, mortes, descarte, vacas por touro, descarte de touros,
 # seleção de reprodutores, vacas em lactação e litros por vaca por dia.
 IX = {"nat": 0.70, "mD": 0.06, "mP": 0.03, "mA": 0.02, "desc": 0.20, "vt": 25, "dT": 0.25, "sel": 0.30, "lac": 0.80, "L": 8}
-IX_LABELS = [("Natalidade", "70%"), ("Morte até a desmama", "6%"), ("Morte depois da desmama", "3% ao ano"),
-             ("Descarte de vacas", "20% ao ano"), ("Vacas por touro", "25"), ("Primeira cria", "36 meses")]
+
+# --------------------------------------------------------------------------- modelos da planilha: nível de tecnologia e mão de obra
+# Cada forma de exploração tem 3 modelos (baixa, média e alta tecnologia/produção). O modelo muda os índices do rebanho, o peso
+# de venda e os custos que só quem investe tem (suplemento, IATF, concentrado, administração). A mão de obra é escolhida à parte:
+# familiar (o produtor toca o serviço, sem salário fixo) ou contratada (salário fixo com 13º, férias e encargos).
+LEVELS = ("b", "m", "a")
+LEVEL_NAMES = {"corte": {"b": "Baixa tecnologia", "m": "Média tecnologia", "a": "Alta tecnologia"},
+               "leite": {"b": "Baixa produção", "m": "Média produção", "a": "Alta produção"}}
+SALARY = 32666.0  # vaqueiro ou ordenhador fixo no ano, com 13º, férias e encargos
+LEITE_BEZ = 0.3   # bezerro de leite vale 30% do bezerro de corte
+MODEL_DEFAULTS = {
+    "corte": {
+        "b": {"nat": 0.60, "mD": 0.08, "boi": 16.0, "vaca": 12.0, "nov": 10.0, "fat": 0.9, "ext": 0.0, "iatf": 0.0, "adm": 0.0, "sal": SALARY, "cpv": 250},
+        "m": {"nat": 0.70, "mD": 0.06, "boi": 17.5, "vaca": 13.0, "nov": 11.0, "fat": 1.0, "ext": 70.0, "iatf": 0.0, "adm": 0.02, "sal": SALARY, "cpv": 250},
+        "a": {"nat": 0.82, "mD": 0.04, "boi": 19.5, "vaca": 14.0, "nov": 12.0, "fat": 1.12, "ext": 220.0, "iatf": 120.0, "adm": 0.03, "sal": SALARY, "cpv": 250},
+    },
+    "leite": {
+        "b": {"nat": 0.65, "mD": 0.08, "L": 10.0, "lac": 0.60, "ext": 600.0, "adm": 0.0, "sal": SALARY, "cpv": 20},
+        "m": {"nat": 0.72, "mD": 0.06, "L": 16.0, "lac": 0.70, "ext": 3300.0, "adm": 0.03, "sal": SALARY, "cpv": 20},
+        "a": {"nat": 0.80, "mD": 0.04, "L": 27.0, "lac": 0.80, "ext": 8800.0, "adm": 0.04, "sal": SALARY, "cpv": 20},
+    },
+}
+MODEL_TEXT = {
+    "cria": {"b": ("Natalidade de 60% · bezerro de 6 @ na desmama", "Sal mineral, monta natural e pasto sem adubo"),
+             "m": ("Natalidade de 70% · bezerro de 7 @ na desmama", "Sal proteinado na seca, estação de monta e rodízio de pastos"),
+             "a": ("Natalidade de 82% · bezerro de 8 @ na desmama", "IATF, creep-feeding e pasto adubado")},
+    "re": {"b": ("Boi de 16 @ aos 36 meses · ganho de 350 g/dia", "Sal mineral e pasto sem adubo"),
+           "m": ("Boi de 17,5 @ aos 30 meses · ganho de 450 g/dia", "Sal proteinado na seca e rodízio de pastos"),
+           "a": ("Boi de 19,5 @ aos 24 meses · ganho de 600 g/dia", "Suplemento o ano todo e pasto adubado")},
+    "corte": {"b": ("Natalidade de 60% · boi de 16 @ aos 36 meses", "Sal mineral, monta natural e pasto sem adubo"),
+              "m": ("Natalidade de 70% · boi de 17,5 @ aos 30 meses", "Sal proteinado na seca, estação de monta e rodízio de pastos"),
+              "a": ("Natalidade de 82% · boi de 19,5 @ aos 24 meses", "IATF, suplemento o ano todo e pasto adubado")},
+    "leite": {"b": ("9 a 11 kg de leite por vaca/dia", "Pasto e capineira, pouco concentrado e ordenha manual"),
+              "m": ("15 a 18 kg de leite por vaca/dia", "Silagem na seca, 1 kg de ração para 3 kg de leite, ordenha mecânica"),
+              "a": ("25 a 30 kg de leite por vaca/dia", "Silagem o ano todo, 1 kg de ração para 2,5 kg, ordenha canalizada e inseminação")},
+}
+# campos do modelo que a empresa pode mudar: chave -> (rótulo, unidade, mínimo, máximo, é percentual)
+MODEL_FIELDS = {
+    "corte": [("nat", "Natalidade", "%", 0.3, 1, True), ("mD", "Morte até a desmama", "%", 0, 0.3, True), ("boi", "Boi gordo", "@", 8, 30, False),
+              ("vaca", "Vaca de descarte", "@", 6, 25, False), ("nov", "Novilha gorda", "@", 6, 20, False),
+              ("ext", "Suplemento por cabeça no ano", "R$", 0, 5000, False), ("iatf", "IATF por vaca no ano", "R$", 0, 2000, False),
+              ("adm", "Administração e assistência técnica", "% da receita", 0, 0.3, True),
+              ("sal", "Salário do vaqueiro fixo no ano", "R$", 0, 500000, False), ("cpv", "Cabeças por vaqueiro", "cab", 1, 5000, False)],
+    "leite": [("nat", "Natalidade", "%", 0.3, 1, True), ("mD", "Morte até a desmama", "%", 0, 0.3, True), ("L", "Leite por vaca/dia", "kg", 1, 60, False),
+              ("lac", "Vacas em lactação", "%", 0.3, 1, True), ("ext", "Concentrado, silagem e ordenha por vaca no ano", "R$", 0, 50000, False),
+              ("adm", "Administração e assistência técnica", "% da receita", 0, 0.3, True),
+              ("sal", "Salário do ordenhador fixo no ano", "R$", 0, 500000, False), ("cpv", "Vacas por ordenhador", "vacas", 1, 500, False)],
+}
+MO_NAMES = {"fam": "familiar", "con": "contratada"}
+
+
+def family(form_key: str) -> str:
+    return "leite" if form_key == "leite" else "corte"
+
+
+def _text_group(form_key: str) -> str:
+    if form_key in ("cria", "cr"):
+        return "cria"
+    if form_key in ("rec", "re", "eng", "ref", "engf", "conf"):
+        return "re"
+    return family(form_key)
+
+
+def model_for(sheet: dict, form_key: str, lv: str) -> dict:
+    """Modelo de uma forma e nível: o padrão do SiSGeo com o que a empresa mudou nas Configurações."""
+    lv = lv if lv in LEVELS else "m"
+    fam = family(form_key)
+    l, d = MODEL_TEXT[_text_group(form_key)][lv]
+    m = {"nv": lv, "t": LEVEL_NAMES[fam][lv], "l": l, "s": d, **MODEL_DEFAULTS[fam][lv]}
+    saved = ((sheet.get("modelos") or {}).get(form_key) or {}).get(lv)
+    if isinstance(saved, dict):
+        for k, v in saved.items():
+            if k in m and v is not None:
+                m[k] = v
+    return m
+
+
+def clean_mo(value: Any) -> str:
+    return "con" if value == "con" else "fam"
+
+
+def model_short(m: dict, mo: str) -> str:
+    """'Média · familiar' para o resumo."""
+    t = str(m.get("t") or "")
+    for tail in (" tecnologia", " produção"):
+        if t.endswith(tail):
+            t = t[: -len(tail)]
+    return f"{t} · {MO_NAMES[clean_mo(mo)]}"
+
+
+def model_indices(form_key: str, m: dict) -> list[tuple[str, str]]:
+    pct = lambda v: nf(_n(v) * 100) + "%"
+    if family(form_key) == "leite":
+        return [("Natalidade", pct(m["nat"])), ("Leite por vaca/dia", nf(m["L"], 1) + " kg"), ("Vacas em lactação", pct(m["lac"])),
+                ("Morte até a desmama", pct(m["mD"])), ("Descarte de vacas", "20% ao ano"), ("Primeira cria", "30 meses")]
+    return [("Natalidade", pct(m["nat"])), ("Morte até a desmama", pct(m["mD"])), ("Boi gordo", nf(m["boi"], 1) + " @"),
+            ("Vaca de descarte", nf(m["vaca"], 1) + " @"), ("Descarte de vacas", "20% ao ano"), ("Vacas por touro", "25")]
+
+
+def model_brief(form_key: str, m: dict) -> str:
+    if family(form_key) == "leite":
+        return f"natalidade {nf(_n(m['nat']) * 100)}%, {nf(m['L'], 1)} kg de leite por vaca/dia"
+    return f"natalidade {nf(_n(m['nat']) * 100)}%, boi de {nf(m['boi'], 1)} @"
+
 
 GROUPS = {"fa": "Fêmeas com 18 meses ou mais", "fb": "Fêmeas com menos de 18 meses",
           "ma": "Machos com menos de 16 meses", "mb": "Machos com 16 meses ou mais"}
@@ -72,7 +174,7 @@ REGION = "Sudoeste da Bahia"
 PRICE_LABELS = {
     "boi": ("Boi gordo", "R$/@"), "vaca": ("Vaca gorda", "R$/@"), "bez": ("Bezerro desmamado", "R$/cabeça"), "bza": ("Bezerra desmamada", "R$/cabeça"),
     "mag": ("Boi magro", "R$/cabeça"), "nvm": ("Novilha ou vaca magra", "R$/cabeça"), "leite": ("Leite", "R$/litro"), "tjo": ("Touro jovem", "R$/cabeça"),
-    "nma": ("Novilha para matriz", "R$/cabeça"), "dc": ("Diária no confinamento", "R$/cabeça/dia"), "coeL": ("Custo operacional do leite", "R$/litro"),
+    "nma": ("Novilha para matriz", "R$/cabeça"), "dc": ("Diária no confinamento", "R$/cabeça/dia"),
     "sal": ("Sal mineral", "R$/kg"), "rai": ("Vacina contra raiva", "R$/dose"), "clo": ("Vacina contra clostridioses", "R$/dose"), "ver": ("Vermífugo", "R$/mL"),
     "car": ("Carrapaticida", "R$/mL"), "med": ("Medicamentos e mata-bicheira", "R$/mL"), "ara": ("Arame para cercas", "R$/m"), "est": ("Estacas", "R$/unidade"),
     "die": ("Diesel", "R$/L"), "dia": ("Diária de serviço", "R$/diária"),
@@ -81,9 +183,9 @@ DEFAULT_SHEET = {
     "regiao": REGION,
     "anos": {
         "2026": {"ref": "nov/2026", "boi": 401, "vaca": 361, "sal": 7.76, "rai": 1.47, "clo": 1.52, "ver": 0.28, "car": 0.15, "med": 0.94, "ara": 1.76, "est": 38.33,
-                 "die": 7.19, "dia": 74.6, "bez": 3795.05, "leite": 2.8943, "mag": 4604.17, "dc": 14.44, "tjo": 21000, "nma": 11664, "bza": 3225.79, "nvm": 3375.35, "coeL": 1.55},
+                 "die": 7.19, "dia": 74.6, "bez": 3795.05, "leite": 2.8943, "mag": 4604.17, "dc": 14.44, "tjo": 21000, "nma": 11664, "bza": 3225.79, "nvm": 3375.35},
         "2025": {"ref": "dez/2025", "boi": 330, "vaca": 297, "sal": 6.9, "rai": 1.4, "clo": 1.45, "ver": 0.27, "car": 0.14, "med": 0.9, "ara": 1.68, "est": 36.5,
-                 "die": 6.08, "dia": 68.0, "bez": 3056.54, "leite": 2.47, "mag": 4287.5, "dc": 15.17, "tjo": None, "nma": None, "bza": 2598.06, "nvm": 2776.95, "coeL": None},
+                 "die": 6.08, "dia": 68.0, "bez": 3056.54, "leite": 2.47, "mag": 4287.5, "dc": 15.17, "tjo": None, "nma": None, "bza": 2598.06, "nvm": 2776.95},
     },
     # [nome, quantidade por cabeça no ano, unidade, casas decimais, preço]
     "ins": [["Sal mineral", 16, "kg", 0, "sal"], ["Vacina contra raiva", 1, "dose", 0, "rai"], ["Vacina contra clostridioses", 1, "dose", 0, "clo"],
@@ -129,8 +231,11 @@ def brl(value: float, places: int = 0) -> str:
 
 # --------------------------------------------------------------------------- evolução do rebanho
 
-def evolve(form_key: str, n: int) -> dict:
-    """Rebanho que a produção forma (categorias com peso) e o que ela vende no ano."""
+def evolve(form_key: str, n: int, model: dict | None = None) -> dict:
+    """Rebanho que a produção forma (categorias com peso) e o que ela vende no ano, com os índices do modelo escolhido."""
+    ix = dict(IX)
+    if model:
+        ix.update({k: _n(model[k]) for k in ("nat", "mD", "lac", "L") if model.get(k) is not None})
     f = FORM_BY_KEY[form_key].key
     cats: list[dict] = []
     sales: list[dict] = []
@@ -142,14 +247,14 @@ def evolve(form_key: str, n: int) -> dict:
         sales.append({"t": t, "q": q, "main": main})
 
     if f in ("cria", "cr", "cc", "leite", "repr"):
-        desm = n * IX["nat"] * (1 - IX["mD"])
+        desm = n * ix["nat"] * (1 - ix["mD"])
         m0 = f0 = desm / 2
-        rep = n * (IX["desc"] + IX["mA"])
-        f1 = f0 * (1 - IX["mP"])
+        rep = n * (ix["desc"] + ix["mA"])
+        f1 = f0 * (1 - ix["mP"])
         exc = max(0.0, f1 - rep)
-        touros = n / IX["vt"]
-        m1 = m0 * (1 - IX["mP"])
-        m2 = m1 * (1 - IX["mP"])
+        touros = n / ix["vt"]
+        m1 = m0 * (1 - ix["mP"])
+        m2 = m1 * (1 - ix["mP"])
         milk = f == "leite"
         put("Vacas de leite" if milk else "Vacas", n, 450 if milk else 330, {"fa": 1})
         put("Touros", touros, 750, {"mb": 1})
@@ -158,47 +263,47 @@ def evolve(form_key: str, n: int) -> dict:
         if f not in ("cria", "leite"):
             put("Garrotes de 13 a 24 meses", m1, 300, {"ma": 0.25, "mb": 0.75})
         put("Novilhas de reposição de 1 a 2 anos", rep, 240, {"fb": 0.5, "fa": 0.5})
-        put("Novilhas de reposição de 2 a 3 anos", rep * (1 - IX["mP"]), 300, {"fa": 1})
+        put("Novilhas de reposição de 2 a 3 anos", rep * (1 - ix["mP"]), 300, {"fa": 1})
         if f not in ("cria", "leite"):
             put("Novilhas para venda", exc, 240, {"fb": 0.5, "fa": 0.5})
         if f == "cc":
             put("Bois de 2 a 3 anos", m2, 450, {"mb": 1})
         if f == "cria":
             sell("Bezerros desmamados", m0, True)
-            sell("Bezerras desmamadas", max(0.0, f0 - rep / (1 - IX["mP"])), False)
+            sell("Bezerras desmamadas", max(0.0, f0 - rep / (1 - ix["mP"])), False)
         if f == "cr":
             sell("Bois magros", m1, True)
             sell("Novilhas", exc, False)
         if f == "cc":
-            sell("Bois gordos", m2 * (1 - IX["mP"]), True)
+            sell("Bois gordos", m2 * (1 - ix["mP"]), True)
             sell("Novilhas", exc, False)
         if f == "repr":
-            sell("Touros jovens", m1 * IX["sel"], True)
+            sell("Touros jovens", m1 * ix["sel"], True)
             sell("Novilhas para matriz", exc, True)
-            sell("Garrotes não selecionados", m1 * (1 - IX["sel"]), False)
+            sell("Garrotes não selecionados", m1 * (1 - ix["sel"]), False)
         if milk:
-            sell("Leite, litros", n * IX["lac"] * IX["L"] * 305, True)
+            sell("Leite, litros", n * ix["lac"] * ix["L"] * 305, True)
             sell("Bezerros desmamados", m0, False)
-            sell("Bezerras excedentes", max(0.0, f0 - rep / (1 - IX["mP"])), False)
-        sell("Vacas de descarte", n * IX["desc"], False)
-        sell("Touros de descarte", touros * IX["dT"], False)
+            sell("Bezerras excedentes", max(0.0, f0 - rep / (1 - ix["mP"])), False)
+        sell("Vacas de descarte", n * ix["desc"], False)
+        sell("Touros de descarte", touros * ix["dT"], False)
     elif f == "rec":
         put("Bezerros em recria", n, 285, {"ma": 1})
-        sell("Bois magros", n * (1 - IX["mP"]), True)
+        sell("Bois magros", n * (1 - ix["mP"]), True)
     elif f == "re":
         put("Bezerros até 16 meses", n, 180, {"ma": 1})
-        put("Bois magros de 16 a 30 meses", n * (1 - IX["mP"]), 390, {"mb": 1})
-        sell("Bois gordos", n * (1 - IX["mP"]) ** 2, True)
+        put("Bois magros de 16 a 30 meses", n * (1 - ix["mP"]), 390, {"mb": 1})
+        sell("Bois gordos", n * (1 - ix["mP"]) ** 2, True)
     elif f == "ref":
         put("Bezerras até 18 meses", n, 195, {"fb": 1})
-        put("Novilhas de 18 a 30 meses", n * (1 - IX["mP"]), 330, {"fa": 1})
-        sell("Novilhas gordas", n * (1 - IX["mP"]) ** 2, True)
+        put("Novilhas de 18 a 30 meses", n * (1 - ix["mP"]), 330, {"fa": 1})
+        sell("Novilhas gordas", n * (1 - ix["mP"]) ** 2, True)
     elif f == "eng":
         put("Bois em engorda", n, 450, {"mb": 1})
-        sell("Bois gordos", n * (1 - IX["mA"]), True)
+        sell("Bois gordos", n * (1 - ix["mA"]), True)
     elif f == "engf":
         put("Novilhas e vacas em engorda", n, 400, {"fa": 1})
-        sell("Novilhas e vacas gordas", n * (1 - IX["mA"]), True)
+        sell("Novilhas e vacas gordas", n * (1 - ix["mA"]), True)
     else:  # confinamento: o gado come no cocho e não usa o pasto
         put("Bois no cocho, fora do pasto", n, 0, {"mb": 1})
         sell("Bois gordos", 2 * n * 0.99, True)
@@ -224,7 +329,7 @@ def sheet_data(db: Session, scope: Any) -> dict:
     row = _sheet_row(db, scope)
     data = copy.deepcopy(DEFAULT_SHEET)
     if row and isinstance(row.data, dict):
-        for key in ("regiao", "ins", "srv"):
+        for key in ("regiao", "ins", "srv", "modelos"):
             if row.data.get(key):
                 data[key] = row.data[key]
         for year, prices in (row.data.get("anos") or {}).items():
@@ -246,10 +351,16 @@ def _price_name(key: str) -> str:
     return PRICE_LABELS.get(key, (key, ""))[0].lower()
 
 
-def calculate(form_key: str, n: int, sheet: dict, year: int, ev: dict | None = None) -> dict:
-    """Receita bruta, custo operacional e receita líquida da produção, linha a linha. Preço faltando vira aviso, não chute."""
+def calculate(form_key: str, n: int, sheet: dict, year: int, ev: dict | None = None, model: dict | None = None, mo: str = "fam") -> dict:
+    """Receita bruta, custo operacional e receita líquida da produção, linha a linha, pelo modelo (nível) e a mão de obra escolhidos.
+    Preço faltando vira aviso, não chute."""
     form = FORM_BY_KEY[form_key]
-    ev = ev or evolve(form_key, n)
+    model = model or model_for(sheet, form_key, "m")
+    mo = clean_mo(mo)
+    milk_form = form.key == "leite"
+    ev = ev or evolve(form_key, n, model)
+    weight = {"Bois gordos": "boi", "Vacas de descarte": "vaca", "Novilhas": "nov", "Novilhas gordas": "nov"}
+    sized = ("Bezerros desmamados", "Bezerras desmamadas", "Bois magros")
     used_year, P = prices_for(sheet, year)
     missing: list[str] = []
 
@@ -268,12 +379,16 @@ def calculate(form_key: str, n: int, sheet: dict, year: int, ev: dict | None = N
         if not m:
             continue
         per, key = m
-        if form.key == "conf" and s["t"] == "Bois gordos":
-            per = CONF_ARROBAS
+        if s["t"] in weight and model.get(weight[s["t"]]) is not None:
+            per = _n(model[weight[s["t"]]])
         heads = round(s["q"])
         milk = s["t"].startswith("Leite")
         qty = s["q"] if milk else heads * per
         p = price(key)
+        if p is not None and milk_form and s["t"].startswith("Bezerr"):
+            p = p * LEITE_BEZ
+        elif p is not None and s["t"] in sized and model.get("fat"):
+            p = p * _n(model["fat"])
         unit = "L" if milk else ("@" if key in ("boi", "vaca") else "cab")
         revenue.append({"t": "Leite" if milk else s["t"], "heads": 0 if milk else heads, "qty": qty, "unit": unit, "price": p,
                         "total": (qty * p) if p is not None else 0.0, "main": s["main"]})
@@ -290,19 +405,34 @@ def calculate(form_key: str, n: int, sheet: dict, year: int, ev: dict | None = N
         dc = price("dc")
         add("Compra de animais", "Bois magros, 2 giros", nf(2 * n) + " cab", mag, 2 * n * (mag or 0))
         add("Confinamento", f"Diárias no cocho, {CONF_DAYS} dias por giro", nf(2 * n * CONF_DAYS) + " diárias", dc, 2 * n * CONF_DAYS * (dc or 0))
-    elif form.key == "leite":
-        liters = next((r["qty"] for r in revenue if r["unit"] == "L"), 0.0)
-        c = price("coeL")
-        add("Custo do leite", "Concentrado, ordenha e manejo das vacas", nf(liters) + " L", c, liters * (c or 0))
     else:
         for group, rows in (("Insumos", sheet["ins"]), ("Serviços", sheet["srv"])):
             for name, per_head, unit, places, key in rows:
                 p = price(key)
                 q = _n(per_head) * herd
                 add(group, name, nf(_n(per_head), int(places or 0)) + " " + unit + " por cabeça", p, q * (p or 0))
+        cows = n if form.unit == "vaca" else 0
+        ext = _n(model.get("ext"))
+        if milk_form and ext > 0:
+            add("Alimentação e ordenha", "Concentrado, silagem e ordenha", brl(ext) + " por vaca", None, ext * n)
+        elif ext > 0:
+            add("Insumos", "Sal proteinado e suplemento", brl(ext) + " por cabeça", None, ext * herd)
+        iatf = _n(model.get("iatf"))
+        if iatf > 0 and cows and not milk_form:
+            add("Serviços", "IATF e inseminação", brl(iatf) + " por vaca", None, iatf * cows)
         if form.key in BUY:
             p = price(BUY[form.key])
             add("Compra de animais", form.units.capitalize(), nf(n) + " cab", p, n * (p or 0))
+    adm = _n(model.get("adm"))
+    if adm > 0:
+        add("Administração", "Administração e assistência técnica", nf(adm * 100, 1).replace(",0", "") + "% da receita", None, gross * adm)
+    # salário fixo: 1 vaqueiro para cada N cabeças (no leite, 1 ordenhador para cada N vacas)
+    cpv = max(1.0, _n(model.get("cpv")) or 1.0)
+    base_mo = n if milk_form else herd
+    mob = _n(model.get("sal")) / cpv * base_mo
+    if mo == "con" and mob > 0:
+        who = "Ordenhador fixo" if milk_form else "Vaqueiro fixo"
+        add("Mão de obra contratada", who + ", com 13º, férias e encargos", f"1 para {nf(cpv)} {'vacas' if milk_form else 'cabeças'}", None, mob)
     add("Impostos sobre a venda", "Funrural sobre a venda", "1,5% da receita", None, gross * FUNRURAL)
     cost = sum(c["total"] for c in costs)
     groups = []
@@ -314,12 +444,12 @@ def calculate(form_key: str, n: int, sheet: dict, year: int, ev: dict | None = N
         g["rows"].append(c)
         g["total"] += c["total"]
     return {"year": used_year, "ref": P.get("ref") or used_year, "revenue": revenue, "gross": gross, "costs": groups, "cost": cost,
-            "net": gross - cost, "missing": missing, "ok": not missing, "herd": herd}
+            "net": gross - cost, "missing": missing, "ok": not missing, "herd": herd, "mob": mob, "mo": mo, "model": model}
 
 
-def per_unit(form_key: str, sheet: dict, year: int) -> dict:
+def per_unit(form_key: str, sheet: dict, year: int, model: dict | None = None, mo: str = "fam") -> dict:
     """Planilha de uma forma: receita, custo e líquida por unidade (por vaca, por bezerro…), calculadas sobre 100 unidades."""
-    calc = calculate(form_key, 100, sheet, year)
+    calc = calculate(form_key, 100, sheet, year, None, model, mo)
     return {"gross": calc["gross"] / 100, "cost": calc["cost"] / 100, "net": calc["net"] / 100, "missing": calc["missing"], "calc": calc}
 
 
@@ -344,6 +474,17 @@ def herd_group(category: str, age_months: int | None) -> str | None:
     if sex == "f":
         return "fa" if age >= 18 else "fb"
     return "mb" if age >= 16 else "ma"
+
+
+def prod_model(prod: AreaProduction, sheet: dict) -> tuple[dict, str]:
+    """Modelo e mão de obra de uma produção gravada: a cópia guardada; produções antigas, sem cópia, usam o modelo médio de hoje."""
+    saved = prod.model if isinstance(prod.model, dict) else {}
+    mo = clean_mo(saved.get("mo"))
+    m = saved.get("m")
+    if isinstance(m, dict) and m.get("nv") in LEVELS:
+        base = model_for(sheet, prod.form, m["nv"])
+        return {**base, **m}, mo
+    return model_for(sheet, prod.form, saved.get("nv") or "m"), mo
 
 
 def _client(db: Session, scope: Any, client_id: Any) -> AreaClient:
@@ -429,6 +570,9 @@ def simulate(db: Session, scope: Any, client_id: Any, data: dict, production_id:
                  "forma": None, "quantidade": n}
 
     others = _same_year(db, scope, client, year, production_id)
+    sheet = sheet_data(db, scope)
+    lv = data.get("nivel") if data.get("nivel") in LEVELS else "m"
+    mo = clean_mo(data.get("mao_obra"))
     herd = _herd_by_property(db, scope, client)
     props = _client_properties(db, scope, client)
     other_ua: dict[int, float] = {}
@@ -439,7 +583,7 @@ def simulate(db: Session, scope: Any, client_id: Any, data: dict, production_id:
             if pid:
                 other_ua[pid] = other_ua.get(pid, 0.0) + _n(pl.get("ua"))
         if o.form in FORM_BY_KEY:
-            for k, v in evolve(o.form, o.quantity)["groups"].items():
+            for k, v in evolve(o.form, o.quantity, prod_model(o, sheet)[0])["groups"].items():
                 other_groups[k] += v
     out["outras"] = [{"id": o.id, "t": FORM_BY_KEY[o.form].title if o.form in FORM_BY_KEY else o.form, "n": o.quantity,
                       "un": FORM_BY_KEY[o.form].units if o.form in FORM_BY_KEY else ""} for o in others]
@@ -447,7 +591,14 @@ def simulate(db: Session, scope: Any, client_id: Any, data: dict, production_id:
     if not form:
         out["imoveis"] = []
         return out
-    ev = evolve(form.key, n) if n > 0 else None
+    model = model_for(sheet, form.key, lv)
+    if production_id:  # editando: o nível que já estava gravado segue com a cópia do modelo
+        cur = _org_filter(db.query(AreaProduction), AreaProduction, scope).filter(AreaProduction.id == production_id).first()
+        if cur and cur.form == form.key:
+            cm, _ = prod_model(cur, sheet)
+            if cm.get("nv") == lv:
+                model = cm
+    ev = evolve(form.key, n, model) if n > 0 else None
     cad_total = {k: sum(h.get(k, 0) for h in herd.values()) for k in GROUPS}
     cad_free = {k: max(0, cad_total[k] - other_groups[k]) for k in GROUPS}
     out["forma"] = {"key": form.key, "t": form.title, "unit": form.unit, "units": form.units, "inform": form.inform, "product": form.product,
@@ -543,9 +694,15 @@ def simulate(db: Session, scope: Any, client_id: Any, data: dict, production_id:
     out["falta_unidade"] = missing_unit
     out["cabe"] = fits
     out["fora_do_pasto"] = conf
-    sheet = sheet_data(db, scope)
-    calc = calculate(form.key, n, sheet, year, ev)
+    calc = calculate(form.key, n, sheet, year, ev, model, mo)
     out["receita"] = _calc_dict(calc)
+    levels = []
+    for k in LEVELS:
+        mk = model if k == lv else model_for(sheet, form.key, k)
+        pu = per_unit(form.key, sheet, year, mk, mo)
+        levels.append({"k": k, "t": mk["t"], "l": mk["l"], "s": mk["s"], "padrao": k == "m", "liquida": pu["net"]})
+    out["modelo"] = {"nivel": lv, "mao_obra": mo, "niveis": levels, "t": model["t"], "curto": model_short(model, mo), "salario": calc["mob"],
+                     "ordenhador": form.key == "leite", "indices": model_indices(form.key, model), "breve": model_brief(form.key, model)}
     main = next((s for s in ev["sales"] if s["main"]), None)
     if main:
         out["principal"] = (nf(main["q"]) + " litros de leite por ano") if main["t"].startswith("Leite") else f"{round(main['q'])} {main['t'].lower()} por ano"
@@ -553,7 +710,7 @@ def simulate(db: Session, scope: Any, client_id: Any, data: dict, production_id:
 
 
 def _calc_dict(calc: dict) -> dict:
-    return {"ano": calc["year"], "ref": calc["ref"], "bruta": calc["gross"], "custo": calc["cost"], "liquida": calc["net"], "faltam": calc["missing"],
+    return {"ano": calc["year"], "mob": calc["mob"], "mao_obra": calc["mo"], "ref": calc["ref"], "bruta": calc["gross"], "custo": calc["cost"], "liquida": calc["net"], "faltam": calc["missing"],
             "rebanho": round(calc["herd"]),
             "linhas": [{"t": r["t"], "cab": r["heads"], "qtd": r["qty"], "un": r["unit"], "preco": r["price"], "total": r["total"], "principal": r["main"]} for r in calc["revenue"]],
             "custos": [{"t": g["t"], "total": g["total"], "linhas": [{"t": c["t"], "q": c["q"], "preco": c["price"], "total": c["total"]} for c in g["rows"]]} for g in calc["costs"]]}
@@ -582,6 +739,7 @@ def save(db: Session, scope: Any, client_id: Any, data: dict, user_email: str = 
     if prod is None:
         prod = AreaProduction(organization_id=_org(scope), client_id=client.id, created_by=user_email)
         db.add(prod)
+    old_form = prod.form
     prod.year = year
     prod.form = form_key
     prod.quantity = n
@@ -590,6 +748,15 @@ def save(db: Session, scope: Any, client_id: Any, data: dict, user_email: str = 
     if prod.cycle_end < prod.cycle_start:
         raise AreaRecordError("O fim do ciclo não pode vir antes do início.")
     prod.places = places
+    m = sim.get("modelo") or {}
+    lv = m.get("nivel") or "m"
+    sheet = sheet_data(db, scope)
+    model = model_for(sheet, form_key, lv)
+    if production_id and isinstance(prod.model, dict) and old_form == form_key:
+        cm, _ = prod_model(prod, sheet)
+        if cm.get("nv") == lv:
+            model = cm
+    prod.model = json.loads(json.dumps({"nv": lv, "mo": m.get("mao_obra") or "fam", "m": model}))
     db.flush()
     return prod
 
@@ -618,10 +785,11 @@ def wizard_data(prod: AreaProduction | None) -> dict:
     """Estado inicial do assistente: em branco ou o da produção que vai ser editada."""
     base = {"forms": [{"key": f.key, "t": f.title, "unit": f.unit, "units": f.units, "inform": f.inform, "product": f.product, "activity": f.activity,
                        "phases": f.phases, "sex": f.sex, "place": f.place, "qtd": DEFAULT_QTY[f.key]} for f in FORMS],
-            "anos": [today().year - 2, today().year - 1, today().year, today().year + 1], "ano_atual": today().year, "indices": IX_LABELS}
+            "anos": [today().year - 2, today().year - 1, today().year, today().year + 1], "ano_atual": today().year}
     if prod:
         base["producao"] = {"id": prod.id, "ano": prod.year, "forma": prod.form, "quantidade": prod.quantity, "inicio": prod.cycle_start.strftime("%d/%m/%Y"),
-                            "fim": prod.cycle_end.strftime("%d/%m/%Y"), "imoveis": [{"id": p.get("id"), "ha": p.get("ha")} for p in prod.places or [] if p.get("id")]}
+                            "fim": prod.cycle_end.strftime("%d/%m/%Y"), "imoveis": [{"id": p.get("id"), "ha": p.get("ha")} for p in prod.places or [] if p.get("id")],
+                            "nivel": (prod.model or {}).get("nv") or "m", "mao_obra": clean_mo((prod.model or {}).get("mo"))}
         if prod.year not in base["anos"]:
             base["anos"] = sorted(set(base["anos"]) | {prod.year})
     return base
@@ -629,8 +797,9 @@ def wizard_data(prod: AreaProduction | None) -> dict:
 
 def _summary(db: Session, scope: Any, client: AreaClient, prod: AreaProduction, sheet: dict, herd: dict) -> dict:
     form = FORM_BY_KEY.get(prod.form)
-    ev = evolve(prod.form, prod.quantity)
-    calc = calculate(prod.form, prod.quantity, sheet, prod.year, ev)
+    model, mo = prod_model(prod, sheet)
+    ev = evolve(prod.form, prod.quantity, model)
+    calc = calculate(prod.form, prod.quantity, sheet, prod.year, ev, model, mo)
     closed = prod.year < today().year
     places = prod.places or []
     main = next((s for s in ev["sales"] if s["main"]), None)
@@ -642,7 +811,8 @@ def _summary(db: Session, scope: Any, client: AreaClient, prod: AreaProduction, 
             "inicio": prod.cycle_start.strftime("%d/%m/%Y"), "fim": prod.cycle_end.strftime("%d/%m/%Y"),
             "imoveis": [{"id": p.get("id"), "t": p.get("name") or "Imóvel", "ha": _n(p.get("ha")), "ua": _n(p.get("ua"))} for p in places],
             "ha": sum(_n(p.get("ha")) for p in places), "ua": 0.0 if (form and form.place == "conf") else ev["ua"],
-            "principal": main_txt, "receita": calc["gross"], "custo": calc["cost"], "liquida": calc["net"], "faltam": calc["missing"]}
+            "principal": main_txt, "modelo": model["t"], "mao_obra": MO_NAMES[mo], "modelo_curto": model_short(model, mo),
+            "receita": calc["gross"], "custo": calc["cost"], "liquida": calc["net"], "faltam": calc["missing"]}
 
 
 def overview(db: Session, scope: Any, client_id: Any) -> dict:
@@ -665,7 +835,7 @@ def overview(db: Session, scope: Any, client_id: Any) -> dict:
         used = {"fa": 0, "fb": 0, "ma": 0, "mb": 0}
         for p, s in lst:
             form = FORM_BY_KEY[p.form]
-            ev = evolve(p.form, p.quantity)
+            ev = evolve(p.form, p.quantity, prod_model(p, sheet)[0])
             free = max(0, cad_total[form.group] - used[form.group])
             s["falta_unidade"] = max(0, p.quantity - free)
             for k, v in ev["groups"].items():
@@ -695,29 +865,32 @@ def page_data(db: Session, scope: Any, client_id: Any, production_id: Any) -> di
     herd = _herd_by_property(db, scope, client)
     s = _summary(db, scope, client, prod, sheet, herd)
     sim = simulate(db, scope, client.id, {"ano": prod.year, "forma": prod.form, "quantidade": prod.quantity,
-                                          "inicio": s["inicio"], "fim": s["fim"], "imoveis": [{"id": p.get("id"), "ha": p.get("ha")} for p in prod.places or [] if p.get("id")]}, prod.id)
+                                          "inicio": s["inicio"], "fim": s["fim"], "imoveis": [{"id": p.get("id"), "ha": p.get("ha")} for p in prod.places or [] if p.get("id")],
+                                          "nivel": (prod.model or {}).get("nv") or "m", "mao_obra": clean_mo((prod.model or {}).get("mo"))}, prod.id)
     form = FORM_BY_KEY[prod.form]
     return {"client": {"id": client.id, "name": client.name}, "producao": s, "sim": sim, "sistema": form.system, "regiao": sheet.get("regiao") or REGION,
-            "planilha": planilha(sheet, prod.form, prod.year), "wizard": wizard_data(prod)}
+            "planilha": planilha(sheet, prod.form, prod.year, *prod_model(prod, sheet)), "wizard": wizard_data(prod)}
 
 
 # --------------------------------------------------------------------------- planilhas: tela e gravação
 
-def planilha(sheet: dict, form_key: str, year: int) -> dict:
-    """Uma planilha aberta: o que entra por unidade e os preços usados."""
+def planilha(sheet: dict, form_key: str, year: int, model: dict | None = None, mo: str = "fam") -> dict:
+    """Uma planilha aberta: o que entra por unidade e os preços usados, no modelo e na mão de obra escolhidos."""
     form = FORM_BY_KEY[form_key]
-    pu = per_unit(form_key, sheet, year)
+    model = model or model_for(sheet, form_key, "m")
+    pu = per_unit(form_key, sheet, year, model, mo)
     calc = pu["calc"]
     used_year, P = prices_for(sheet, year)
     keys = []
     for r in SALE.values():
         keys.append(r[1])
-    keys += [r[4] for r in sheet["ins"] + sheet["srv"]] + list(BUY.values()) + ["dc", "coeL"]
+    keys += [r[4] for r in sheet["ins"] + sheet["srv"]] + list(BUY.values()) + ["dc"]
     seen = []
     for k in keys:
         if k not in seen and k in PRICE_LABELS:
             seen.append(k)
     return {"key": form.key, "t": form.title, "unit": form.unit, "system": form.system, "ano": used_year, "ref": P.get("ref") or used_year,
+            "modelo": model["t"], "nivel": model["nv"], "mao_obra": MO_NAMES[clean_mo(mo)], "mob": calc["mob"] / 100,
             "receita": pu["gross"], "custo": pu["cost"], "liquida": pu["net"], "faltam": pu["missing"],
             "linhas": [{"t": r["t"], "q": r["qty"] / 100, "un": r["unit"], "preco": r["price"], "total": r["total"] / 100} for r in calc["revenue"]],
             "custos": [{"t": g["t"], "total": g["total"] / 100, "linhas": [{"t": c["t"], "q": c["q"], "preco": c["price"], "total": c["total"] / 100} for c in g["rows"]]} for g in calc["costs"]]}
@@ -729,13 +902,22 @@ def sheets_overview(db: Session, scope: Any, year: Any = None) -> dict:
     pick = str(year) if str(year) in sheet["anos"] else (str(today().year) if str(today().year) in sheet["anos"] else years[-1])
     row = _sheet_row(db, scope)
     forms = []
+    plans = {}
     for f in FORMS:
-        pu = per_unit(f.key, sheet, int(pick))
-        forms.append({"key": f.key, "t": f.title, "unit": f.unit, "system": f.system, "receita": pu["gross"], "custo": pu["cost"], "liquida": pu["net"], "faltam": pu["missing"]})
+        ms = []
+        for lv in LEVELS:
+            m = model_for(sheet, f.key, lv)
+            fam = planilha(sheet, f.key, int(pick), m, "fam")
+            con = per_unit(f.key, sheet, int(pick), m, "con")
+            plans[f"{f.key}:{lv}"] = {**fam, "liquida_con": con["net"], "custo_con": con["cost"]}
+            ms.append({"k": lv, "t": m["t"], "l": m["l"], "s": m["s"], "padrao": lv == "m", "receita": fam["receita"], "liquida": fam["liquida"],
+                       "liquida_con": con["net"], "faltam": fam["faltam"], "editado": bool(((sheet.get("modelos") or {}).get(f.key) or {}).get(lv)),
+                       "campos": [{"k": k, "t": t, "un": un, "pct": pct, "v": _n(m.get(k))} for k, t, un, _lo, _hi, pct in MODEL_FIELDS[family(f.key)]]})
+        forms.append({"key": f.key, "t": f.title, "unit": f.unit, "system": f.system, "familia": family(f.key), "modelos": ms})
     prices = [{"k": k, "t": PRICE_LABELS[k][0], "un": PRICE_LABELS[k][1], "v": sheet["anos"][pick].get(k)} for k in PRICE_LABELS]
     return {"anos": years, "ano": pick, "ref": sheet["anos"][pick].get("ref") or pick, "regiao": sheet.get("regiao") or REGION, "forms": forms, "precos": prices,
-            "ins": sheet["ins"], "srv": sheet["srv"], "planilhas": {f.key: planilha(sheet, f.key, int(pick)) for f in FORMS},
-            "editado": bool(row and row.data), "editado_por": (row.updated_by if row else "") or ""}
+            "ins": sheet["ins"], "srv": sheet["srv"], "planilhas": plans,
+            "editado": bool(row and isinstance(row.data, dict) and any(row.data.get(k) for k in ("anos", "ins", "srv"))), "editado_por": (row.updated_by if row else "") or ""}
 
 
 def save_prices(db: Session, scope: Any, data: dict, user_email: str = "") -> None:
@@ -793,3 +975,44 @@ def copy_year(db: Session, scope: Any, year: Any, user_email: str = "") -> str:
     _, last = prices_for(sheet, target)
     save_prices(db, scope, {"ano": target, "precos": {k: v for k, v in last.items() if k in PRICE_LABELS}, "ref": "a atualizar"}, user_email)
     return str(target)
+
+
+def save_model(db: Session, scope: Any, data: dict, user_email: str = "") -> None:
+    """Grava um modelo (forma e nível) da empresa. Produções já gravadas seguem com a cópia que guardaram."""
+    if not isinstance(data, dict):
+        raise AreaRecordError("Não entendi os valores. Atualize a página.")
+    form_key = str(data.get("forma") or "")
+    lv = str(data.get("nivel") or "")
+    if form_key not in FORM_BY_KEY or lv not in LEVELS:
+        raise AreaRecordError("Não achei esse modelo. Atualize a página.")
+    row = _sheet_row(db, scope)
+    if row is None:
+        row = AreaProductionSheet(organization_id=_org(scope), data={}, created_by=user_email)
+        db.add(row)
+    stored = copy.deepcopy(row.data or {})
+    models = stored.setdefault("modelos", {})
+    if data.get("padrao"):
+        (models.get(form_key) or {}).pop(lv, None)
+    else:
+        clean: dict = {}
+        name = str(data.get("t") or "").strip()[:60]
+        if not name:
+            raise AreaRecordError("Dê um nome ao modelo.")
+        clean["t"] = name
+        clean["l"] = str(data.get("l") or "").strip()[:120]
+        clean["s"] = str(data.get("s") or "").strip()[:200]
+        raw = data.get("campos") if isinstance(data.get("campos"), dict) else {}
+        for k, t, _un, lo, hi, pct in MODEL_FIELDS[family(form_key)]:
+            if k not in raw:
+                continue
+            v = raw[k]
+            value = _n(str(v).replace(".", "").replace(",", ".") if isinstance(v, str) else v)
+            if pct:
+                value = value / 100
+            if value < lo or value > hi:
+                raise AreaRecordError("Confira " + t.lower() + ".")
+            clean[k] = round(value, 4)
+        models.setdefault(form_key, {})[lv] = clean
+    row.data = json.loads(json.dumps(stored))
+    row.updated_by = user_email
+    db.flush()

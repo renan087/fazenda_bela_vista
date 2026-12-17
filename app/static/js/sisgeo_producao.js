@@ -149,7 +149,7 @@
       if (!f) return { atv: 'corte', fs: 'cre', sx: 'm', lc: 'pasto' };
       return { atv: f.activity, fs: f.phases === 're' && f.sex === 'f' ? 're' : f.phases, sx: f.sex, lc: f.place };
     };
-    const payload = () => ({ ano: S.ano, forma: S.forma, quantidade: S.n, inicio: S.ini, fim: S.fim, imoveis: S.imoveis });
+    const payload = () => ({ ano: S.ano, forma: S.forma, quantidade: S.n, inicio: S.ini, fim: S.fim, imoveis: S.imoveis, nivel: S.nv || 'm', mao_obra: S.mo || 'fam' });
     const refresh = () => {
       clearTimeout(timer);
       timer = setTimeout(async () => {
@@ -185,15 +185,30 @@
           ${temSx || temLc ? `<div class="pr-op">${temSx ? `<div class="pr-f"><span class="pr-lb">Animais</span><div class="pr-seg" role="radiogroup" aria-label="Animais">${seg('sx', S.sx, [['m', 'Machos'], ['f', 'Fêmeas']])}</div></div>` : ''}${temLc ? `<div class="pr-f"><span class="pr-lb">Onde engorda</span><div class="pr-seg" role="radiogroup" aria-label="Onde engorda">${seg('lc', S.lc, [['pasto', 'No pasto'], ['conf', 'No confinamento']])}</div></div>` : ''}</div>` : ''}</section>` : ''}
         ${fxr}`;
     };
+    // nível da planilha (baixa, média, alta) e mão de obra (familiar ou contratada)
+    const nivelHtml = (f) => {
+      const md = sim && sim.modelo;
+      if (!md) return '';
+      const nv = S.nv || 'm', mo = S.mo || 'fam';
+      const cards = md.niveis.map((v) => `<button type="button" role="radio" aria-checked="${v.k === nv}" class="${v.k === nv ? 'on' : ''}" data-nv="${v.k}"><span class="pr-nvh"><i></i><b>${esc(v.t)}</b>${v.padrao ? '<em>Padrão</em>' : ''}</span><strong>${esc(v.l)}</strong><small>${esc(v.s)}</small><span class="pr-nvr"><span>Líquida por ${esc(f.unit)} no ano</span><b class="${v.liquida < 0 ? 'ng' : ''}">${brl(v.liquida)}</b></span></button>`).join('');
+      const quem = md.ordenhador ? 'ordenhador' : 'vaqueiro';
+      const mos = [['fam', 'Familiar'], ['con', 'Contratada']].map(([k, t]) => `<button type="button" role="radio" aria-checked="${mo === k}" class="${mo === k ? 'on' : ''}" data-mo="${k}">${t}</button>`).join('');
+      const tx = mo === 'con' ? `Entra o salário fixo do ${quem}, com 13º, férias e encargos: <b>${brl(md.salario)}</b> no ano para este rebanho.`
+        : `O produtor e a família tocam o serviço: o salário fixo de <b>${brl(md.salario)}</b> sai da conta. As diárias de serviço eventual (cercas, roçada, aguadas) continuam.`;
+      return `<section class="pr-cf pr-nvs"><header><h3>Nível da planilha</h3><small>Modelos da planilha ${esc(f.t.toLowerCase())}</small></header><div class="pr-nvg" role="radiogroup" aria-label="Nível da planilha">${cards}</div></section>
+        <section class="pr-cf"><header><h3>Mão de obra</h3><small>${mo === 'con' ? 'Entra o salário do ' + quem : 'Economia de ' + brl(md.salario) + ' no ano'}</small></header><div class="pr-q pr-mob"><div class="pr-seg" role="radiogroup" aria-label="Mão de obra">${mos}</div><p>${tx}</p></div></section>`;
+    };
     const passo2 = () => {
       const f = formOf(S.forma);
+      const md = sim && sim.modelo;
       const reb = sim && sim.rebanho;
       const cu = sim && sim.cadastro_unidade;
       let dica = `Na ${esc(f.t.toLowerCase())}, a produção é calculada pela quantidade de ${esc(f.units)}. Informe ${esc(f.units)}, ${esc(f.inform)}.`;
       if (cu) dica += cu.usadas ? ` O cadastro tem ${pl(cu.total, f.unit, f.units)}; ${nf(cu.usadas)} já estão em outras produções de ${S.ano}. Livres para esta: ${nf(cu.livres)}.` : ` O cadastro de semoventes do cliente tem ${pl(cu.total, f.unit, f.units)} nos imóveis.`;
       return `<section class="pr-cf"><header><h3><label for="pr-qn">Quantas ${esc(f.units)} na produção?</label></h3><small>${cu ? nf(cu.livres) + ' livres no cadastro' : ''}</small></header>
         <div class="pr-q"><div class="pr-nb"><button type="button" class="pr-ib" data-menos aria-label="Menos 1">${ic('menos', 18, 2.4)}</button><input id="pr-qn" class="pr-in" inputmode="numeric" value="${S.n || ''}" data-qtd aria-label="Quantidade de ${esc(f.units)}"><button type="button" class="pr-ib" data-mais aria-label="Mais 1">${ic('mais', 18, 2.4)}</button></div><p>${dica}</p></div></section>
-        <details class="pr-cf pr-cd"><summary><h3>Índices do rebanho</h3><small>natalidade 70%, descarte 20%</small>${ic('baixo', 18, 2.2)}</summary><div class="pr-ix">${D.wizard.indices.map(([t, v]) => `<div><small>${esc(t)}</small><b>${esc(v)}</b></div>`).join('')}</div><p class="pr-nt">${ic('info', 14, 2)}<span>Índices padrão da evolução do rebanho. Valem para todas as produções.</span></p></details>
+        ${nivelHtml(f)}
+        ${md ? `<details class="pr-cf pr-cd"><summary><h3>Índices do rebanho</h3><small>${esc(md.breve)}</small>${ic('baixo', 18, 2.2)}</summary><div class="pr-ix">${md.indices.map(([t, v]) => `<div><small>${esc(t)}</small><b>${esc(v)}</b></div>`).join('')}</div><p class="pr-nt">${ic('info', 14, 2)}<span>Índices do modelo ${esc(md.t.toLowerCase())}. A empresa ajusta cada modelo em Configurações › Planilhas.</span></p></details>` : ''}
         ${reb ? `<section class="pr-cf"><header><h3>Rebanho que a produção forma</h3><b>${nf(reb.cabecas)} cabeças${sim.fora_do_pasto ? '' : ' · ' + nf(reb.ua) + ' UA'}</b></header>
           <div class="pr-cg">${reb.cats.map((c) => `<div><span><b>${esc(c.t)}</b></span><em><strong>${nf(c.q)}</strong> cab${sim.fora_do_pasto ? '' : ' · ' + nf(c.ua, 1) + ' UA'}</em></div>`).join('')}</div></section>` : ''}`;
     };
@@ -261,13 +276,14 @@
       return `<h3>${ic('laudo', 18, 2)}Resumo</h3><dl class="pr-rd">
         <div><dt>Ano</dt><dd>${S.ano} <em class="pr-st ${obt ? '' : 'az'}">${obt ? 'Obtida' : 'Prevista'}</em></dd></div>
         <div><dt>Forma</dt>${f ? v(esc(f.t)) : v('Falta escolher', 'v')}</div>${outras}
+        <div><dt>Planilha</dt>${sim && sim.modelo ? v(esc(sim.modelo.curto)) : v('—', 'v')}</div>
         <div><dt>Quantidade</dt>${n ? v(pl(S.n, f.unit, f.units)) : v('Falta informar', 'v')}</div>
         <div><dt>Imóveis</dt>${r && r.n && S.passo >= 3 ? v(pl(r.n, 'imóvel', 'imóveis') + (sim.fora_do_pasto ? '' : ' · ' + nf(r.ha, 1) + ' ha')) : v('Falta escolher', 'v')}</div>
         <div><dt>Pastos</dt>${S.passo >= 3 ? pasto : v('—', 'v')}</div>
         <div><dt>Cadastro</dt>${cad}</div></dl>
         <div class="pr-rsf"><div class="pr-rv"><span>Receita bruta</span><b>${rc && n ? brl(rc.bruta) : '—'}</b></div><div class="pr-rv"><span>Custo operacional</span><b>${rc && n ? brl(rc.custo) : '—'}</b></div>
         <div class="pr-rv k"><span>Receita líquida</span><b>${rc && n ? brl(rc.liquida) : '—'}</b></div>
-        ${rc && n ? `<p class="pr-nt">${ic('info', 14, 2)}<span>Planilha ${esc(f.t.toLowerCase())} · preços de ${esc(rc.ref)}. Valores estimados.</span></p>` : ''}</div>`;
+        ${rc && n ? `<p class="pr-nt">${ic('info', 14, 2)}<span>Planilha ${esc(f.t.toLowerCase())}${sim.modelo ? ' · ' + esc(sim.modelo.t.toLowerCase()) : ''} · preços de ${esc(rc.ref)}. Valores estimados.</span></p>` : ''}</div>`;
     };
     const subs = ['Escolha o ano e como o gado é explorado.', 'A produção sai da quantidade da unidade.', 'Escolha onde a produção acontece.', 'Confira antes de gravar. Nada é gravado sem confirmar.'];
     const podeSeguir = () => {
@@ -320,6 +336,8 @@
         if (n === 'ce') n = 'cre'; // quem faz cria e engorda também faz a recria
         S.fs = n; syncForm(); render(); refresh();
       }));
+      q('[data-nv]').forEach((b) => b.addEventListener('click', () => set({ nv: b.dataset.nv })));
+      q('[data-mo]').forEach((b) => b.addEventListener('click', () => set({ mo: b.dataset.mo })));
       q('[data-sx]').forEach((b) => b.addEventListener('click', () => { S.sx = b.dataset.sx; syncForm(); render(); refresh(); }));
       q('[data-lc]').forEach((b) => b.addEventListener('click', () => { S.lc = b.dataset.lc; syncForm(); render(); refresh(); }));
       const qn = m.mo.querySelector('[data-qtd]');
@@ -365,10 +383,10 @@
     const open = (prod) => {
       const atual = anoAtual();
       if (prod) {
-        S = { id: prod.id, ano: prod.ano, ini: prod.inicio, fim: prod.fim, forma: prod.forma, n: prod.quantidade, nTocado: true, imoveis: prod.imoveis, digitado: {}, passo: 1, ...fromForm(prod.forma) };
+        S = { id: prod.id, ano: prod.ano, ini: prod.inicio, fim: prod.fim, forma: prod.forma, n: prod.quantidade, nTocado: true, imoveis: prod.imoveis, digitado: {}, passo: 1, nv: prod.nivel || 'm', mo: prod.mao_obra || 'fam', ...fromForm(prod.forma) };
         (prod.imoveis || []).forEach((v) => { if (v.ha != null) S.digitado[v.id] = v.ha; });
       } else {
-        S = { id: null, ano: atual, ini: `01/01/${atual}`, fim: `31/12/${atual}`, atv: 'corte', fs: 'cre', sx: 'm', lc: 'pasto', forma: 'cc', n: formOf('cc').qtd, nTocado: false, imoveis: null, digitado: {}, passo: 1 };
+        S = { id: null, ano: atual, ini: `01/01/${atual}`, fim: `31/12/${atual}`, atv: 'corte', fs: 'cre', sx: 'm', lc: 'pasto', forma: 'cc', n: formOf('cc').qtd, nTocado: false, imoveis: null, digitado: {}, passo: 1, nv: 'm', mo: 'fam' };
       }
       sim = null;
       m = openModal('', 'wz');
@@ -426,7 +444,7 @@
         <div><small>Margem</small><b>${nf(mg)}%</b><span>da receita bruta fica com o produtor</span></div></div>`;
     };
     const receitaHtml = () => `
-      <p class="pr-calc">${ic('planilha', 18, 1.9)}<span>Calculado sozinho para <b>${pl(p.quantidade, p.unidade, p.unidades)}</b> e o rebanho que elas formam (${nf(rc.rebanho)} cabeças), pela planilha <b>${esc(p.forma.toLowerCase())} · ${esc(D.sistema.toLowerCase())}</b>, preços de ${esc(rc.ref)}.</span><button type="button" class="pr-btn" data-planilha>Ver planilha</button></p>
+      <p class="pr-calc">${ic('planilha', 18, 1.9)}<span>Calculado sozinho para <b>${pl(p.quantidade, p.unidade, p.unidades)}</b> e o rebanho que elas formam (${nf(rc.rebanho)} cabeças), pela planilha <b>${esc(p.forma.toLowerCase())} · ${esc((p.modelo || D.sistema).toLowerCase())}</b>, mão de obra ${esc(p.mao_obra || 'familiar')}, preços de ${esc(rc.ref)}.</span><button type="button" class="pr-btn" data-planilha>Ver planilha</button></p>
       ${rc.faltam.length ? `<p class="pr-av w">${ic('alerta', 16, 2)}<span>Falta o preço de ${esc(rc.faltam.join(', '))}. Preencha em Configurações › Planilhas para a conta ficar completa.</span><a class="pr-btn sm" href="/sisgeo/configuracoes/planilhas?ano=${esc(rc.ano)}">Abrir planilhas</a></p>` : ''}
       <div class="pr-g2"><section class="pr-cf"><header><h3>Receita bruta</h3><b>${brl(rc.bruta)}</b></header><ul class="pr-li">${rc.linhas.map((l) => `<li class="${l.principal ? 'pri' : ''}"><span><b>${esc(l.t)}</b><small>${l.un === 'L' ? nf(l.qtd) + ' litros' : cabs(l.cab) + (l.un === '@' ? ' · ' + nf(l.qtd) + ' arrobas' : '')}${l.preco != null ? ' · ' + brl(l.preco, 2) + ' cada' : ' · falta o preço'}</small></span><em>${brl(l.total)}</em></li>`).join('')}</ul></section>
       <div class="pr-col"><section class="pr-cf"><header><h3>Custo operacional</h3><b>${brl(rc.custo)}</b></header>${rc.custos.map((g, i) => `<details class="pr-ac" ${i === 0 ? 'open' : ''}><summary><span>${esc(g.t)}</span><b>${brl(g.total)}</b>${ic('baixo', 16, 2.2)}</summary><ul class="pr-li">${g.linhas.map((c) => `<li><span><b>${esc(c.t)}</b><small>${esc(c.q)}${c.preco != null ? ' · ' + brl(c.preco, 2) : ''}</small></span><em>${brl(c.total)}</em></li>`).join('')}</ul></details>`).join('')}</section></div></div>`;
@@ -481,20 +499,22 @@
         <div class="pr-head"><div class="pr-ht"><span class="pr-hic">${ic('cfg', 24, 1.8)}</span><div><small>Empresa · Configurações</small><h1>Planilhas de custo e receita</h1></div></div>
           <div class="pr-ha2"><button type="button" class="pr-btn" data-novo-ano>${ic('mais', 17, 2.2)}Preços de ${next}</button><button type="button" class="pr-btn is-primary" data-precos>${ic('lapis', 17)}Editar preços de ${esc(D.ano)}</button></div></div>
         <nav class="pr-tabs" aria-label="Seções das configurações"><a href="/sisgeo/configuracoes/contratos">${ic('doc', 17)}Contratos</a><span class="on" aria-current="page">${ic('planilha', 17)}Planilhas</span><span class="off">${ic('laudo', 17)}Laudos<u>Em breve</u></span><span class="off">${ic('casa', 17)}Dados da empresa<u>Em breve</u></span></nav>
-        <p class="pr-calc">${ic('info', 18, 1.9)}<span>Uma planilha para cada forma de exploração. A receita de cada produção dos clientes é calculada por elas, com os preços do ano da produção. Valores por unidade (por vaca, por bezerro…), só o custo operacional.</span></p>
+        <p class="pr-calc">${ic('info', 18, 1.9)}<span>Cada forma de exploração tem 3 modelos: baixa, média e alta tecnologia. O técnico escolhe o modelo e a mão de obra (familiar ou contratada) ao cadastrar a produção. Os preços do ano valem para todos os modelos. Valores por unidade (por vaca, por bezerro…), só o custo operacional.</span></p>
         <div class="pr-bar"><div class="pr-seg" role="radiogroup" aria-label="Ano dos preços">${D.anos.map((a) => `<button type="button" role="radio" aria-checked="${a === D.ano}" class="${a === D.ano ? 'on' : ''}" data-ano="${a}">Preços de ${a}</button>`).join('')}</div>
           <span class="pr-pi az">Atualizados em ${esc(D.ref)}</span><span class="pr-reg">${esc(D.regiao)}</span></div>
-        <div class="pr-tb"><div class="pr-th"><span>Forma de exploração</span><span>Sistema</span><span>Receita por unidade</span><span>Custo por unidade</span><span>Líquida por unidade</span><span></span></div>
-          ${D.forms.map((f) => `<button type="button" class="pr-tr" data-pl="${f.key}"><span><b>${esc(f.t)}</b><small>Valores por ${esc(f.unit)}</small></span><span>${esc(f.system)}</span>
-            ${f.faltam.length ? `<span class="pr-fp">—</span><span class="pr-fp">—</span><span class="pr-fp w">Falta: ${esc(f.faltam.join(', '))}</span>` : `<span>${brl(f.receita)}</span><span>${brl(f.custo)}</span><span class="${f.liquida < 0 ? 'ng' : ''}">${brl(f.liquida)}</span>`}<span class="pr-chev">${ic('seta', 18, 2)}</span></button>`).join('')}</div>
+        ${D.forms.map((f) => `<section class="pr-fm"><header><h3>${esc(f.t)}</h3><small>Valores por ${esc(f.unit)} no ano · ${esc(f.system.toLowerCase())}</small></header>
+          <div class="pr-fmh" aria-hidden="true"><span>Modelo</span><span>O que caracteriza</span><span>Receita</span><span>Líquida · familiar</span><span>Líquida · contratada</span><span></span></div>
+          ${f.modelos.map((m) => `<button type="button" class="pr-fmr" data-pl="${f.key}:${m.k}"><span><b>${esc(m.t)}</b>${m.padrao ? '<em class="pr-pd">Padrão</em>' : ''}${m.editado ? '<em class="pr-pd ed">Editado</em>' : ''}</span><span><strong>${esc(m.l)}</strong><small>${esc(m.s)}</small></span>
+            ${m.faltam.length ? `<span class="pr-fp">—</span><span class="pr-fp">—</span><span class="pr-fp w">Falta: ${esc(m.faltam.join(', '))}</span>` : `<span class="n">${brl(m.receita)}</span><span class="n k ${m.liquida < 0 ? 'ng' : ''}">${brl(m.liquida)}</span><span class="n ${m.liquida_con < 0 ? 'ng' : ''}">${brl(m.liquida_con)}</span>`}<span class="pr-chev">${ic('seta', 18, 2)}</span></button>`).join('')}</section>`).join('')}
         ${D.editado ? `<p class="pr-nt">${ic('info', 14, 2)}<span>Preços editados pela empresa${D.editado_por ? ' · última mudança por ' + esc(D.editado_por) : ''}. O que não foi mudado segue o padrão do SiSGeo.</span></p>` : `<p class="pr-nt">${ic('info', 14, 2)}<span>Preços padrão do SiSGeo para o ${esc(D.regiao)}. Atualize quando o mercado mudar.</span></p>`}</div>`;
       root.querySelectorAll('[data-ano]').forEach((b) => b.addEventListener('click', () => { window.location.href = '/sisgeo/configuracoes/planilhas?ano=' + b.dataset.ano; }));
       root.querySelectorAll('[data-pl]').forEach((b) => b.addEventListener('click', () => {
         const pp = D.planilhas[b.dataset.pl];
-        const m = openModal(`<div class="pr-mh"><div><h2>Planilha ${esc(pp.t.toLowerCase())} · ${esc(pp.system.toLowerCase())}</h2><p>${esc(D.regiao)} · valores por ${esc(pp.unit)} no ano · preços de ${esc(pp.ref)}</p></div><button type="button" class="pr-ib" data-pr-x aria-label="Fechar">${ic('x', 20)}</button></div>
-          <div class="pr-mb">${planilhaHtml(pp)}</div>
-          <div class="pr-mf"><p class="pr-mfn">${ic('info', 15, 2)}<span>Os preços valem para todas as planilhas e produções de ${esc(D.ano)}.</span></p><button type="button" class="pr-btn" data-pr-x>Fechar</button><button type="button" class="pr-btn is-primary" data-ed>${ic('lapis', 17)}Editar preços</button></div>`, 'md');
-        m.mo.querySelector('[data-ed]').addEventListener('click', () => { m.close(); editar(); });
+        const con = `<p class="pr-av az">${ic('info', 16, 2)}<span>Com mão de obra contratada entra o salário fixo de ${brl(pp.mob)} por ${esc(pp.unit)}: custo de ${brl(pp.custo_con)} e líquida de <b>${brl(pp.liquida_con)}</b> por ${esc(pp.unit)}.</span></p>`;
+        const m = openModal(`<div class="pr-mh"><div><h2>${esc(pp.t)} · ${esc(pp.modelo.toLowerCase())}</h2><p>${esc(D.regiao)} · valores por ${esc(pp.unit)} no ano, mão de obra familiar · preços de ${esc(pp.ref)}</p></div><button type="button" class="pr-ib" data-pr-x aria-label="Fechar">${ic('x', 20)}</button></div>
+          <div class="pr-mb">${planilhaHtml(pp, con)}</div>
+          <div class="pr-mf"><p class="pr-mfn">${ic('info', 15, 2)}<span>Os preços valem para todos os modelos de ${esc(D.ano)}.</span></p><button type="button" class="pr-btn" data-pr-x>Fechar</button><button type="button" class="pr-btn is-primary" data-ed>${ic('lapis', 17)}Editar modelo</button></div>`, 'md');
+        m.mo.querySelector('[data-ed]').addEventListener('click', () => { m.close(); modelo(b.dataset.pl); });
       }));
       root.querySelector('[data-precos]').addEventListener('click', editar);
       root.querySelector('[data-novo-ano]').addEventListener('click', async () => {
@@ -508,9 +528,43 @@
         D = r.data; history.replaceState(null, '', '?ano=' + D.ano); draw(); toast(r.message);
       });
     };
+    // editar um modelo (forma e nível)
+    const modelo = (key) => {
+      const [fk, lv] = key.split(':');
+      const f = D.forms.find((x) => x.key === fk);
+      const md = f.modelos.find((x) => x.k === lv);
+      const pp = D.planilhas[key];
+      const val = (c) => (c.pct ? nf(c.v * 100, 1) : nf(c.v, c.un === '@' || c.un === 'kg' ? 1 : c.un === 'R$' ? 2 : 0));
+      const grupos = [['Índices do rebanho', ['nat', 'mD', 'boi', 'vaca', 'nov', 'L', 'lac']], ['Custos que o modelo tem', ['ext', 'iatf', 'adm']], ['Mão de obra contratada', ['sal', 'cpv']]];
+      const campo = (c) => `<label class="pr-pf"><span>${esc(c.t)}</span><span class="pr-hw"><input class="pr-in" data-mk="${c.k}" inputmode="decimal" value="${val(c)}"><em>${esc(c.pct ? '%' : c.un)}</em></span></label>`;
+      const m = openModal(`<div class="pr-mh"><div><h2>Modelo · ${esc(f.t)}</h2><p>${esc(md.t)} · ${esc(D.regiao)} · valores por ${esc(f.unit)} no ano, com os preços de ${esc(D.ref)}.</p></div><button type="button" class="pr-ib" data-pr-x aria-label="Fechar">${ic('x', 20)}</button></div>
+        <div class="pr-mb"><div class="pr-mdl"><label class="pr-pf w"><span>Nome do modelo</span><input class="pr-in" data-mt value="${esc(md.t)}" maxlength="60"></label><label class="pr-pf w"><span>O que caracteriza</span><input class="pr-in" data-ml value="${esc(md.l)}" maxlength="120"></label></div>
+          <label class="pr-pf w full"><span>Como o produtor trabalha</span><input class="pr-in" data-ms value="${esc(md.s)}" maxlength="200"></label>
+          <div class="pr-kp3"><div><small>Receita por ${esc(f.unit)}</small><b>${brl(pp.receita)}</b></div><div><small>Custo · mão de obra familiar</small><b>${brl(pp.custo)}</b></div><div class="lq"><small>Líquida · familiar</small><b class="${pp.liquida < 0 ? 'ng' : ''}">${brl(pp.liquida)}</b></div></div>
+          ${grupos.map(([t, ks]) => { const cs = md.campos.filter((c) => ks.includes(c.k)); return cs.length ? `<section class="pr-cf"><header><h3>${t}</h3></header><div class="pr-pg2">${cs.map(campo).join('')}</div></section>` : ''; }).join('')}
+          <p class="pr-av az">${ic('info', 16, 2)}<span>Com mão de obra familiar o salário fixo sai da conta; as diárias de serviço eventual continuam. Sal, vacinas e demais quantidades por cabeça ficam em Editar preços e valem para todos os modelos.</span></p></div>
+        <div class="pr-mf"><p class="pr-mfn">${ic('info', 15, 2)}<span>Produções já gravadas continuam com a cópia do modelo de quando foram feitas.</span></p>${md.editado ? '<button type="button" class="pr-btn" data-padrao>Voltar ao padrão</button>' : ''}<button type="button" class="pr-btn" data-pr-x>Cancelar</button><button type="button" class="pr-btn is-primary" data-gm>Gravar modelo</button></div>`, 'md');
+      m.mo.querySelectorAll('[data-mk]').forEach((i) => { const c = md.campos.find((x) => x.k === i.dataset.mk); maskDec(i, c.pct || c.un === '@' || c.un === 'kg' ? 1 : c.un === 'R$' ? 2 : 0); });
+      const send = async (btn, extra) => {
+        if (busy) return;
+        const campos = {};
+        m.mo.querySelectorAll('[data-mk]').forEach((i) => { campos[i.dataset.mk] = parseDec(i.value) ?? 0; });
+        busy = true; const old = btn.textContent; btn.textContent = 'Gravando…';
+        const r = await post('/sisgeo/configuracoes/planilhas/modelo', { dados: { ano: D.ano, forma: fk, nivel: lv, t: m.mo.querySelector('[data-mt]').value, l: m.mo.querySelector('[data-ml]').value, s: m.mo.querySelector('[data-ms]').value, campos, ...extra } });
+        busy = false;
+        if (!r.ok) { btn.textContent = old; toast(r.message, 'er'); return; }
+        m.close(); D = r.data; draw(); toast(r.message);
+      };
+      m.mo.querySelector('[data-gm]').addEventListener('click', (e) => send(e.currentTarget, {}));
+      m.mo.querySelector('[data-padrao]')?.addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        const ok = await confirmBox('Voltar ao padrão do SiSGeo?', `O modelo ${md.t.toLowerCase()} de ${f.t.toLowerCase()} volta aos índices e custos padrão. Produções já gravadas não mudam.`, 'Voltar ao padrão');
+        if (ok) send(btn, { padrao: true });
+      });
+    };
     const editar = () => {
-      const dec = (k) => (k === 'leite' || k === 'coeL' ? 4 : 2);
-      const grp = [['Venda', ['boi', 'vaca', 'bez', 'bza', 'mag', 'nvm', 'leite', 'tjo', 'nma']], ['Insumos e serviços', ['sal', 'rai', 'clo', 'ver', 'car', 'med', 'ara', 'est', 'die', 'dia']], ['Confinamento e leite', ['dc', 'coeL']]];
+      const dec = (k) => (k === 'leite' ? 4 : 2);
+      const grp = [['Venda', ['boi', 'vaca', 'bez', 'bza', 'mag', 'nvm', 'leite', 'tjo', 'nma']], ['Insumos e serviços', ['sal', 'rai', 'clo', 'ver', 'car', 'med', 'ara', 'est', 'die', 'dia']], ['Confinamento', ['dc']]];
       const byK = Object.fromEntries(D.precos.map((p) => [p.k, p]));
       const qtd = (rows, key) => rows.map((r) => `<label class="pr-pf"><span>${esc(r[0])}</span><span class="pr-hw"><input class="pr-in" data-qk="${key}" data-qn="${esc(r[0])}" inputmode="decimal" value="${nf(r[1], 2)}"><em>${esc(r[2])}</em></span></label>`).join('');
       const m = openModal(`<div class="pr-mh"><div><h2>Preços de ${esc(D.ano)}</h2><p>Valem para todas as planilhas e para as produções de ${esc(D.ano)} dos clientes.</p></div><button type="button" class="pr-ib" data-pr-x aria-label="Fechar">${ic('x', 20)}</button></div>

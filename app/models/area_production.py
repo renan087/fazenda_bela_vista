@@ -22,6 +22,7 @@ class AreaProduction(Base):
     cycle_start: Mapped[date] = mapped_column(Date)
     cycle_end: Mapped[date] = mapped_column(Date)
     places: Mapped[list | None] = mapped_column(JSON, nullable=True)  # [{id, name, ha, ua}], o nome guardado para continuar legível se o imóvel sair
+    model: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # {"nv": "m", "mo": "fam", "m": {...}}: cópia do modelo da planilha usada
     created_by: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

@@ -28819,6 +28819,20 @@ def area_sheets_save(request: Request, csrf_token: str = Form(...), dados: str =
     return _area_production_json(db, user, run)
 
 
+@router.post("/sisgeo/configuracoes/planilhas/modelo")
+def area_sheets_model_save(request: Request, csrf_token: str = Form(...), dados: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    from app.services import area_livestock, area_production
+
+    def run(scope):
+        data = area_livestock.parse_payload(dados)
+        area_production.save_model(db, scope, data, user.email or "")
+        msg = "Modelo de volta ao padrão do SiSGeo." if data.get("padrao") else "Modelo gravado. As produções novas já usam ele."
+        return {"data": area_production.sheets_overview(db, scope, data.get("ano")), "message": msg}
+
+    return _area_production_json(db, user, run)
+
+
 @router.post("/sisgeo/configuracoes/planilhas/ano")
 def area_sheets_new_year(request: Request, csrf_token: str = Form(...), ano: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     validate_csrf(request, csrf_token)

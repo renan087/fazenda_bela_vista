@@ -11960,8 +11960,6 @@ html[data-sf-theme="dark"] .ca-sk i { background: linear-gradient(90deg,#1A231F,
   html[data-sf-theme="dark"] .cc-kpi+.cc-kpi { border-top: 1px solid #222C27; }
 }
 html[data-sf-theme="dark"] .lc-filtros .cd-seg { background: #121916; border: 1px solid #222C27; }
-html[data-sf-theme="dark"] .cd-add, html[data-sf-theme="dark"] .cd-cap-h .dx-add { background: none; color: #9BCB6B; }
-html[data-sf-theme="dark"] .cd-add:hover, html[data-sf-theme="dark"] .cd-cap-h .dx-add:hover { color: #9BCB6B; }
 html[data-sf-theme="dark"] .lc-mini { background: #1D2A1D; color: #9BCB6B; }
 html[data-sf-theme="dark"] .lc-mini path { fill: rgba(155,203,107,.35); stroke: #9BCB6B; }
 html[data-sf-theme="dark"] .lc-mini.is-vz { background: #1A231F; color: #8C978F; }
@@ -11981,6 +11979,8 @@ html[data-sf-theme="dark"] .lc-op-ic { background: #1D2A1D; color: #9BCB6B; }
 html[data-sf-theme="dark"] .lc-op small { color: #A3ADA6; }
 html[data-sf-theme="dark"] .lc-op.is-off .lc-op-ic { background: #1A231F; color: #8C978F; }
 html[data-sf-theme="dark"] .lc-op.is-off b { color: #A3ADA6; }
+html[data-sf-theme="dark"] .cd-add, html[data-sf-theme="dark"] .cd-cap-h .dx-add { background: none; color: #9BCB6B; }
+html[data-sf-theme="dark"] .cd-add:hover, html[data-sf-theme="dark"] .cd-cap-h .dx-add:hover { color: #9BCB6B; }
 /* sisgeo_clientes.css */
 html[data-sf-theme="dark"] .cl-f { border-left: 1px solid #222C27; background: none; color: #E8EDE9; }
 html[data-sf-theme="dark"] .cl-f:hover { background: #1A231F; }
@@ -12718,11 +12718,6 @@ html[data-sf-theme="dark"] .pr-pop>* { background: none; color: var(--pr-ink); }
 html[data-sf-theme="dark"] .pr-pop>*:hover { background: var(--pr-soft); }
 html[data-sf-theme="dark"] .pr-pop>.dg { color: var(--pr-er); }
 html[data-sf-theme="dark"] .pr-reg { color: var(--pr-sub); }
-html[data-sf-theme="dark"] .pr-tb { background: #121916; }
-html[data-sf-theme="dark"] .pr-th { background: var(--pr-soft); color: var(--pr-sub); }
-html[data-sf-theme="dark"] .pr-tr { background: #121916; color: var(--pr-ink); }
-html[data-sf-theme="dark"] .pr-tr:hover { background: var(--pr-soft); }
-html[data-sf-theme="dark"] .pr-tr small { color: var(--pr-sub); }
 html[data-sf-theme="dark"] .pr-fp { color: var(--pr-mut); }
 html[data-sf-theme="dark"] .pr-fp.w { color: var(--pr-am); }
 html[data-sf-theme="dark"] .pr-kp3>div { background: var(--pr-soft); }
@@ -12802,6 +12797,28 @@ html[data-sf-theme="dark"] .pr-mo :hover::-webkit-scrollbar-thumb { background: 
 html[data-sf-theme="dark"] .pr-mo ::-webkit-scrollbar-thumb:hover { background: rgba(68,106,54,.5); }
 html[data-sf-theme="dark"] .pr-toast { background: #294127; color: #fff; }
 html[data-sf-theme="dark"] .pr-toast.er { background: #B42318; }
+html[data-sf-theme="dark"] .pr-av.az { background: var(--pr-azb); color: #8DBEF2; }
+html[data-sf-theme="dark"] .pr-nvg>button { background: #121916; color: var(--pr-ink); }
+html[data-sf-theme="dark"] .pr-nvg>button:hover { border-color: #3A4740; }
+html[data-sf-theme="dark"] .pr-nvg>button.on { border-color: var(--pr-br); background: var(--pr-brl); }
+html[data-sf-theme="dark"] .pr-nvh>i { border: 2px solid #3A4740; background: #121916; }
+html[data-sf-theme="dark"] .pr-nvh>em, html[data-sf-theme="dark"] .pr-pd { background: var(--pr-soft); color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-nvg small { color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-nvr>span { color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-nvr>b { color: var(--pr-ok); }
+html[data-sf-theme="dark"] .pr-nvr>b.ng { color: var(--pr-er); }
+html[data-sf-theme="dark"] .pr-mob p b { color: var(--pr-ink); }
+html[data-sf-theme="dark"] .pr-fm { background: #121916; }
+html[data-sf-theme="dark"] .pr-fm>header { background: var(--pr-soft); }
+html[data-sf-theme="dark"] .pr-fm>header small { color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-fmh { color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-fmr { background: #121916; color: var(--pr-ink); }
+html[data-sf-theme="dark"] .pr-fmr:hover { background: var(--pr-soft); }
+html[data-sf-theme="dark"] .pr-pd { background: var(--pr-brl); color: var(--pr-br); border-color: transparent; }
+html[data-sf-theme="dark"] .pr-pd.ed { background: var(--pr-azb); color: var(--pr-az); }
+html[data-sf-theme="dark"] .pr-fmr small { color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-fmr .n.k { color: var(--pr-ok); }
+html[data-sf-theme="dark"] .pr-fmr .n.ng { color: var(--pr-er); }
 @media (max-width:639px) {
   html[data-sf-theme="dark"] .pr-rsm { background: var(--pr-soft); color: var(--pr-sub); }
   html[data-sf-theme="dark"] .pr-rsm b { color: var(--pr-ok); }
