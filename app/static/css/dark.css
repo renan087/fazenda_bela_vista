@@ -12226,6 +12226,21 @@ html[data-sf-theme="dark"] .dx-ad-sw { color: #E8EDE9; }
 html[data-sf-theme="dark"] .dx-ad-n { color: #8C978F; }
 html[data-sf-theme="dark"] .dx-del .gi-btn.is-primary { background: #B42318; border-color: #B42318; }
 html[data-sf-theme="dark"] .dx-del .gi-btn.is-primary:hover { background: #912018; border-color: #912018; }
+html[data-sf-theme="dark"] .dx-gr { color: #A3ADA6; }
+html[data-sf-theme="dark"] .dx-s.is-d { background: #1A231F; color: #8C978F; }
+html[data-sf-theme="dark"] .dx-imp { background: #1A231F; }
+html[data-sf-theme="dark"] .dx-imp span { color: #A3ADA6; }
+html[data-sf-theme="dark"] .dx-nao [type=submit] { background: #B42318; border-color: #B42318; }
+html[data-sf-theme="dark"] .dx-tp-o>span { border: 1px solid #222C27; }
+html[data-sf-theme="dark"] .dx-tp-o b { color: #E8EDE9; }
+html[data-sf-theme="dark"] .dx-tp-o small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .dx-tp-o input:checked+span { background: #1D2A1D; }
+html[data-sf-theme="dark"] .dx-drop.is-ok { border-color: #446A36; background: #1D2A1D; }
+html[data-sf-theme="dark"] .dx-adi .dx-ad-sw { border: 1px solid #222C27; }
+html[data-sf-theme="dark"] .dx-adi .dx-ad-sw small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .dx-hd .dx-add { background: #4E7A3E; border-color: #446A36; color: #fff; }
+html[data-sf-theme="dark"] .dx-hd .dx-add:hover { background: #5A8A48; border-color: #3A5C2E; }
+html[data-sf-theme="dark"] .dx-ped { color: #9BCB6B; }
 /* sisgeo_empresa.css */
 html[data-sf-theme="dark"] .ep { background: #1A231F; color: #E8EDE9; }
 html[data-sf-theme="dark"] .ep-cd { border: 1px solid #222C27; background: #121916; }

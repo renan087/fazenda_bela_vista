@@ -2,7 +2,7 @@
 
 Terra nua por uso do solo: área × valor do hectare ideal na região × fator da classe de capacidade de uso × fator de
 situação e acesso. Benfeitorias: quantidade × custo de uma nova por unidade × fator de conservação e uso (estado × uso,
-tabela de depreciação física e funcional). O valor final é arredondado para o milhar. Tudo é estimativa do técnico: o
+tabela de depreciação física e funcional). O valor final é o calculado, exato até os centavos. Tudo é estimativa do técnico: o
 SiSGeo só faz as contas e monta o laudo; os fatores sugeridos podem ser trocados por quem avalia.
 """
 from __future__ import annotations
@@ -196,7 +196,7 @@ def compute(data: dict) -> dict:
                                     f"uso {int(USOS[b['uso']][1] * 100)}%" if b["uso"] else ""] if x)
         benfs.append({**b, "fator": f, "novo": round(novo, 2), "hoje": round(hoje, 2), "idade": idade, "sub": sub, "tipo_nome": TIPO[b["tipo"]][1]})
     total = terra + bsum
-    arred = round(total / 1000.0) * 1000.0 if total >= 10000 else round(total, 2)
+    arred = round(total, 2)  # valor exato, até os centavos (sem arredondar para o milhar)
     return {
         "ideal_ha": round(ideal, 2), "ideal_da_pesquisa": not to_float(data.get("ideal_ha")), "media_ha": round(media, 2), "desvio_pct": round(desvio, 1),
         "amostras": amostras, "classes": classes, "terra": round(terra, 2), "area": round(area_total, 4), "nota": round(nota / area_total, 2) if area_total else 0.0,

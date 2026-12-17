@@ -27758,6 +27758,32 @@ async def area_property_docs_save(
                                    by=user.email or "", fields=fields if isinstance(fields, dict) else {}, read=lido == "1")
 
 
+@router.post("/sisgeo/imoveis/{property_id}/documentos/adicionar")
+async def area_property_docs_add(
+    property_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    arquivo: UploadFile = File(...),
+    tipo: str = Form(...),
+    nome: str = Form(""),
+    matricula: str = Form(""),
+    anexo: str = Form("1"),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Documento que a pessoa adiciona na ficha: outra matrícula ou um documento com o nome que ela der (PDF ou foto)."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_property_docs
+    from app.services.area_records import MAX_PROPERTY_DOC_PDF_BYTES
+
+    content = await arquivo.read(MAX_PROPERTY_DOC_PDF_BYTES + 1)
+    return await run_in_threadpool(_doc_reply, area_property_docs.add, db, _area_scope(user), property_id, content, tipo=tipo, nome=nome,
+                                   matricula=matricula, anexo=anexo == "1", by=user.email or "")
+
+
 @router.get("/sisgeo/imoveis/{property_id}/documentos/historico")
 async def area_property_docs_history(property_id: int, tipo: str, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     denied = _area_analysis_denied(user)
@@ -27799,6 +27825,12 @@ async def area_property_docs_action(
         return _doc_reply(lambda: docs.retire(db, scope, property_id, tipo, by=by, reason=motivo[:200]) or {})
     if acao == "voltar":
         return _doc_reply(lambda: docs.restore(db, scope, property_id, tipo, versao, by=by) or {})
+    if acao == "dispensar":
+        return _doc_reply(lambda: docs.dispense(db, scope, property_id, tipo, by=by, reason=motivo[:200]) or {})
+    if acao == "pedir":
+        return _doc_reply(lambda: docs.ask_again(db, scope, property_id, tipo, by=by) or {})
+    if acao == "nao_e":
+        return _doc_reply(lambda: docs.not_this_property(db, scope, property_id, tipo, by=by))
     if acao == "apagar":
         return _doc_reply(lambda: docs.purge(db, scope, property_id, tipo, versao, by=by, reason=motivo[:200], is_admin=is_admin_user(user)) or {})
     return JSONResponse({"ok": False, "message": "Ação desconhecida."}, status_code=422)

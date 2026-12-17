@@ -23,7 +23,7 @@ def test_land_value_uses_class_and_access_factors_and_improvements_depreciate():
     assert calc["classes"][0]["valor"] == round(62.4 * 11000 * 0.9, 2)
     assert calc["classes"][1]["valor"] == round(45.88 * 11000 * 0.15 * 0.9, 2)
     assert calc["benf"] == 140 * 1700 * 0.8 and calc["benfeitorias"][0]["novo"] == 238000
-    assert calc["valor"] == round((calc["terra"] + calc["benf"]) / 1000) * 1000
+    assert calc["valor"] == round(calc["terra"] + calc["benf"], 2)  # exato, sem arredondar
 
 
 def test_page_saves_parts_and_emits_the_report_with_the_attached_document(area_app):  # noqa: F811
@@ -131,6 +131,7 @@ def test_checklist_and_emission_with_bank_and_art(area_app):  # noqa: F811
     assert out["ok"]
     _, text = _pdf_text(o.app.get(out["data"]["url"]).content)
     assert "Banco Exemplo" in text and "Ana Exemplo" in text and "ART nº BA20260001" in text
+    assert "arredondado" not in text and " reais" in text  # conclusão: valor exato, com centavos e por extenso
     state = o.app.get(base).text
     assert "Avaliação do imóvel rural" in state and "ax-rola" in state
     data = o.post(base + "/salvar", parte="ideal_ha", valor="9000").json()["data"]
@@ -162,3 +163,21 @@ def test_bank_improvement_names_are_suggested_with_type_and_unit_and_rta_stays_h
     calc = _save(o, prop, "benfeitoria", {"id": "s2", "tipo": "construcao", "nome": "Silo de madeira", "unidade": "tonelada", "qtd": "100", "custo": "200", "estado": 1, "uso": 0})
     b = {x["id"]: x for x in calc["benfeitorias"]}
     assert b["s1"]["tipo"] == "armazem" and b["s1"]["unidade"] == "tonelada" and b["s2"]["tipo"] == "construcao"
+
+
+def test_topico_do_laudo_nunca_fica_sozinho_no_fim_da_folha():
+    """Se o tópico e o que vem depois não cabem no fim da folha, o tópico vai junto para a próxima; e há respiro antes dele."""
+    from app.services.area_cession_pdf import BOTTOM
+    from app.services.area_valuation_pdf import _Laudo
+
+    d = _Laudo(1, "Laudo de teste", 0, {"logo": None, "name": "", "document": "", "city": ""})
+    d.y = BOTTOM - 60  # cabe o título do tópico, mas não o quadro que vem depois
+    d.heading(2, "Identificação do imóvel")
+    assert d.page == 1
+    d.kv([("Imóvel", "Fazenda Exemplo", 2), ("Município", "Piatã (BA)", 1), ("Área total", "48,5000 ha", 1)])
+    assert d.page == 2
+    topo = d.y
+    d.heading(3, "Localização e ambiente")
+    d.para("Texto do tópico.")
+    assert d.page == 2 and d.y > topo + 28 + 12
+    assert d.finish()[:5] == b"%PDF-"

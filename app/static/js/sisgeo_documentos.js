@@ -11,6 +11,7 @@ window.SisgeoDocumentos = (() => {
     swap: 'M4.5 8.5h13M14 5l3.5 3.5L14 12M19.5 15.5h-13M10 12l-3.5 3.5L10 19', box: 'M3 4h18v5H3zM5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4',
     check: 'M5 12.5 10 17l9-10', alert: 'M12 8v5M12 16.5h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
     plus: 'M12 5v14M5 12h14', chev: 'm9 6 6 6-6 6', arrow: 'M5 12h14M13 6l6 6-6 6',
+    nao: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12h8', lixo: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   };
   // ícones próprios dos eventos da linha do tempo (24×24, traço 1,8)
   const EV = {
@@ -24,12 +25,13 @@ window.SisgeoDocumentos = (() => {
     prazo: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.4 1.6"/><path d="M9.5 2.8h5"/><path d="m18.5 6 1.3-1.3"/>',
     historico: '<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3.5 4v4h4"/><path d="M12 7.5V12l3 2"/>',
   };
-  const TOM = { enviado: 'g', trocado: 'b', lido: 'p', laudo: 'd', retirado: 's', voltou: 'g', apagado: 'r', prazo: 'a' };
-  const GRUPO = { enviado: 'versoes', trocado: 'versoes', retirado: 'versoes', voltou: 'versoes', apagado: 'versoes', lido: 'versoes', laudo: 'laudos', prazo: 'avisos' };
+  const TOM = { enviado: 'g', trocado: 'b', lido: 'p', laudo: 'd', retirado: 's', voltou: 'g', apagado: 'r', prazo: 'a', dispensado: 's', pedido: 'g', nao_e: 'r' };
+  const GRUPO = { enviado: 'versoes', trocado: 'versoes', retirado: 'versoes', voltou: 'versoes', apagado: 'versoes', lido: 'versoes', laudo: 'laudos', prazo: 'avisos',
+    dispensado: 'avisos', pedido: 'avisos', nao_e: 'avisos' };
   const MES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
   const ic = (k, s = 18, sw = 1.9) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[k]}"/></svg>`;
   const evi = (k, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${EV[k] || EV.historico}</svg>`;
-  const base = (k) => (String(k).startsWith('matricula:') ? 'matricula' : k);
+  const base = (k) => (String(k).startsWith('matricula:') ? 'matricula' : String(k).startsWith('outro:') ? 'outro' : k);
   const url = (pid, path, q) => `/sisgeo/imoveis/${pid}/documentos${path}${q ? `?${new URLSearchParams(q)}` : ''}`;
   const cache = {};
   let ctx = { csrf: '', avisa: () => {} };
@@ -57,23 +59,32 @@ window.SisgeoDocumentos = (() => {
   };
   const linha = (pid, it) => {
     const tem = it.status === 'ok' || it.status === 'velho';
-    const st = it.status === 'velho' ? 'is-w' : tem ? '' : 'is-f';
+    const st = it.status === 'velho' ? 'is-w' : tem ? '' : it.status === 'dispensado' ? 'is-d' : 'is-f';
     const pill = PILL[it.status] ? `<span class="ri-pill ${PILL[it.status][0]}">${PILL[it.status][1]}</span>` : '';
-    const acao = tem ? menu(pid, it)
-      : `<button type="button" class="ri-btn dx-env" data-act="dx" data-dx-a="enviar" data-id="${pid}" data-kind="${esc(it.kind)}">${ic('up', 15)}Enviar</button>`;
+    const bt = (a, t, cls = 'ri-btn dx-env') => `<button type="button" class="${cls}" data-act="dx" data-dx-a="${a}" data-id="${pid}" data-kind="${esc(it.kind)}">${a === 'enviar' ? ic('up', 15) : ''}${t}</button>`;
+    const mi = (a, icon, t, cls = '') => `<button type="button" role="menuitem" class="${cls}" data-act="dx" data-dx-a="${a}" data-id="${pid}" data-kind="${esc(it.kind)}">${ic(icon, 17)}${t}</button>`;
+    const fora = base(it.kind) === 'matricula';
+    const menuFalta = (fora || it.dispensavel) ? `<div class="ri-menu" data-menu><button type="button" class="ri-ib is-plain" data-menu-b aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações de ${esc(it.label)}" title="Mais ações">${ic('dots', 20, 3)}</button>
+      <div class="ri-menu-p" role="menu" data-menu-p hidden>${mi('enviar', 'up', fora ? 'Enviar a certidão' : 'Enviar o PDF')}
+        ${it.dispensavel ? mi('dispensar', 'nao', 'Não se aplica a este imóvel') : ''}
+        ${fora ? `<hr>${mi('nao_e', 'lixo', 'Esta matrícula não é deste imóvel', 'is-danger')}` : ''}</div></div>` : '';
+    const acao = tem ? menu(pid, it) : it.status === 'dispensado' ? bt('pedir', 'Voltar a pedir', 'ri-link dx-ped') : bt('enviar', 'Enviar') + menuFalta;
     const nome = `${esc(it.label)}${tem && it.version > 1 ? ` <span class="dx-v">v${it.version}</span>` : ''}`;
-    return `<div class="ri-li dx-li${tem ? '' : ' is-falta'}"><span class="dx-s ${st}" aria-hidden="true">${ic(it.status === 'velho' ? 'alert' : tem ? 'check' : 'doc', 15, 2)}</span>
+    return `<div class="ri-li dx-li${tem ? '' : ' is-falta'}${it.status === 'dispensado' ? ' is-disp' : ''}"><span class="dx-s ${st}" aria-hidden="true">${ic(it.status === 'velho' ? 'alert' : tem ? 'check' : it.status === 'dispensado' ? 'nao' : 'doc', 15, 2)}</span>
       <span class="ri-li-t"><b>${nome}</b><small class="${it.status === 'velho' ? 'is-w' : ''}">${esc(it.sub)}</small></span>${tem ? pill : ''}${acao}</div>`;
   };
   const conteudo = (pid) => {
     const d = cache[pid];
     if (!d) return '<div class="dx-load" aria-hidden="true"><i></i><i></i><i></i></div>';
     if (d.erro) return `<p class="dx-err">${esc(d.erro)} <button type="button" class="ri-link" data-act="dx" data-dx-a="recarregar" data-id="${pid}">Tentar de novo</button></p>`;
-    const extra = d.items.filter((i) => !i.legacy);
+    const extra = d.items.filter((i) => !i.legacy && i.grupo !== 'outros');
+    const outros = d.items.filter((i) => i.grupo === 'outros');
     const hist = d.items.filter((i) => i.legacy && i.versions > 0)
       .map((i) => `<button type="button" class="ri-link" data-act="dx" data-dx-a="historico" data-id="${pid}" data-kind="${i.kind}">${i.kind === 'ccir' ? 'CCIR' : 'ITR'}</button>`);
     const pct = d.total ? Math.round((100 * d.done) / d.total) : 0;
-    return `${extra.map((i) => linha(pid, i)).join('')}
+    return `<div class="dx-hd"><button type="button" class="ri-btn dx-add" data-act="dx" data-dx-a="adicionar" data-id="${pid}">${ic('plus', 15, 2.2)}Adicionar documento</button></div>
+      ${extra.map((i) => linha(pid, i)).join('')}
+      ${outros.length ? `<p class="dx-gr">Outros documentos</p>${outros.map((i) => linha(pid, i)).join('')}` : ''}
       <label class="dx-drop" data-dx-drop="${pid}"><input type="file" accept="application/pdf,.pdf" data-dx-file="${pid}" hidden>
         <span class="dx-drop-i">${ic('up', 18)}</span><span><b>Arraste um PDF aqui ou <u>escolha o arquivo</u></b><small>O SiSGeo reconhece o documento e mostra o que leu para você conferir.</small></span></label>
       <div class="dx-ft"><span class="dx-meter" role="img" aria-label="${d.done} de ${d.total} documentos guardados"><i style="width:${pct}%"></i></span><small>${d.done} de ${d.total} guardados</small>
@@ -268,6 +279,93 @@ window.SisgeoDocumentos = (() => {
     });
   };
 
+  // ------------------------------------------------------------ não se aplica, matrícula de fora e adicionar
+  const depoisDe = (pid, msg) => { ctx.avisa(msg); carrega(pid); if (ctx.aoMudar) ctx.aoMudar(); };
+  const dispensar = (pid, kind) => {
+    const it = (cache[pid]?.items || []).find((i) => i.kind === kind) || { label: 'Documento' };
+    I().abreGaveta({
+      titulo: `${it.label} não se aplica?`, sub: '', centro: true, classe: 'dx-gv dx-tirar', salvar: 'Não se aplica',
+      corpo: `<div class="dx-ad"><span class="dx-ev is-s is-big">${ic('nao', 28)}</span><p>Ele deixa de ser pedido para este imóvel e não conta como pendência. Dá para voltar a pedir quando quiser.</p>
+        <label class="ge-c"><input name="dx-motivo" maxlength="200" placeholder=" "><span>Motivo (opcional, fica no histórico)</span></label></div>`,
+      aoEnviar: async (g) => {
+        await I().envia(url(pid, '/acao'), ctx.csrf, { tipo: kind, acao: 'dispensar', motivo: g.corpo.querySelector('[name="dx-motivo"]').value.trim() });
+        depoisDe(pid, `${it.label} marcado como “não se aplica”.`);
+      },
+    });
+  };
+  const pedir = async (pid, kind) => {
+    try { await I().envia(url(pid, '/acao'), ctx.csrf, { tipo: kind, acao: 'pedir' }); depoisDe(pid, 'O documento voltou a ser pedido.'); } catch (err) { ctx.avisa(err.message, true); }
+  };
+  const naoE = (pid, kind) => {
+    const it = (cache[pid]?.items || []).find((i) => i.kind === kind) || { label: '' };
+    const num = it.label.replace(/^.*matrícula\s*/, '');
+    const mats = (cache[pid]?.items || []).filter((i) => base(i.kind) === 'matricula').map((i) => i.label.replace(/^.*matrícula\s*/, ''));
+    const resta = mats.filter((m) => m !== num);
+    const lista = (xs) => (xs.length ? xs.join(' e ') : 'nenhuma');
+    I().abreGaveta({
+      titulo: `Tirar a matrícula ${num} do imóvel?`, sub: '', centro: true, classe: 'dx-gv dx-nao', salvar: 'Tirar a matrícula',
+      corpo: `<div class="dx-ad"><p>Ela sai do cadastro do imóvel e deixa de ser pedida aqui.</p>
+        <div class="dx-imp"><div><span>Matrículas no cadastro</span><b>${esc(lista(mats))} ${ic('arrow', 13, 2)} ${esc(lista(resta))}</b></div>
+          <div><span>Próximos laudos</span><b>${resta.length ? `só ${esc(lista(resta))}` : 'sem matrícula'}</b></div>
+          <div><span>Laudos já emitidos</span><b>não mudam · emita de novo</b></div></div></div>`,
+      aoEnviar: async () => {
+        await I().envia(url(pid, '/acao'), ctx.csrf, { tipo: kind, acao: 'nao_e' });
+        depoisDe(pid, `A matrícula ${num} saiu do imóvel.`);
+      },
+    });
+  };
+  const TIPOS = [['matricula', 'Outra matrícula', 'inteiro teor'], ['escritura', 'Escritura', 'compra e venda'], ['contrato', 'Contrato', 'arrendamento, comodato'],
+    ['licenca', 'Licença ambiental', 'ou outorga de água'], ['mapa', 'Mapa ou planta', 'PDF ou imagem'], ['outro', 'Outro', 'você dá o nome']];
+  const NOME = { escritura: 'Escritura de compra e venda', contrato: 'Contrato de arrendamento', licenca: 'Licença ambiental', mapa: 'Mapa do imóvel', outro: '' };
+  const adicionar = (pid) => {
+    let arquivo = null;
+    const corpo = `<div class="dx-adi"><p class="dx-gr">Que documento é?</p>
+        <div class="dx-tp" role="radiogroup" aria-label="Que documento é">${TIPOS.map(([v, t, s], i) => `<label class="dx-tp-o"><input type="radio" name="dx-tp" value="${v}"${i === 0 ? ' checked' : ''}><span><b>${t}</b><small>${s}</small></span></label>`).join('')}</div>
+        <div data-dx-mat><label class="ge-c"><input name="dx-mat" inputmode="numeric" maxlength="20" placeholder=" "><span>Número da matrícula</span></label>
+          <p class="dx-dica is-info">${ic('alert', 15)}A matrícula entra no cadastro do imóvel e passa a sair nos laudos.</p></div>
+        <div data-dx-nome hidden><label class="ge-c"><input name="dx-nome" maxlength="80" placeholder=" "><span>Nome na ficha</span></label></div>
+        <label class="dx-drop" data-dx-arq><input type="file" accept="application/pdf,.pdf,image/jpeg,image/png" hidden>
+          <span class="dx-drop-i">${ic('up', 18)}</span><span><b data-dx-arq-t>Arraste o arquivo ou <u>clique para escolher</u></b><small>PDF, JPG ou PNG · até 10 MB</small></span></label>
+        <label class="dx-ad-sw" data-dx-anexo hidden><span><b>Anexar aos laudos</b><small>Sai junto no PDF do laudo de avaliação</small></span><input type="checkbox" class="ge-sw" role="switch" name="dx-anexo" checked></label></div>`;
+    I().abreGaveta({
+      titulo: 'Adicionar documento', sub: 'O arquivo fica na ficha do imóvel, com histórico de versões.', corpo, salvar: 'Guardar na ficha', centro: true, classe: 'dx-gv dx-add-gv',
+      pronto: (g) => {
+        const c = g.corpo;
+        const tipo = () => c.querySelector('[name="dx-tp"]:checked').value;
+        const nome = c.querySelector('[name="dx-nome"]');
+        const troca = () => {
+          const t = tipo();
+          c.querySelector('[data-dx-mat]').hidden = t !== 'matricula';
+          c.querySelector('[data-dx-nome]').hidden = t === 'matricula';
+          c.querySelector('[data-dx-anexo]').hidden = t === 'matricula';
+          if (t !== 'matricula' && (!nome.value || Object.values(NOME).includes(nome.value))) nome.value = NOME[t] || '';
+        };
+        c.querySelectorAll('[name="dx-tp"]').forEach((r) => r.addEventListener('change', troca));
+        const drop = c.querySelector('[data-dx-arq]'); const inp = drop.querySelector('input');
+        const pega = (f) => {
+          if (!f) return;
+          if (!/\.(pdf|jpe?g|png)$/i.test(f.name) && !/pdf|jpeg|png/.test(f.type)) { g.erro('Envie o documento em PDF, JPG ou PNG.'); return; }
+          arquivo = f; drop.classList.add('is-ok'); c.querySelector('[data-dx-arq-t]').textContent = f.name;
+        };
+        inp.addEventListener('change', () => pega(inp.files[0]));
+        ['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('is-over'); }));
+        ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove('is-over'); }));
+        drop.addEventListener('drop', (e) => pega(e.dataTransfer.files[0]));
+      },
+      aoEnviar: async (g) => {
+        const c = g.corpo;
+        const tipo = c.querySelector('[name="dx-tp"]:checked').value;
+        const mat = c.querySelector('[name="dx-mat"]').value.replace(/\D+/g, '');
+        if (tipo === 'matricula' && !mat) throw new Error('Digite o número da matrícula.');
+        if (tipo !== 'matricula' && !c.querySelector('[name="dx-nome"]').value.trim()) throw new Error('Dê um nome para o documento.');
+        if (!arquivo) throw new Error('Escolha o arquivo do documento.');
+        const out = await I().envia(url(pid, '/adicionar'), ctx.csrf, { arquivo, tipo, matricula: mat, nome: c.querySelector('[name="dx-nome"]').value.trim(),
+          anexo: c.querySelector('[name="dx-anexo"]').checked ? '1' : '0' });
+        depoisDe(pid, `${out.data.label} guardado na ficha.`);
+      },
+    });
+  };
+
   // ------------------------------------------------------------ cliques vindos da ficha (data-act="dx")
   const acao = (a, p, o) => {
     ctx = { ...ctx, ...o };
@@ -277,6 +375,10 @@ window.SisgeoDocumentos = (() => {
       case 'enviar': case 'trocar': escolhe(pid, kind); break;
       case 'historico': historico(pid, kind); break;
       case 'tirar': tirar(pid, kind); break;
+      case 'dispensar': dispensar(pid, kind); break;
+      case 'pedir': pedir(pid, kind); break;
+      case 'nao_e': naoE(pid, kind); break;
+      case 'adicionar': adicionar(pid); break;
       case 'recarregar': delete cache[pid]; pinta(pid); carrega(pid); break;
       default:
     }

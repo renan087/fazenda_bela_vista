@@ -92,3 +92,65 @@ def test_old_ccir_upload_becomes_a_version_and_old_certificate_warns(area_app): 
     assert hist["events"][0]["kind"] == "prazo"
     db = next(o.app.app.dependency_overrides[get_db]())
     assert db.query(AreaPropertyDocEvent).filter_by(kind="prazo").count() == 1
+
+
+def _acao(o, prop, tipo, acao, **extra):
+    return o.app.post(f"/sisgeo/imoveis/{prop}/documentos/acao", data={"csrf_token": o.csrf, "tipo": tipo, "acao": acao, **extra}).json()
+
+
+def test_nao_se_aplica_e_voltar_a_pedir(area_app):  # noqa: F811
+    o = Office(area_app)
+    prop = o.prop(o.client("Paulo Exemplo", "111.444.777-35"))
+    antes = o.app.get(f"/sisgeo/imoveis/{prop}/documentos").json()["data"]
+    assert _acao(o, prop, "car_demonstrativo", "dispensar", motivo="Usamos só o recibo")["ok"]
+    depois = o.app.get(f"/sisgeo/imoveis/{prop}/documentos").json()["data"]
+    it = {i["kind"]: i for i in depois["items"]}["car_demonstrativo"]
+    assert it["status"] == "dispensado" and "Usamos só o recibo" in it["sub"] and depois["total"] == antes["total"] - 1
+    assert not _acao(o, prop, "matricula:10001", "dispensar")["ok"]  # matrícula não "não se aplica": ou é do imóvel, ou não é
+    assert _acao(o, prop, "car_demonstrativo", "pedir")["ok"]
+    assert _items(o, prop)["car_demonstrativo"]["status"] == "falta"
+
+
+def test_matricula_que_nao_e_do_imovel_sai_do_cadastro(area_app):  # noqa: F811
+    o = Office(area_app)
+    prop = o.prop(o.client("Paulo Exemplo", "111.444.777-35"))
+    from app.models.area_record import AreaProperty
+
+    db = next(o.app.app.dependency_overrides[get_db]())
+    if True:
+        p = db.get(AreaProperty, prop)
+        p.registration = "10.001"
+        p.parcels = [{"registration": "10.001", "book": "2"}, {"registration": "2.508", "book": ""}]
+        db.commit()
+    assert "matricula:2508" in _items(o, prop)
+    out = _acao(o, prop, "matricula:2508", "nao_e")
+    assert out["ok"] and out["data"]["matriculas"] == ["10.001"]
+    assert "matricula:2508" not in _items(o, prop)
+    db.expire_all()
+    if True:
+        p = db.get(AreaProperty, prop)
+        assert [x["registration"] for x in p.parcels] == ["10.001"] and p.registration == "10.001"
+    # com certidão guardada, primeiro tira da ficha
+    _send(o, prop, make_pdf(MATRICULA), "matricula:10001", campos=json.dumps({"number": "10.001"}))
+    assert not _acao(o, prop, "matricula:10001", "nao_e")["ok"]
+
+
+def test_adicionar_outro_documento_e_outra_matricula(area_app):  # noqa: F811
+    from test_certidao_escaneada import _png
+
+    o = Office(area_app)
+    prop = o.prop(o.client("Paulo Exemplo", "111.444.777-35"))
+    url = f"/sisgeo/imoveis/{prop}/documentos/adicionar"
+    r = o.app.post(url, data={"csrf_token": o.csrf, "tipo": "contrato", "nome": "Contrato de arrendamento", "anexo": "0"},
+                   files={"arquivo": ("c.png", _png(), "image/png")}).json()
+    assert r["ok"] and r["data"]["kind"] == "outro:1" and r["data"]["label"] == "Contrato de arrendamento"
+    it = _items(o, prop)["outro:1"]
+    assert it["grupo"] == "outros" and it["status"] == "ok" and it["anexo"] is False
+    assert o.app.get(f"/sisgeo/imoveis/{prop}/documentos/pdf", params={"tipo": "outro:1"}).content[:5] == b"%PDF-"  # foto vira PDF
+    r2 = o.app.post(url, data={"csrf_token": o.csrf, "tipo": "outro", "nome": "Outorga INEMA"}, files={"arquivo": ("o.pdf", make_pdf(RECIBO), "application/pdf")}).json()
+    assert r2["data"]["kind"] == "outro:2" and _items(o, prop)["outro:2"]["anexo"] is True
+    m = o.app.post(url, data={"csrf_token": o.csrf, "tipo": "matricula", "matricula": "3.333"}, files={"arquivo": ("m.pdf", make_pdf(MATRICULA), "application/pdf")}).json()
+    assert m["ok"] and m["data"]["kind"] == "matricula:3333" and "matricula:3333" in _items(o, prop)
+    assert not o.app.post(url, data={"csrf_token": o.csrf, "tipo": "x"}, files={"arquivo": ("o.pdf", make_pdf(RECIBO), "application/pdf")}).json()["ok"]
+    # tirar da ficha: some da lista
+    assert _acao(o, prop, "outro:1", "tirar")["ok"] and "outro:1" not in _items(o, prop)

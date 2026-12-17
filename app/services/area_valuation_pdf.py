@@ -13,6 +13,7 @@ from typing import Any
 
 from app.services.area_cession_pdf import BOTTOM, DARK, INK, LEFT, LINE, RIGHT, SUB, WIDTH, _Doc, _draw_kv, _kv_grid, _lines, long_date
 from app.services.area_report import _register_fonts
+from app.services.extenso import reais as reais_por_extenso
 from app.services.area_valuation import ESTADOS, FATOR, USOS, brl, num
 
 SOFT = "#F6F8F5"
@@ -28,6 +29,29 @@ def fmt_car(car: str) -> str:
 
 
 class _Laudo(_Doc):
+    """Tópico (heading) só é desenhado junto com o que vem depois: se os dois não cabem no fim da folha, o tópico vai
+    para a próxima. Entre um tópico e outro fica um respiro maior."""
+
+    ANTES_DO_TOPICO = 12
+
+    def heading(self, n: int, text: str) -> None:
+        self._topico = (n, text)
+
+    def need(self, height: float) -> None:
+        topico, self._topico = getattr(self, "_topico", None), None
+        if topico is None:
+            return super().need(height)
+        pagina = self.page
+        super().need(self.ANTES_DO_TOPICO + 28 + height)
+        if self.page == pagina:
+            self.y += self.ANTES_DO_TOPICO
+        super().heading(*topico)
+
+    def finish(self) -> bytes:
+        if getattr(self, "_topico", None):
+            self.need(0)
+        return super().finish()
+
     def para(self, text: str, size: float = 11, color: str = INK, weight: int = 400, gap: float = 6) -> None:
         lines = _lines(text, size, weight, WIDTH)
         for line in lines:
@@ -275,8 +299,8 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
 
     d.need(220)
     d.heading(11, "Conclusão")
-    d.para(f"Pelo exposto, o valor de mercado de {prop['name']}, com {prop.get('area_label', '')}, terra nua e benfeitorias, é de R$ {brl(calc['valor'])}, "
-           f"arredondado, em {long_date(data['issued'])}.", 11.5, INK, 500)
+    d.para(f"Pelo exposto, o valor de mercado de {prop['name']}, com {prop.get('area_label', '')}, terra nua e benfeitorias, é de R$ {brl(calc['valor'])} "
+           f"({reais_por_extenso(calc['valor'])}), em {long_date(data['issued'])}.", 11.5, INK, 500)
     if dados.get("observacoes"):
         d.para(dados["observacoes"], 10.5)
     tech = data.get("technician") or {}

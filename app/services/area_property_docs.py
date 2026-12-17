@@ -29,6 +29,11 @@ FIXOS = {
     "geo": "Georreferenciamento (SIGEF)",
 }
 OPCIONAIS = {"art", "geo"}
+DISPENSAVEIS = {"ccir", "cnd_itr", "car_recibo", "car_demonstrativo"}  # "não se aplica a este imóvel", com motivo
+OUTROS = {  # o que a pessoa adiciona por conta própria (fica em "Outros documentos")
+    "escritura": "Escritura", "contrato": "Contrato", "licenca": "Licença ambiental", "outorga": "Outorga de água", "mapa": "Mapa ou planta",
+    "outro": "Outro documento",
+}
 CAMPOS = {  # o que se confere de cada documento, na ordem da tela
     "matricula": [("number", "Matrícula"), ("issued_on", "Data da certidão"), ("registro", "Último registro"), ("area_ha", "Área na matrícula (ha)"), ("office", "Cartório")],
     "car_recibo": [("number", "Número do CAR"), ("issued_on", "Data do cadastro"), ("area_ha", "Área do imóvel (ha)"), ("rl_ha", "Reserva legal (ha)"), ("app_ha", "APP (ha)")],
@@ -37,20 +42,24 @@ CAMPOS = {  # o que se confere de cada documento, na ordem da tela
     "cnd_itr": [("number", "Código de controle"), ("valid_until", "Válida até")],
     "art": [("number", "Número da ART"), ("issued_on", "Data")],
     "geo": [("number", "Código da certificação"), ("issued_on", "Data")],
+    "outro": [("nome", "Nome"), ("tipo", "Tipo"), ("anexo", "Vai nos laudos")],
 }
 EVENTO = {"enviado": "Versão {v} enviada", "trocado": "Versão {v} entrou no lugar da versão {a}", "lido": "Versão {v} lida e conferida", "laudo": "Usada no laudo {laudo}",
           "retirado": "Versão {v} tirada da ficha", "voltou": "Versão {v} voltou a ser a atual", "apagado": "Arquivo da versão {v} apagado de vez",
-          "prazo": "A versão {v} passou de {dias} dias"}
+          "prazo": "A versão {v} passou de {dias} dias", "dispensado": "Marcado como “não se aplica”", "pedido": "Voltou a ser pedido",
+          "nao_e": "Matrícula tirada do imóvel (não é deste imóvel)"}
 MOTIVOS = {"outra_pessoa": "Documento de outra pessoa", "errado": "Arquivo errado ou ilegível", "outro": "Outro motivo"}
 
 
 # --------------------------------------------------------------------------- nomes e tipos
 
 def base(kind: str) -> str:
-    return "matricula" if kind.startswith("matricula:") else kind
+    return "matricula" if kind.startswith("matricula:") else "outro" if kind.startswith("outro:") else kind
 
 
-def label(kind: str) -> str:
+def label(kind: str, fields: dict | None = None) -> str:
+    if kind.startswith("outro:"):
+        return str((fields or {}).get("nome") or "") or "Outro documento"
     if kind.startswith("matricula:"):
         num = kind.split(":", 1)[1]
         return f"Inteiro teor · matrícula {fmt_matricula(num)}"
@@ -67,6 +76,8 @@ def check_kind(kind: str) -> str:
     if kind in FIXOS:
         return kind
     if kind.startswith("matricula:") and 0 < len(digits(kind)) <= 20 and kind == f"matricula:{digits(kind)}":
+        return kind
+    if re.fullmatch(r"outro:\d{1,6}", kind):
         return kind
     raise AreaRecordError("Escolha qual documento é este.")
 
@@ -304,7 +315,7 @@ def save(db: Session, scope: Any, property_id: Any, kind: str, pdf: bytes, *, by
     if base(kind) == "matricula":
         _registry_from_pdf(prop, pdf)
     db.commit()
-    return {"kind": kind, "label": label(kind), "version": v.version}
+    return {"kind": kind, "label": label(kind, clean), "version": v.version}
 
 
 def _registry_from_pdf(prop: Any, pdf: bytes) -> None:
@@ -419,6 +430,106 @@ def current_pdfs(db: Session, scope: Any, property_id: Any, kinds: list[str]) ->
     return out
 
 
+# --------------------------------------------------------------------------- não se aplica, matrícula de fora e outros documentos
+
+def _dispensas(db: Session, org: int | None, property_id: int) -> dict[str, str]:
+    """Documentos marcados como "não se aplica" (o último evento de cada um decide), com o motivo."""
+    evs = (_org_q(db, AreaPropertyDocEvent, org).filter(AreaPropertyDocEvent.property_id == property_id, AreaPropertyDocEvent.kind.in_(("dispensado", "pedido")))
+           .order_by(AreaPropertyDocEvent.at, AreaPropertyDocEvent.id).all())
+    out: dict[str, str] = {}
+    for e in evs:
+        if e.kind == "dispensado":
+            out[e.doc_kind] = e.note or ""
+        else:
+            out.pop(e.doc_kind, None)
+    return out
+
+
+def dispense(db: Session, scope: Any, property_id: Any, kind: str, *, by: str, reason: str = "") -> None:
+    prop = _prop(db, scope, property_id)
+    kind = check_kind(kind)
+    if kind not in DISPENSAVEIS:
+        raise AreaRecordError("Esse documento não pode ser marcado como “não se aplica”.")
+    _event(db, _org(scope), prop.id, kind, 0, "dispensado", by, note=reason)
+    db.commit()
+
+
+def ask_again(db: Session, scope: Any, property_id: Any, kind: str, *, by: str) -> None:
+    prop = _prop(db, scope, property_id)
+    kind = check_kind(kind)
+    _event(db, _org(scope), prop.id, kind, 0, "pedido", by)
+    db.commit()
+
+
+def not_this_property(db: Session, scope: Any, property_id: Any, kind: str, *, by: str) -> dict[str, Any]:
+    """A matrícula não é deste imóvel: sai do cadastro (matrícula e parcelas) e deixa de ser pedida.
+    Laudos já emitidos não mudam."""
+    prop = _prop(db, scope, property_id)
+    kind = check_kind(kind)
+    if base(kind) != "matricula":
+        raise AreaRecordError("Só uma matrícula pode ser tirada do imóvel.")
+    org = _org(scope)
+    num = digits(kind)
+    if any(v.status == "atual" for v in _versions(db, org, prop.id, kind)):
+        raise AreaRecordError("Essa matrícula tem certidão guardada. Tire a certidão da ficha antes.")
+    if num not in matriculas(prop):
+        raise AreaRecordError("Essa matrícula já não está no cadastro do imóvel. Atualize a página.")
+    partes = [x.strip() for x in re.split(r"[;,/]|\se\s", prop.registration or "") if x.strip()]
+    prop.registration = ", ".join(x for x in partes if digits(x) != num) or None
+    rows = [dict(r) for r in (prop.parcels or []) if isinstance(r, dict) and digits(r.get("registration")) != num]
+    prop.parcels = rows or None
+    _event(db, org, prop.id, kind, 0, "nao_e", by)
+    db.commit()
+    return {"registration": prop.registration or "", "matriculas": [fmt_matricula(m) for m in matriculas(prop)]}
+
+
+def as_pdf(data: bytes) -> bytes:
+    """Foto (JPG, PNG) vira um PDF de uma página; PDF passa como está."""
+    if data[:5] == b"%PDF-" or data.lstrip()[:4] == b"%PDF":
+        return data
+    import io
+
+    from PIL import Image, ImageOps, UnidentifiedImageError
+
+    try:
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    except (UnidentifiedImageError, OSError):
+        raise AreaRecordError("Envie o documento em PDF, JPG ou PNG.") from None
+    buf = io.BytesIO()
+    img.save(buf, "PDF", resolution=200)
+    return buf.getvalue()
+
+
+def add(db: Session, scope: Any, property_id: Any, data: bytes, *, tipo: str, nome: str = "", matricula: str = "", anexo: bool = True,
+        by: str) -> dict[str, Any]:
+    """Documento que a pessoa adiciona: outra matrícula (entra no cadastro do imóvel) ou um dos OUTROS, com o nome que ela der."""
+    prop = _prop(db, scope, property_id)
+    if not data:
+        raise AreaRecordError("Escolha o arquivo do documento.")
+    if len(data) > MAX_PROPERTY_DOC_PDF_BYTES:
+        raise AreaRecordError("O arquivo passa de 10 MB. Envie um arquivo menor.")
+    pdf_bytes = as_pdf(data)
+    if tipo == "matricula":
+        num = digits(matricula)
+        if not num or len(num) > 20:
+            raise AreaRecordError("Digite o número da matrícula.")
+        if num not in matriculas(prop):
+            rows = [dict(r) for r in (prop.parcels or []) if isinstance(r, dict)]
+            rows.append({"name": "", "registration": fmt_matricula(num), "book": "", "sheet": "", "date": "", "office": prop.registry_office or ""})
+            prop.parcels = rows
+            if not prop.registration:
+                prop.registration = fmt_matricula(num)
+        return save(db, scope, prop.id, f"matricula:{num}", pdf_bytes, by=by, fields={"number": fmt_matricula(num)})
+    if tipo not in OUTROS:
+        raise AreaRecordError("Escolha que documento é.")
+    nome = re.sub(r"\s+", " ", str(nome or "")).strip()[:80] or OUTROS[tipo]
+    org = _org(scope)
+    usados = (_org_q(db, AreaPropertyDocVersion, org).filter(AreaPropertyDocVersion.property_id == prop.id, AreaPropertyDocVersion.doc_kind.like("outro:%"))
+              .with_entities(AreaPropertyDocVersion.doc_kind).distinct().all())
+    n = max((int(digits(k)) for (k,) in usados if digits(k)), default=0) + 1
+    return save(db, scope, prop.id, f"outro:{n}", pdf_bytes, by=by, fields={"nome": nome, "tipo": tipo, "anexo": "sim" if anexo else "não"})
+
+
 # --------------------------------------------------------------------------- lista da ficha e linha do tempo
 
 def _age(iso: str, today: date) -> int | None:
@@ -429,8 +540,9 @@ def _age(iso: str, today: date) -> int | None:
 
 
 def _item(kind: str, v: AreaPropertyDocVersion | None, today: date) -> dict[str, Any]:
-    item = {"kind": kind, "label": label(kind), "version": v.version if v else 0, "status": "falta", "sub": "", "pages": v.pages if v else 0,
-            "legacy": kind in ("ccir", "cnd_itr")}
+    item = {"kind": kind, "label": label(kind, v.fields if v else None), "version": v.version if v else 0, "status": "falta", "sub": "",
+            "pages": v.pages if v else 0, "legacy": kind in ("ccir", "cnd_itr"), "grupo": "outros" if base(kind) == "outro" else "pedidos",
+            "dispensavel": kind in DISPENSAVEIS, "anexo": True}
     if v is None:
         item["status"] = "opcional" if kind in OPCIONAIS else "falta"
         item["sub"] = {"car_demonstrativo": "Falta · baixe no site do CAR e envie aqui", "geo": "Opcional · certificação do Incra", "art": "Opcional · anotação de responsabilidade técnica"}.get(
@@ -451,6 +563,9 @@ def _item(kind: str, v: AreaPropertyDocVersion | None, today: date) -> dict[str,
             item["status"], item["sub"] = "velho", f"Venceu em {_br(f['valid_until'])}"
     elif kind == "ccir" and f.get("year"):
         item["sub"] = f"Exercício {f['year']}"
+    elif base(kind) == "outro":
+        item["anexo"] = f.get("anexo") != "não"
+        item["sub"] = " · ".join(x for x in [OUTROS.get(f.get("tipo", ""), ""), item["sub"], "vai como anexo dos laudos" if item["anexo"] else ""] if x)
     elif kind in ("car_recibo", "car_demonstrativo") and f.get("number"):
         item["sub"] = f["number"] + (f" · {f['situacao']}" if f.get("situacao") else "")
     return item
@@ -469,12 +584,16 @@ def list_docs(db: Session, scope: Any, property_id: Any, today: date | None = No
     kinds = ["ccir", "cnd_itr"] + [f"matricula:{m}" for m in matriculas(prop)]
     kinds += [k for k in atuais if k.startswith("matricula:") and k not in kinds]
     kinds += ["car_recibo", "car_demonstrativo", "art", "geo"]
+    kinds += sorted((k for k in atuais if k.startswith("outro:")), key=lambda k: int(digits(k)))
+    dispensa = _dispensas(db, org, prop.id)
     items = []
     for kind in kinds:
         it = _item(kind, atuais.get(kind), today)
         it["versions"] = int(counts.get(kind, 0))
+        if it["status"] == "falta" and kind in dispensa:
+            it["status"], it["sub"] = "dispensado", "Não se aplica" + (f" · “{dispensa[kind]}”" if dispensa[kind] else "")
         items.append(it)
-    needed = [i for i in items if i["kind"] not in OPCIONAIS or i["status"] != "opcional"]
+    needed = [i for i in items if i["status"] not in ("opcional", "dispensado") and i["grupo"] == "pedidos"]
     db.commit()  # guarda a versão 1 dos documentos antigos
     return {"items": items, "done": sum(1 for i in needed if i["status"] in ("ok", "velho")), "total": len(needed),
             "late": sum(1 for i in items if i["status"] == "velho"), "missing": sum(1 for i in items if i["status"] == "falta")}
@@ -551,4 +670,5 @@ def history(db: Session, scope: Any, property_id: Any, kind: str, today: date | 
             item["card"] = out_v[e.version]
             shown_card.add(e.version)
         out_e.append(item)
-    return {"kind": kind, "label": label(kind), "property": prop.name, "versions": len(vers), "laudos": sum(len(x) for x in laudos.values()), "events": out_e}
+    atual_f = next((v.fields for v in vers if v.status == "atual"), None) or (vers[-1].fields if vers else None)
+    return {"kind": kind, "label": label(kind, atual_f), "property": prop.name, "versions": len(vers), "laudos": sum(len(x) for x in laudos.values()), "events": out_e}

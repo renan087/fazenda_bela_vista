@@ -535,13 +535,13 @@
     const E = D.valuation.emissao || {};
     const fin0 = E.finalidade || D.valuation.dados.finalidade || FINS[0];
     let fin = FINS.includes(fin0) ? fin0 : 'Outra';
-    const docs = D.docs.filter((x) => x.status !== 'opcional' || x.version);
+    const docs = D.docs.filter((x) => x.status !== 'dispensado' && (x.status !== 'opcional' || x.version));
     const pode = (x) => x.status === 'ok' || x.status === 'velho';
     const nFotos = c.benfeitorias.reduce((s, b) => s + (b.fotos || []).length, 0);
     const comFoto = c.benfeitorias.filter((b) => (b.fotos || []).length).length;
     const pgFotos = Math.ceil(nFotos / 4);
     const pl = (n) => `${n} ${n === 1 ? 'página' : 'páginas'}`;
-    const linha = (x) => `<label class="av-ax${pode(x) ? '' : ' is-off'}"><span class="dt-chk"><input type="checkbox" class="dt-check" data-doc="${esc(x.kind)}" data-pg="${x.pages || 0}"${pode(x) ? ' checked' : ' disabled'} aria-label="Anexar ${esc(x.label)}"></span>
+    const linha = (x) => `<label class="av-ax${pode(x) ? '' : ' is-off'}"><span class="dt-chk"><input type="checkbox" class="dt-check" data-doc="${esc(x.kind)}" data-pg="${x.pages || 0}"${pode(x) ? (x.anexo === false ? '' : ' checked') : ' disabled'} aria-label="Anexar ${esc(x.label)}"></span>
       <span class="tx"><b>${esc(x.label)}</b><small class="${x.status === 'velho' ? 'is-w' : ''}">${esc(pode(x) ? `${x.sub} · da ficha do imóvel` : 'Falta na ficha do imóvel')}</small></span>
       ${pode(x) ? (x.status === 'velho' ? `<a class="av-ax-b is-s" href="${esc(root.dataset.back)}">${ic('troca', 14, 2)}Trocar</a>` : (x.pages ? `<span class="pg">${pl(x.pages)}</span>` : '')) : `<a class="av-ax-b" href="${esc(root.dataset.back)}">${ic('up', 14, 2)}Enviar</a>`}</label>`;
     const fotos = nFotos ? `<label class="av-ax"><span class="dt-chk"><input type="checkbox" class="dt-check" name="fotos" data-pg="${pgFotos}" checked aria-label="Anexar as fotos das benfeitorias"></span>
