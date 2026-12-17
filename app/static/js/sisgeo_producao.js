@@ -1,0 +1,527 @@
+/* SiSGeo · Produção agropecuária (prefixo pr-). Três telas na mesma página, escolhidas por data-view:
+   lista (produções do cliente), producao (uma produção: receita e custos, rebanho) e planilhas (Configurações).
+   O assistente "Nova produção" tem 4 passos (ano e forma → quantidade → imóveis → conferir) e o resumo fixo à direita;
+   a cada informação o servidor refaz a conta (/simular) e nada é gravado sem o "Confirmar produção". */
+(() => {
+  const root = document.querySelector('[data-pr]');
+  const raw = document.querySelector('[data-pr-data]');
+  if (!root || !raw) return;
+  const csrf = root.dataset.csrf || '';
+  const view = root.dataset.view || 'lista';
+  let D = JSON.parse(raw.textContent);
+  const reduz = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const phone = () => matchMedia('(max-width: 639px)').matches;
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const nf = (v, d = 0) => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const brl = (v, d = 0) => (v < 0 ? '−' : '') + 'R$ ' + nf(Math.abs(v || 0), d);
+  const R = Math.round;
+  const I = {
+    boi: 'M6 8C4 8 3 6.5 3 5c2 0 3.5.5 4.5 2h9C17.5 5.5 19 5 21 5c0 1.5-1 3-3 3M7 8c0 5 1 8 2 10 .6 1.3 1.7 2 3 2s2.4-.7 3-2c1-2 2-5 2-10',
+    broto: 'M12 21V11M12 11C12 7 9 5 5 5c0 4 3 6 7 6ZM12 13c0-3.5 2.5-6 7-6 0 4-3 6-7 6Z',
+    mais: 'M12 5v14M5 12h14', menos: 'M5 12h14', x: 'M6 6l12 12M18 6 6 18', ok: 'M20 6 9 17l-5-5', seta: 'm9 6 6 6-6 6', volta: 'm15 6-6 6 6 6',
+    baixo: 'm6 9 6 6 6-6', info: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01', alerta: 'M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
+    lapis: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z', dots: 'M12 6h.01M12 12h.01M12 18h.01', lixo: 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14',
+    planilha: 'M4 4h16v16H4zM4 10h16M4 15h16M10 4v16', laudo: 'M6 3h9l3 3v15H6zM9 17v-3M12 17v-6M15 17v-4', cfg: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
+    doc: 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8M8 17h8', casa: 'M3 10.5 12 3l9 7.5V21H3zM9 21v-6h6v6',
+  };
+  const ic = (k, s = 18, w = 1.9) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${I[k]}"/></svg>`;
+  const pl = (n, one, many) => `${nf(n)} ${n === 1 ? one : many}`;
+  const toastBox = document.querySelector('[data-pr-toast]');
+  let toastT = null;
+  const toast = (msg, kind = '') => {
+    if (!toastBox) return;
+    toastBox.className = 'pr-toast on ' + kind;
+    toastBox.textContent = msg;
+    clearTimeout(toastT);
+    toastT = setTimeout(() => { toastBox.className = 'pr-toast'; }, 3200);
+  };
+  const post = async (url, fields) => {
+    const fd = new FormData();
+    fd.append('csrf_token', csrf);
+    Object.entries(fields).forEach(([k, v]) => { if (v != null) fd.append(k, typeof v === 'string' ? v : JSON.stringify(v)); });
+    let res;
+    try {
+      res = await fetch(url, { method: 'POST', body: fd, credentials: 'same-origin' });
+    } catch (e) {
+      return { ok: false, message: 'Sem conexão agora. Confira a internet e tente de novo.' };
+    }
+    try { return await res.json(); } catch (e) { return { ok: false, message: 'Não consegui fazer isso agora. Tente de novo em alguns minutos.' }; }
+  };
+  // máscara de decimais: os números entram pela direita (100 → 1,00)
+  const maskDec = (input, d) => {
+    input.addEventListener('input', () => {
+      const dg = input.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+      if (!dg) { input.value = ''; return; }
+      const v = Number(dg) / 10 ** d;
+      input.value = nf(v, d);
+    });
+  };
+  const parseDec = (s) => { const t = String(s || '').replace(/\./g, '').replace(',', '.'); const v = parseFloat(t); return isFinite(v) ? v : null; };
+  // o que falta no cadastro: primeiro a unidade da produção, depois os outros grupos obrigatórios
+  const cadFalta = (sim, f) => {
+    if (!sim) return null;
+    if (sim.falta_unidade) return { curto: 'Faltam ' + pl(sim.falta_unidade, f.unit, f.units), t: `Faltam ${pl(sim.falta_unidade, f.unit, f.units)} no cadastro` };
+    const c = (sim.cadastro || []).find((x) => x.obrigatorio && !x.ok);
+    if (!c) return null;
+    const n = c.pede - c.tem;
+    return { curto: 'Faltam ' + nf(n) + ' animais', t: `Faltam ${nf(n)} ${c.t.charAt(0).toLowerCase() + c.t.slice(1)} no cadastro` };
+  };
+  const cabs = (n) => pl(n, 'cabeça', 'cabeças');
+  const situ = (obtida) => `<span class="pr-st ${obtida ? '' : 'az'}">${obtida ? 'Obtida' : 'Prevista'}</span>`;
+  const cid = D.client ? D.client.id : null;
+  const base = cid ? `/sisgeo/clientes/${cid}/producao` : '';
+
+  // fecha menus e popovers ao clicar fora ou com Esc
+  document.addEventListener('click', (e) => {
+    document.querySelectorAll('[data-pr-menu].on').forEach((m) => { if (!m.contains(e.target)) { m.classList.remove('on'); m.querySelector('[aria-expanded]')?.setAttribute('aria-expanded', 'false'); } });
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const open = document.querySelector('[data-pr-menu].on');
+    if (open) { open.classList.remove('on'); return; }
+    const modal = document.querySelector('.pr-ov.on');
+    if (modal) modal.dispatchEvent(new CustomEvent('pr-close'));
+  });
+
+  // ------------------------------------------------------------------ janela central (modal)
+  const openModal = (html, cls = '') => {
+    const ov = document.createElement('div');
+    ov.className = 'pr-ov';
+    ov.innerHTML = `<div class="pr-mo ${cls}" role="dialog" aria-modal="true">${html}</div>`;
+    document.body.appendChild(ov);
+    document.body.classList.add('pr-trava');
+    requestAnimationFrame(() => ov.classList.add('on'));
+    const close = () => {
+      ov.classList.remove('on');
+      document.body.classList.remove('pr-trava');
+      setTimeout(() => ov.remove(), reduz() ? 0 : 200);
+    };
+    ov.addEventListener('pr-close', close);
+    ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
+    ov.querySelectorAll('[data-pr-x]').forEach((b) => b.addEventListener('click', close));
+    return { ov, mo: ov.firstElementChild, close };
+  };
+  const confirmBox = (title, text, okLabel, danger) => new Promise((resolve) => {
+    const m = openModal(`<div class="pr-mh"><div><h2>${esc(title)}</h2></div><button type="button" class="pr-ib" data-pr-x aria-label="Fechar">${ic('x', 20)}</button></div>
+      <div class="pr-mb"><p class="pr-tx">${esc(text)}</p></div>
+      <div class="pr-mf"><button type="button" class="pr-btn" data-pr-x>Cancelar</button><button type="button" class="pr-btn ${danger ? 'is-danger' : 'is-primary'}" data-ok>${esc(okLabel)}</button></div>`, 'sm');
+    let done = false;
+    m.mo.querySelector('[data-ok]').addEventListener('click', () => { done = true; m.close(); resolve(true); });
+    m.ov.addEventListener('pr-close', () => { if (!done) resolve(false); });
+    m.mo.querySelector('[data-ok]').focus();
+  });
+
+  // ------------------------------------------------------------------ planilha aberta (lida na produção e nas Configurações)
+  const planilhaHtml = (p, extra = '') => {
+    const lin = (l) => l.map((r) => `<li><span><b>${esc(r.t)}</b><small>${r.un === 'L' ? nf(r.q, 0) + ' litros' : nf(r.q, 2) + (r.un === '@' ? ' @' : ' cab')} por ${esc(p.unit)}${r.preco != null ? ' · ' + brl(r.preco, 2) : ' · <i class="pr-falta">falta o preço</i>'}</small></span><em>${brl(r.total, 2)}</em></li>`).join('');
+    const cus = p.custos.map((g) => `<section class="pr-cf"><header><h3>${esc(g.t)}</h3><b>${brl(g.total, 2)}</b></header><ul class="pr-li">${g.linhas.map((r) => `<li><span><b>${esc(r.t)}</b><small>${esc(r.q)}${r.preco != null ? ' · ' + brl(r.preco, 2) : ''}</small></span><em>${brl(r.total, 2)}</em></li>`).join('')}</ul></section>`).join('');
+    return `<div class="pr-kp3"><div><small>Receita por ${esc(p.unit)}</small><b>${brl(p.receita)}</b></div><div><small>Custo por ${esc(p.unit)}</small><b>${brl(p.custo)}</b></div><div class="lq"><small>Líquida por ${esc(p.unit)}</small><b class="${p.liquida < 0 ? 'ng' : ''}">${brl(p.liquida)}</b></div></div>
+      ${p.faltam.length ? `<p class="pr-av w">${ic('alerta', 16, 2)}<span>Falta o preço de ${esc(p.faltam.join(', '))}. A conta fica incompleta até ele ser preenchido.</span></p>` : ''}
+      <section class="pr-cf"><header><h3>Produção por ${esc(p.unit)} no ano</h3><small>Rebanho de 100 ${esc(p.unit)}s, dividido por 100</small></header><ul class="pr-li">${lin(p.linhas)}</ul></section>
+      ${cus}${extra}`;
+  };
+
+  // ------------------------------------------------------------------ assistente: nova produção ou editar
+  const W = (() => {
+    let S = null;
+    let sim = null;
+    let m = null;
+    let timer = null;
+    let seq = 0;
+    const F = () => D.wizard.forms;
+    const formOf = (k) => F().find((f) => f.key === k);
+    const anoAtual = () => D.wizard.ano_atual;
+    // forma de exploração a partir da atividade e das fases
+    const deduz = (atv, fs, sx, lc) => {
+      if (atv === 'leite') return 'leite';
+      if (atv === 'repr') return 'repr';
+      if (!fs) return null;
+      if (fs === 'c') return 'cria';
+      if (fs === 'cr') return 'cr';
+      if (fs === 'cre' || fs === 'ce') return 'cc';
+      if (fs === 'r') return 'rec';
+      if (fs === 're') return sx === 'f' ? 'ref' : 're';
+      if (fs === 'e') return sx === 'f' ? 'engf' : lc === 'conf' ? 'conf' : 'eng';
+      return null;
+    };
+    const fromForm = (k) => {
+      const f = formOf(k);
+      if (!f) return { atv: 'corte', fs: 'cre', sx: 'm', lc: 'pasto' };
+      return { atv: f.activity, fs: f.phases === 're' && f.sex === 'f' ? 're' : f.phases, sx: f.sex, lc: f.place };
+    };
+    const payload = () => ({ ano: S.ano, forma: S.forma, quantidade: S.n, inicio: S.ini, fim: S.fim, imoveis: S.imoveis });
+    const refresh = () => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const my = ++seq;
+        const r = await post(`${base}/simular`, { dados: payload(), producao: S.id ? String(S.id) : null });
+        if (my !== seq) return;
+        if (!r.ok) { toast(r.message || 'Não consegui refazer a conta.', 'er'); return; }
+        sim = r.sim;
+        render();
+      }, 180);
+    };
+    const set = (patch, now) => { Object.assign(S, patch); render(); if (now !== false) refresh(); };
+
+    // ---- passos
+    const passo1 = () => {
+      const anos = D.wizard.anos.map((a) => `<button type="button" role="radio" aria-checked="${a === S.ano}" class="${a === S.ano ? 'on' : ''}" data-ano="${a}">${a}</button>`).join('');
+      const obt = S.ano < anoAtual();
+      const atv = [['corte', 'Gado de corte'], ['leite', 'Leite'], ['repr', 'Reprodutores']].map(([k, t]) => `<button type="button" role="radio" aria-checked="${S.atv === k}" class="${S.atv === k ? 'on' : ''}" data-atv="${k}">${t}</button>`).join('');
+      const fases = [['c', 'Cria', 'Vacas parem e criam o bezerro até a desmama'], ['r', 'Recria', 'Da desmama até o boi magro ou a novilha'], ['e', 'Engorda', 'Do boi magro até o abate']]
+        .map(([k, t, d]) => { const on = S.fs.includes(k); return `<button type="button" role="checkbox" aria-checked="${on}" class="${on ? 'on' : ''}" data-fase="${k}"><span class="pr-fk">${on ? ic('ok', 14, 3) : ''}</span><b>${t}</b><small>${d}</small></button>`; }).join('');
+      const temSx = S.atv === 'corte' && S.fs && !S.fs.includes('c') && S.fs !== 'r';
+      const temLc = S.atv === 'corte' && S.fs === 'e' && S.sx === 'm';
+      const seg = (attr, cur, ops) => ops.map(([k, t]) => `<button type="button" role="radio" aria-checked="${cur === k}" class="${cur === k ? 'on' : ''}" data-${attr}="${k}">${t}</button>`).join('');
+      const f = formOf(S.forma);
+      const fxr = f ? `<div class="pr-fxr">${'<span class="ib">' + ic('boi', 22, 2) + '</span>'}<div><small>Forma de exploração</small><b>${esc(f.t)}</b><span>Você informa <b>${esc(f.units)} (${esc(f.inform)})</b> · produto principal: ${esc(f.product.toLowerCase())}</span></div></div>`
+        : `<div class="pr-fxr fw" role="status"><span class="ib">${ic('alerta', 22, 2)}</span><div><small>Forma de exploração</small><b>Marque ao menos uma fase</b><span>Escolha uma fase ou a combinação delas, por exemplo: só Cria, Recria e engorda, ou Cria, recria e engorda.</span></div></div>`;
+      return `<section class="pr-ws"><h4><span>1</span>Ano da produção<em class="pr-st ${obt ? '' : 'az'}">${obt ? 'Obtida' : 'Prevista'}</em></h4>
+        <div class="pr-ay"><div class="pr-chips" role="radiogroup" aria-label="Ano da produção">${anos}</div>
+        <div class="pr-cy">Ciclo de <input class="pr-in dd" data-ini aria-label="Início do ciclo" value="${esc(S.ini)}" inputmode="numeric" maxlength="10"> a <input class="pr-in dd" data-fim aria-label="Fim do ciclo e da comercialização" value="${esc(S.fim)}" inputmode="numeric" maxlength="10"></div></div>
+        <p class="pr-nt">${ic('info', 14, 2)}<span>${obt ? `Produção obtida: o ciclo fechou em ${esc(S.fim)}. A receita sai com os preços de ${S.ano}.` : `Produção prevista: o ciclo vai até ${esc(S.fim)} e ainda não fechou. A receita é uma previsão.`}</span></p></section>
+        <section class="pr-ws"><h4><span>2</span>Atividade</h4><div class="pr-seg wide" role="radiogroup" aria-label="Atividade">${atv}</div></section>
+        ${S.atv === 'corte' ? `<section class="pr-ws"><h4><span>3</span>Fases que o produtor faz</h4><div class="pr-fz">${fases}</div>
+          ${temSx || temLc ? `<div class="pr-op">${temSx ? `<div class="pr-f"><span class="pr-lb">Animais</span><div class="pr-seg" role="radiogroup" aria-label="Animais">${seg('sx', S.sx, [['m', 'Machos'], ['f', 'Fêmeas']])}</div></div>` : ''}${temLc ? `<div class="pr-f"><span class="pr-lb">Onde engorda</span><div class="pr-seg" role="radiogroup" aria-label="Onde engorda">${seg('lc', S.lc, [['pasto', 'No pasto'], ['conf', 'No confinamento']])}</div></div>` : ''}</div>` : ''}</section>` : ''}
+        ${fxr}`;
+    };
+    const passo2 = () => {
+      const f = formOf(S.forma);
+      const reb = sim && sim.rebanho;
+      const cu = sim && sim.cadastro_unidade;
+      let dica = `Na ${esc(f.t.toLowerCase())}, a produção é calculada pela quantidade de ${esc(f.units)}. Informe ${esc(f.units)}, ${esc(f.inform)}.`;
+      if (cu) dica += cu.usadas ? ` O cadastro tem ${pl(cu.total, f.unit, f.units)}; ${nf(cu.usadas)} já estão em outras produções de ${S.ano}. Livres para esta: ${nf(cu.livres)}.` : ` O cadastro de semoventes do cliente tem ${pl(cu.total, f.unit, f.units)} nos imóveis.`;
+      return `<section class="pr-cf"><header><h3><label for="pr-qn">Quantas ${esc(f.units)} na produção?</label></h3><small>${cu ? nf(cu.livres) + ' livres no cadastro' : ''}</small></header>
+        <div class="pr-q"><div class="pr-nb"><button type="button" class="pr-ib" data-menos aria-label="Menos 1">${ic('menos', 18, 2.4)}</button><input id="pr-qn" class="pr-in" inputmode="numeric" value="${S.n || ''}" data-qtd aria-label="Quantidade de ${esc(f.units)}"><button type="button" class="pr-ib" data-mais aria-label="Mais 1">${ic('mais', 18, 2.4)}</button></div><p>${dica}</p></div></section>
+        <details class="pr-cf pr-cd"><summary><h3>Índices do rebanho</h3><small>natalidade 70%, descarte 20%</small>${ic('baixo', 18, 2.2)}</summary><div class="pr-ix">${D.wizard.indices.map(([t, v]) => `<div><small>${esc(t)}</small><b>${esc(v)}</b></div>`).join('')}</div><p class="pr-nt">${ic('info', 14, 2)}<span>Índices padrão da evolução do rebanho. Valem para todas as produções.</span></p></details>
+        ${reb ? `<section class="pr-cf"><header><h3>Rebanho que a produção forma</h3><b>${nf(reb.cabecas)} cabeças${sim.fora_do_pasto ? '' : ' · ' + nf(reb.ua) + ' UA'}</b></header>
+          <div class="pr-cg">${reb.cats.map((c) => `<div><span><b>${esc(c.t)}</b></span><em><strong>${nf(c.q)}</strong> cab${sim.fora_do_pasto ? '' : ' · ' + nf(c.ua, 1) + ' UA'}</em></div>`).join('')}</div></section>` : ''}`;
+    };
+    const passo3 = () => {
+      if (!sim) return '<p class="pr-tx">Calculando…</p>';
+      if (!sim.imoveis.length) return `<div class="pr-vz">${ic('casa', 28, 1.8)}<b>O cliente ainda não tem imóvel</b><span>Cadastre um imóvel do cliente para marcar onde a produção acontece.</span><a class="pr-btn" href="/sisgeo/imoveis/novo?cliente=${cid}">${ic('mais', 17, 2.2)}Novo imóvel</a></div>`;
+      const conf = sim.fora_do_pasto;
+      const rows = sim.imoveis.map((v) => {
+        const wO = v.cap ? Math.min(100, v.outras_ua / v.cap * 100) : 0, wE = v.cap ? Math.min(100 - wO, v.ua / v.cap * 100) : 0;
+        const cap = v.sem_analise ? `<span class="pr-cpt"><b>Sem análise de uso do solo</b><small>Faça a análise do imóvel para saber quanto de pasto ele tem.</small></span>`
+          : conf ? `<span class="pr-cpt"><b>${nf(v.pasto, 1)} ha de pasto</b><small>Confinamento: o gado come no cocho e não usa o pasto.</small></span>`
+            : `<span class="pr-cpt"><b>${nf(v.livre_ha, 1)} ha livres</b><small>de ${nf(v.pasto, 1)} ha de pasto · sustentam ${nf(v.livre_ua)} UA</small></span>
+            <span class="pr-cpb" aria-hidden="true"><i class="o" style="width:${wO}%"></i><i class="e" style="width:${wE}%"></i></span>
+            <span class="pr-cpl">${v.on && v.ua > 0 ? `<em class="e">Esta produção: ${nf(v.ha, 1)} ha · ${nf(v.ua)} UA</em>` : ''}${v.outras_ua > 0 ? `<em class="o">Outras produções: ${nf(v.outras_ha, 1)} ha · ${nf(v.outras_ua)} UA</em>` : ''}<em class="s">Sobram ${nf(v.sobra_ha, 1)} ha</em></span>`;
+        return `<div class="pr-ir ${v.on ? 'on' : ''}"><button type="button" role="checkbox" aria-checked="${v.on}" class="pr-ck" data-im="${v.id}" aria-label="Usar ${esc(v.t)}"><span>${v.on ? ic('ok', 14, 3) : ''}</span></button>
+          <span class="pr-in1"><b>${esc(v.t)}</b>${v.mun ? `<small>${esc(v.mun)}</small>` : ''}<small>${v.animais ? pl(v.animais, 'bovino', 'bovinos') + ' no cadastro' : 'Nenhum animal vinculado'}</small></span>
+          <span class="pr-cp">${cap}</span>
+          <label class="pr-ha"><span>Área</span><span class="pr-hw"><input class="pr-in" data-ha="${v.id}" inputmode="numeric" value="${v.on && !v.sem_analise && !conf ? nf(v.ha, 2) : ''}" ${v.on && !v.sem_analise && !conf ? '' : 'disabled'} aria-label="Área usada em hectares em ${esc(v.t)}"><em>ha</em></span>${v.sugerido ? '<span class="pr-sug">Sugerido</span>' : ''}</label></div>`;
+      }).join('');
+      const r = sim.imoveis_resumo;
+      const need = sim.rebanho ? sim.rebanho.ua : 0;
+      const pct = r.livre_ua ? Math.min(100, need / r.livre_ua * 100) : 100;
+      return `<div class="pr-im">${rows}</div>${conf ? '' : `<div class="pr-cx"><div class="pr-ttl"><span>Esta produção usa <b>${nf(r.ha, 1)} ha</b> em ${pl(r.n, 'imóvel', 'imóveis')} (${nf(need)} UA)</span><span>Pasto livre nos imóveis selecionados: <b>${nf(r.livre_ha, 1)} ha</b> (${nf(r.livre_ua)} UA)</span></div><span class="pr-ga" aria-hidden="true"><i class="${need > r.livre_ua + 0.01 ? 'w' : ''}" style="width:${pct}%"></i></span></div>`}`;
+    };
+    const passo4 = () => {
+      if (!sim || !sim.receita) return '<p class="pr-tx">Calculando…</p>';
+      const f = formOf(S.forma);
+      const rc = sim.receita;
+      const ck = (ok, t, s) => `<div class="${ok ? '' : 'w'}"><i>${ok ? ic('ok', 16, 2.6) : '!'}</i><div><b>${t}</b><span>${s}</span></div></div>`;
+      const r = sim.imoveis_resumo;
+      const pasto = sim.fora_do_pasto ? ck(true, 'Fora do pasto', 'Confinamento: não entra na conta dos pastos.') : sim.cabe ? ck(true, 'Cabe nos pastos', `${nf(sim.rebanho.ua)} UA em ${nf(r.ha, 1)} ha · sobram ${nf(Math.max(0, r.livre_ua - sim.rebanho.ua))} UA livres`) : ck(false, 'Passa da capacidade', `Precisa de ${nf(sim.rebanho.ua)} UA e há ${nf(r.livre_ua)} UA livres. Marque outro imóvel ou diminua a quantidade.`);
+      const cf = cadFalta(sim, f);
+      const cad = cf ? ck(false, cf.t, 'Cadastre os animais ou diminua a quantidade.') : ck(true, 'Cadastro confere', 'Os animais da produção estão no cadastro.');
+      return `<div class="pr-cfck">${pasto}${cad}</div>
+        ${rc.faltam.length ? `<p class="pr-av w">${ic('alerta', 16, 2)}<span>Falta o preço de ${esc(rc.faltam.join(', '))} nas planilhas. A receita fica incompleta até ele ser preenchido em Configurações.</span></p>` : ''}
+        <section class="pr-cf"><header><h3>Receita bruta</h3><b>${brl(rc.bruta)}</b></header><ul class="pr-li">${rc.linhas.map((l) => `<li class="${l.principal ? 'pri' : ''}"><span><b>${esc(l.t)}</b><small>${l.un === 'L' ? nf(l.qtd) + ' litros' : cabs(l.cab) + (l.un === '@' ? ' · ' + nf(l.qtd) + ' arrobas' : '')}${l.preco != null ? ' · ' + brl(l.preco, 2) + ' cada' : ''}</small></span><em>${brl(l.total)}</em></li>`).join('')}</ul></section>
+        ${sim.cadastro && sim.cadastro.length ? `<section class="pr-cf"><header><h3>Cadastro de semoventes</h3><small>no cadastro / pede a produção</small></header><div class="pr-cg cad">${sim.cadastro.map((c) => `<div><span><b>${esc(c.t)}</b><span class="pr-tg ${c.obrigatorio ? '' : 'tr'}">${c.obrigatorio ? 'obrigatório' : 'recomendado'}</span></span><em class="pr-pi ${c.ok ? '' : c.obrigatorio ? 'r' : 'w'}">${nf(c.tem)} / ${nf(c.pede)}</em></div>`).join('')}</div></section>` : ''}
+        <section class="pr-cf"><header><h3>Imóveis usados</h3><small>${nf(r.ha, 1)} ha${sim.fora_do_pasto ? '' : ' · ' + nf(sim.rebanho.ua) + ' UA'}</small></header><ul class="pr-li">${sim.imoveis.filter((v) => v.on).map((v) => `<li><span><b>${esc(v.t)}</b></span><em>${nf(v.ha, 1)} ha${sim.fora_do_pasto ? '' : ' · ' + nf(v.ua) + ' UA'}</em></li>`).join('')}</ul></section>`;
+    };
+    const resumo = () => {
+      const f = formOf(S.forma);
+      const v = (t, cls = '') => `<dd class="${cls}">${t}</dd>`;
+      const obt = S.ano < anoAtual();
+      const n = S.n > 0 && f;
+      const r = sim && sim.imoveis_resumo;
+      const rc = sim && sim.receita;
+      const outras = sim && sim.outras && sim.outras.length ? `<div><dt>Outras no ano</dt>${v(sim.outras.length === 1 ? '1 produção · ' + pl(sim.outras[0].n, '', '').trim() + ' ' + esc(sim.outras[0].un) : sim.outras.length + ' produções')}</div>` : '';
+      const pasto = !n || !r || !r.n ? v('—', 'v') : sim.fora_do_pasto ? v('Fora do pasto', 'g') : sim.cabe ? v('Cabe', 'g') : v('Passa da capacidade', 'r');
+      const cf = n && sim ? cadFalta(sim, f) : null;
+      const cad = !n || !sim || sim.falta_unidade == null ? v('—', 'v') : cf ? v(cf.curto, 'w') : v('Confere', 'g');
+      return `<h3>${ic('laudo', 18, 2)}Resumo</h3><dl class="pr-rd">
+        <div><dt>Ano</dt><dd>${S.ano} <em class="pr-st ${obt ? '' : 'az'}">${obt ? 'Obtida' : 'Prevista'}</em></dd></div>
+        <div><dt>Forma</dt>${f ? v(esc(f.t)) : v('Falta escolher', 'v')}</div>${outras}
+        <div><dt>Quantidade</dt>${n ? v(pl(S.n, f.unit, f.units)) : v('Falta informar', 'v')}</div>
+        <div><dt>Imóveis</dt>${r && r.n && S.passo >= 3 ? v(pl(r.n, 'imóvel', 'imóveis') + (sim.fora_do_pasto ? '' : ' · ' + nf(r.ha, 1) + ' ha')) : v('Falta escolher', 'v')}</div>
+        <div><dt>Pastos</dt>${S.passo >= 3 ? pasto : v('—', 'v')}</div>
+        <div><dt>Cadastro</dt>${cad}</div></dl>
+        <div class="pr-rsf"><div class="pr-rv"><span>Receita bruta</span><b>${rc && n ? brl(rc.bruta) : '—'}</b></div><div class="pr-rv"><span>Custo operacional</span><b>${rc && n ? brl(rc.custo) : '—'}</b></div>
+        <div class="pr-rv k"><span>Receita líquida</span><b>${rc && n ? brl(rc.liquida) : '—'}</b></div>
+        ${rc && n ? `<p class="pr-nt">${ic('info', 14, 2)}<span>Planilha ${esc(f.t.toLowerCase())} · preços de ${esc(rc.ref)}. Valores estimados.</span></p>` : ''}</div>`;
+    };
+    const subs = ['Escolha o ano e como o gado é explorado.', 'A produção sai da quantidade da unidade.', 'Escolha onde a produção acontece.', 'Confira antes de gravar. Nada é gravado sem confirmar.'];
+    const podeSeguir = () => {
+      if (S.passo === 1) return !!S.forma;
+      if (S.passo === 2) return S.n > 0;
+      if (S.passo === 3) return !!(sim && sim.imoveis_resumo && sim.imoveis_resumo.n);
+      return !!(sim && sim.receita) && !S.busy;
+    };
+    const render = () => {
+      if (!m) return;
+      const body = [passo1, passo2, passo3, passo4][S.passo - 1]();
+      const stp = ['Ano e forma', 'Quantidade', 'Imóveis', 'Conferir'].map((t, i) => `<li class="${i + 1 === S.passo ? 'on' : i + 1 < S.passo ? 'ok' : ''}">${t}</li>`).join('');
+      const ok = podeSeguir();
+      const rc = sim && sim.receita;
+      const nota = S.passo === 3 && sim && sim.rebanho && !sim.fora_do_pasto ? `<p class="pr-mfn">${ic('info', 15, 2)}<span>Marcamos os imóveis onde estão os animais do cliente e a área que cada um cede. A produção precisa de pasto para <b>${nf(sim.rebanho.ua)} UA</b> (UA = unidade animal, um boi de 450 kg). Quantas UA cada hectare sustenta vem da análise dos pastos de cada imóvel.</span></p>` : '';
+      const scroll = m.mo.querySelector('.pr-wc');
+      const top = scroll && scroll.dataset.p === String(S.passo) ? scroll.scrollTop : 0;
+      m.mo.innerHTML = `<div class="pr-mh"><div><h2>${S.id ? 'Editar produção' : 'Nova produção'} · pecuária</h2><p>${subs[S.passo - 1]}</p></div><button type="button" class="pr-ib" data-pr-x aria-label="Fechar">${ic('x', 20)}</button></div>
+        <ol class="pr-stp" aria-label="Passos">${stp}</ol>
+        <div class="pr-wg"><div class="pr-wc" data-p="${S.passo}">${body}</div><aside class="pr-rs ${S.rsm ? 'aberto' : ''}" aria-label="Resumo da produção" aria-live="polite">${resumo()}</aside></div>
+        <div class="pr-rsm"><span>Receita líquida <b>${rc && S.n > 0 && S.forma ? brl(rc.liquida) : '—'}</b></span><button type="button" class="pr-btn sm" data-rsm>${S.rsm ? 'Fechar resumo' : 'Ver resumo'}</button></div>
+        <div class="pr-mf">${nota}<button type="button" class="pr-btn" data-volta>${S.passo === 1 ? 'Cancelar' : 'Voltar'}</button><button type="button" class="pr-btn is-primary ${ok ? '' : 'off'}" aria-disabled="${!ok}" data-segue>${S.passo < 4 ? 'Continuar' : S.busy ? 'Gravando…' : S.id ? 'Gravar alterações' : 'Confirmar produção'}</button></div>`;
+      const wc = m.mo.querySelector('.pr-wc');
+      if (wc) wc.scrollTop = top;
+      m.mo.querySelectorAll('[data-pr-x]').forEach((b) => b.addEventListener('click', close));
+      bind();
+    };
+    const close = () => { if (m) { m.close(); m = null; } };
+    const syncForm = () => {
+      const k = deduz(S.atv, S.fs, S.sx, S.lc);
+      if (k !== S.forma) {
+        S.forma = k;
+        if (k && !S.nTocado) { const f = formOf(k); S.n = f ? f.qtd : S.n; }
+      }
+    };
+    const bind = () => {
+      const q = (sel) => m.mo.querySelectorAll(sel);
+      q('[data-ano]').forEach((b) => b.addEventListener('click', () => { const a = +b.dataset.ano; set({ ano: a, ini: `01/01/${a}`, fim: `31/12/${a}` }); }));
+      const dt = (input, key) => input && input.addEventListener('change', () => { const v = input.value.trim(); if (/^\d{2}\/\d{2}\/\d{4}$/.test(v)) set({ [key]: v }); else { toast('Escreva a data como 01/01/' + S.ano + '.', 'er'); input.value = S[key]; } });
+      dt(m.mo.querySelector('[data-ini]'), 'ini');
+      dt(m.mo.querySelector('[data-fim]'), 'fim');
+      q('[data-ini],[data-fim]').forEach((input) => input.addEventListener('input', () => {
+        const d = input.value.replace(/\D/g, '').slice(0, 8);
+        input.value = d.length > 4 ? `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}` : d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d;
+      }));
+      q('[data-atv]').forEach((b) => b.addEventListener('click', () => { S.atv = b.dataset.atv; if (S.atv === 'corte' && !S.fs) S.fs = 'cre'; syncForm(); render(); refresh(); }));
+      q('[data-fase]').forEach((b) => b.addEventListener('click', () => {
+        const k = b.dataset.fase;
+        let n = ['c', 'r', 'e'].filter((z) => (z === k ? !S.fs.includes(z) : S.fs.includes(z))).join('');
+        if (n === 'ce') n = 'cre'; // quem faz cria e engorda também faz a recria
+        S.fs = n; syncForm(); render(); refresh();
+      }));
+      q('[data-sx]').forEach((b) => b.addEventListener('click', () => { S.sx = b.dataset.sx; syncForm(); render(); refresh(); }));
+      q('[data-lc]').forEach((b) => b.addEventListener('click', () => { S.lc = b.dataset.lc; syncForm(); render(); refresh(); }));
+      const qn = m.mo.querySelector('[data-qtd]');
+      if (qn) {
+        qn.addEventListener('input', () => { qn.value = qn.value.replace(/\D/g, '').slice(0, 6); S.n = parseInt(qn.value || '0', 10); S.nTocado = true; refresh(); m.mo.querySelector('.pr-rs').innerHTML = resumo(); const sg = m.mo.querySelector('[data-segue]'); const ok = podeSeguir(); sg.classList.toggle('off', !ok); sg.setAttribute('aria-disabled', String(!ok)); });
+      }
+      m.mo.querySelector('[data-menos]')?.addEventListener('click', () => set({ n: Math.max(1, (S.n || 1) - 1), nTocado: true }));
+      m.mo.querySelector('[data-mais]')?.addEventListener('click', () => set({ n: (S.n || 0) + 1, nTocado: true }));
+      q('[data-im]').forEach((b) => b.addEventListener('click', () => {
+        const id = +b.dataset.im;
+        const cur = (sim.imoveis || []).filter((v) => v.on).map((v) => ({ id: v.id, ha: S.digitado[v.id] != null ? S.digitado[v.id] : null }));
+        const has = cur.some((v) => v.id === id);
+        delete S.digitado[id];
+        set({ imoveis: has ? cur.filter((v) => v.id !== id) : cur.concat([{ id, ha: null }]) });
+      }));
+      q('[data-ha]').forEach((input) => {
+        maskDec(input, 2);
+        input.addEventListener('change', () => {
+          const id = +input.dataset.ha;
+          const v = parseDec(input.value);
+          if (v == null) delete S.digitado[id]; else S.digitado[id] = v;
+          const cur = (sim.imoveis || []).filter((x) => x.on).map((x) => ({ id: x.id, ha: S.digitado[x.id] != null ? S.digitado[x.id] : null }));
+          set({ imoveis: cur });
+        });
+      });
+      m.mo.querySelector('[data-rsm]')?.addEventListener('click', () => set({ rsm: !S.rsm }, false));
+      m.mo.querySelector('[data-volta]').addEventListener('click', () => { if (S.passo === 1) close(); else set({ passo: S.passo - 1, rsm: false }, false); });
+      m.mo.querySelector('[data-segue]').addEventListener('click', async () => {
+        if (!podeSeguir()) {
+          if (S.passo === 1) toast('Marque ao menos uma fase da exploração.', 'er');
+          else if (S.passo === 2) toast('Informe a quantidade.', 'er');
+          else if (S.passo === 3) toast('Marque ao menos um imóvel.', 'er');
+          return;
+        }
+        if (S.passo < 4) { set({ passo: S.passo + 1, rsm: false }, false); return; }
+        set({ busy: true }, false);
+        const r = await post(`${base}/salvar`, { dados: payload(), producao: S.id ? String(S.id) : null });
+        if (!r.ok) { set({ busy: false }, false); toast(r.message || 'Não consegui gravar.', 'er'); return; }
+        toast(r.message || 'Produção gravada.');
+        window.location.href = r.url;
+      });
+    };
+    const open = (prod) => {
+      const atual = anoAtual();
+      if (prod) {
+        S = { id: prod.id, ano: prod.ano, ini: prod.inicio, fim: prod.fim, forma: prod.forma, n: prod.quantidade, nTocado: true, imoveis: prod.imoveis, digitado: {}, passo: 1, ...fromForm(prod.forma) };
+        (prod.imoveis || []).forEach((v) => { if (v.ha != null) S.digitado[v.id] = v.ha; });
+      } else {
+        S = { id: null, ano: atual, ini: `01/01/${atual}`, fim: `31/12/${atual}`, atv: 'corte', fs: 'cre', sx: 'm', lc: 'pasto', forma: 'cc', n: formOf('cc').qtd, nTocado: false, imoveis: null, digitado: {}, passo: 1 };
+      }
+      sim = null;
+      m = openModal('', 'wz');
+      m.ov.addEventListener('pr-close', () => { m = null; });
+      render();
+      refresh();
+    };
+    return { open };
+  })();
+
+  // ------------------------------------------------------------------ lista de produções do cliente
+  const lista = () => {
+    const rz = D.resumo;
+    const pct = rz.cap ? Math.min(100, rz.uso / rz.cap * 100) : 0;
+    const items = D.items.map((s) => {
+      const pills = [];
+      if (s.fora_do_pasto) pills.push('<span class="pr-pi">Fora do pasto</span>');
+      else if (s.sem_pasto) pills.push('<span class="pr-pi w">Sem pasto marcado</span>');
+      else pills.push('<span class="pr-pi">Usa ' + nf(s.ua) + ' UA</span>');
+      pills.push(s.falta_unidade ? `<span class="pr-pi w">Faltam ${pl(s.falta_unidade, s.unidade, s.unidades)}</span>` : '<span class="pr-pi">Cadastro confere</span>');
+      if (s.faltam.length) pills.push('<span class="pr-pi w">Falta preço</span>');
+      return `<a class="pr-row" href="${base}/${s.id}"><span class="pr-ri">${ic('boi', 20, 1.9)}</span>
+        <span class="pr-r1"><b>${esc(s.forma)} · ${s.ano}</b><small>${s.situacao} · ${esc(s.imoveis.map((i) => i.t).join(' e ') || 'sem imóvel')} · ${pl(s.quantidade, s.unidade, s.unidades)}</small></span>
+        <span class="pr-r2"><b>${esc(s.principal)}</b><small>Receita líquida ${brl(s.liquida)}</small></span>
+        <span class="pr-r3">${pills.join('')}</span><span class="pr-chev">${ic('seta', 18, 2)}</span></a>`;
+    }).join('');
+    root.innerHTML = `<div class="pr-pg">
+      <div class="pr-head"><div><h1>Produção agropecuária</h1><p>O que o cliente produz em cada ano. A receita é calculada sozinha pelas planilhas de custo e receita.</p></div>
+        <button type="button" class="pr-btn is-primary" data-nova>${ic('mais', 18, 2.2)}Nova produção</button></div>
+      <nav class="pr-tabs" aria-label="Tipo de produção"><span class="on" aria-current="page">${ic('boi', 17)}Pecuária</span><span class="off">${ic('broto', 17)}Agricultura<u>Em breve</u></span></nav>
+      ${D.items.length ? `<div class="pr-kpis">
+        <div><small>Pastos do cliente · ${D.ano_atual}</small><b>${rz.cap ? nf(rz.uso) + ' de ' + nf(rz.cap) + ' UA' : 'Sem análise'}</b>${rz.cap ? `<span class="pr-ga" aria-hidden="true"><i class="${rz.uso > rz.cap ? 'w' : ''}" style="width:${pct}%"></i></span><span>As produções de ${D.ano_atual} usam ${nf(pct)}% do pasto</span>` : '<span>Faça a análise de uso do solo dos imóveis</span>'}</div>
+        <div><small>Produções de ${D.ano_atual}</small><b>${nf(rz.n_ano)}</b><span>${pl(D.items.length, 'produção', 'produções')} no total</span></div>
+        <div><small>Receita líquida de ${D.ano_atual}</small><b class="${rz.liquida_ano < 0 ? 'ng' : 'g'}">${brl(rz.liquida_ano)}</b><span>Somando as produções do ano</span></div>
+        <div><small>Avisos de ${D.ano_atual}</small><b class="${rz.avisos ? 'w' : ''}">${rz.avisos ? pl(rz.avisos, 'aviso', 'avisos') : 'Nenhum'}</b><span>${rz.avisos ? 'Cadastro ou pasto a conferir' : 'Cadastro e pastos conferem'}</span></div>
+      </div>
+      <div class="pr-list">${items}</div>` : `<div class="pr-vz big">${ic('boi', 34, 1.6)}<b>Nenhuma produção cadastrada</b><span>Cadastre a produção de cada ano: a forma de exploração, quantos animais e em quais imóveis. A receita sai sozinha.</span><button type="button" class="pr-btn is-primary" data-nova>${ic('mais', 18, 2.2)}Nova produção</button></div>`}
+    </div>`;
+    root.querySelectorAll('[data-nova]').forEach((b) => b.addEventListener('click', () => W.open(null)));
+    if (new URLSearchParams(location.search).get('nova') === '1') W.open(null);
+  };
+
+  // ------------------------------------------------------------------ página de uma produção
+  const producao = () => {
+    const p = D.producao;
+    const sim = D.sim;
+    const rc = sim.receita;
+    let aba = 'receita';
+    const kpis = () => {
+      const mg = rc.bruta ? R(rc.liquida / rc.bruta * 100) : 0;
+      return `<div class="pr-kpis">
+        <div><small>Receita bruta</small><b>${brl(rc.bruta)}</b><span>${p.ha ? brl(rc.bruta / p.ha) + ' por hectare' : 'Da evolução do rebanho'}</span></div>
+        <div><small>Custo operacional</small><b>${brl(rc.custo)}</b><span>${rc.rebanho ? brl(rc.custo / rc.rebanho) + ' por cabeça no ano' : ''}</span></div>
+        <div><small>Receita líquida</small><b class="${rc.liquida < 0 ? 'ng' : 'g'}">${brl(rc.liquida)}</b><span>${p.ha ? brl(rc.liquida / p.ha) + ' por hectare' : ''}${p.ua ? ' · ' + brl(rc.liquida / p.ua) + ' por UA' : ''}</span></div>
+        <div><small>Margem</small><b>${nf(mg)}%</b><span>da receita bruta fica com o produtor</span></div></div>`;
+    };
+    const receitaHtml = () => `
+      <p class="pr-calc">${ic('planilha', 18, 1.9)}<span>Calculado sozinho para <b>${pl(p.quantidade, p.unidade, p.unidades)}</b> e o rebanho que elas formam (${nf(rc.rebanho)} cabeças), pela planilha <b>${esc(p.forma.toLowerCase())} · ${esc(D.sistema.toLowerCase())}</b>, preços de ${esc(rc.ref)}.</span><button type="button" class="pr-btn" data-planilha>Ver planilha</button></p>
+      ${rc.faltam.length ? `<p class="pr-av w">${ic('alerta', 16, 2)}<span>Falta o preço de ${esc(rc.faltam.join(', '))}. Preencha em Configurações › Planilhas para a conta ficar completa.</span><a class="pr-btn sm" href="/sisgeo/configuracoes/planilhas?ano=${esc(rc.ano)}">Abrir planilhas</a></p>` : ''}
+      <div class="pr-g2"><section class="pr-cf"><header><h3>Receita bruta</h3><b>${brl(rc.bruta)}</b></header><ul class="pr-li">${rc.linhas.map((l) => `<li class="${l.principal ? 'pri' : ''}"><span><b>${esc(l.t)}</b><small>${l.un === 'L' ? nf(l.qtd) + ' litros' : cabs(l.cab) + (l.un === '@' ? ' · ' + nf(l.qtd) + ' arrobas' : '')}${l.preco != null ? ' · ' + brl(l.preco, 2) + ' cada' : ' · falta o preço'}</small></span><em>${brl(l.total)}</em></li>`).join('')}</ul></section>
+      <div class="pr-col"><section class="pr-cf"><header><h3>Custo operacional</h3><b>${brl(rc.custo)}</b></header>${rc.custos.map((g, i) => `<details class="pr-ac" ${i === 0 ? 'open' : ''}><summary><span>${esc(g.t)}</span><b>${brl(g.total)}</b>${ic('baixo', 16, 2.2)}</summary><ul class="pr-li">${g.linhas.map((c) => `<li><span><b>${esc(c.t)}</b><small>${esc(c.q)}${c.preco != null ? ' · ' + brl(c.preco, 2) : ''}</small></span><em>${brl(c.total)}</em></li>`).join('')}</ul></details>`).join('')}</section></div></div>`;
+    const rebanhoHtml = () => {
+      const reb = sim.rebanho;
+      return `<div class="pr-cfck">${sim.fora_do_pasto ? '<div><i>' + ic('ok', 16, 2.6) + '</i><div><b>Fora do pasto</b><span>Confinamento: o gado come no cocho.</span></div></div>' : sim.cabe ? `<div><i>${ic('ok', 16, 2.6)}</i><div><b>Cabe nos pastos</b><span>${nf(reb.ua)} UA em ${nf(p.ha, 1)} ha dos imóveis marcados</span></div></div>` : `<div class="w"><i>!</i><div><b>Passa da capacidade</b><span>Precisa de ${nf(reb.ua)} UA e há ${nf(sim.imoveis_resumo.livre_ua)} UA livres nos imóveis marcados.</span></div></div>`}
+        ${cadFalta(sim, { unit: p.unidade, units: p.unidades }) ? `<div class="w"><i>!</i><div><b>${cadFalta(sim, { unit: p.unidade, units: p.unidades }).t}</b><span>Cadastre os animais na relação de semoventes ou diminua a quantidade.</span></div></div>` : `<div><i>${ic('ok', 16, 2.6)}</i><div><b>Cadastro confere</b><span>Os animais da produção estão no cadastro.</span></div></div>`}</div>
+        <section class="pr-cf"><header><h3>Rebanho que a produção forma</h3><b>${nf(reb.cabecas)} cabeças${sim.fora_do_pasto ? '' : ' · ' + nf(reb.ua) + ' UA'}</b></header><div class="pr-cg">${reb.cats.map((c) => `<div><span><b>${esc(c.t)}</b></span><em><strong>${nf(c.q)}</strong> cab${sim.fora_do_pasto ? '' : ' · ' + nf(c.ua, 1) + ' UA'}</em></div>`).join('')}</div></section>
+        <section class="pr-cf"><header><h3>Cadastro de semoventes</h3><small>no cadastro / pede a produção</small></header><div class="pr-cg cad">${sim.cadastro.map((c) => `<div><span><b>${esc(c.t)}</b><span class="pr-tg ${c.obrigatorio ? '' : 'tr'}">${c.obrigatorio ? 'obrigatório' : 'recomendado'}</span></span><em class="pr-pi ${c.ok ? '' : c.obrigatorio ? 'r' : 'w'}">${nf(c.tem)} / ${nf(c.pede)}</em></div>`).join('')}</div></section>
+        <section class="pr-cf"><header><h3>Imóveis usados</h3><small>${nf(p.ha, 1)} ha${sim.fora_do_pasto ? '' : ' · ' + nf(p.ua) + ' UA'}</small></header><ul class="pr-li">${p.imoveis.map((v) => `<li><span><b>${esc(v.t)}</b></span><em>${nf(v.ha, 1)} ha${sim.fora_do_pasto ? '' : ' · ' + nf(v.ua) + ' UA'}</em></li>`).join('')}</ul></section>`;
+    };
+    const draw = () => {
+      root.innerHTML = `<div class="pr-pg">
+        <a class="pr-back" href="${base}">${ic('volta', 16, 2.2)}Produções</a>
+        <div class="pr-head"><div><h1>${esc(p.forma)} · ${p.ano}</h1><p>${pl(p.quantidade, p.unidade, p.unidades)} · ${esc(p.imoveis.map((i) => i.t).join(' e '))} · ciclo de ${esc(p.inicio)} a ${esc(p.fim)}</p>
+          <span class="pr-st ${p.obtida ? '' : 'az'}">${p.obtida ? 'Produção obtida · ciclo fechado' : 'Produção prevista · ciclo em andamento'}</span></div>
+          <div class="pr-ha2"><button type="button" class="pr-btn" data-editar>${ic('lapis', 17)}Editar produção</button>
+            <div class="pr-mn" data-pr-menu><button type="button" class="pr-btn ib" aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações" data-mn>${ic('dots', 20, 2.4)}</button>
+              <div class="pr-pop" role="menu"><button type="button" role="menuitem" data-planilha>${ic('planilha', 17)}Ver planilha</button><a role="menuitem" href="/sisgeo/configuracoes/planilhas?ano=${esc(rc.ano)}">${ic('cfg', 17)}Planilhas nas Configurações</a><button type="button" role="menuitem" class="dg" data-excluir>${ic('lixo', 17)}Excluir produção</button></div></div></div></div>
+        <nav class="pr-tabs" role="tablist" aria-label="Partes da produção"><button type="button" role="tab" aria-selected="${aba === 'receita'}" class="${aba === 'receita' ? 'on' : ''}" data-aba="receita">${ic('planilha', 17)}Receita e custos</button><button type="button" role="tab" aria-selected="${aba === 'rebanho'}" class="${aba === 'rebanho' ? 'on' : ''}" data-aba="rebanho">${ic('boi', 17)}Rebanho</button></nav>
+        ${kpis()}
+        <div class="pr-aba">${aba === 'receita' ? receitaHtml() : rebanhoHtml()}</div></div>`;
+      root.querySelectorAll('[data-aba]').forEach((b) => b.addEventListener('click', () => { aba = b.dataset.aba; draw(); }));
+      root.querySelector('[data-editar]').addEventListener('click', () => W.open(D.wizard.producao));
+      const mn = root.querySelector('[data-pr-menu]');
+      mn.querySelector('[data-mn]').addEventListener('click', (e) => { e.stopPropagation(); const on = !mn.classList.contains('on'); mn.classList.toggle('on', on); e.currentTarget.setAttribute('aria-expanded', String(on)); });
+      root.querySelectorAll('[data-planilha]').forEach((b) => b.addEventListener('click', () => {
+        mn.classList.remove('on');
+        const pp = D.planilha;
+        openModal(`<div class="pr-mh"><div><h2>Planilha ${esc(pp.t.toLowerCase())} · ${esc(pp.system.toLowerCase())}</h2><p>${esc(D.regiao)} · valores por ${esc(pp.unit)} no ano · preços de ${esc(pp.ref)}</p></div><button type="button" class="pr-ib" data-pr-x aria-label="Fechar">${ic('x', 20)}</button></div>
+          <div class="pr-mb">${planilhaHtml(pp)}</div>
+          <div class="pr-mf"><p class="pr-mfn">${ic('info', 15, 2)}<span>Os preços valem para todas as produções. Para mudar, abra as planilhas nas Configurações.</span></p><a class="pr-btn" href="/sisgeo/configuracoes/planilhas?ano=${esc(pp.ano)}">${ic('cfg', 17)}Abrir nas Configurações</a><button type="button" class="pr-btn is-primary" data-pr-x>Fechar</button></div>`, 'md');
+      }));
+      root.querySelector('[data-excluir]').addEventListener('click', async () => {
+        mn.classList.remove('on');
+        const ok = await confirmBox('Excluir esta produção?', `A produção ${p.forma.toLowerCase()} de ${p.ano} sai da lista do cliente. Os animais do cadastro e os imóveis continuam como estão.`, 'Excluir produção', true);
+        if (!ok) return;
+        const r = await post(`${base}/${p.id}/excluir`, {});
+        if (!r.ok) { toast(r.message || 'Não consegui excluir.', 'er'); return; }
+        window.location.href = r.url;
+      });
+    };
+    draw();
+  };
+
+  // ------------------------------------------------------------------ Configurações › Planilhas de custo e receita
+  const planilhas = () => {
+    let busy = false;
+    const draw = () => {
+      const next = Math.max(...D.anos.map(Number)) + 1;
+      root.innerHTML = `<div class="pr-pg">
+        <div class="pr-head"><div class="pr-ht"><span class="pr-hic">${ic('cfg', 24, 1.8)}</span><div><small>Empresa · Configurações</small><h1>Planilhas de custo e receita</h1></div></div>
+          <div class="pr-ha2"><button type="button" class="pr-btn" data-novo-ano>${ic('mais', 17, 2.2)}Preços de ${next}</button><button type="button" class="pr-btn is-primary" data-precos>${ic('lapis', 17)}Editar preços de ${esc(D.ano)}</button></div></div>
+        <nav class="pr-tabs" aria-label="Seções das configurações"><a href="/sisgeo/configuracoes/contratos">${ic('doc', 17)}Contratos</a><span class="on" aria-current="page">${ic('planilha', 17)}Planilhas</span><span class="off">${ic('laudo', 17)}Laudos<u>Em breve</u></span><span class="off">${ic('casa', 17)}Dados da empresa<u>Em breve</u></span></nav>
+        <p class="pr-calc">${ic('info', 18, 1.9)}<span>Uma planilha para cada forma de exploração. A receita de cada produção dos clientes é calculada por elas, com os preços do ano da produção. Valores por unidade (por vaca, por bezerro…), só o custo operacional.</span></p>
+        <div class="pr-bar"><div class="pr-seg" role="radiogroup" aria-label="Ano dos preços">${D.anos.map((a) => `<button type="button" role="radio" aria-checked="${a === D.ano}" class="${a === D.ano ? 'on' : ''}" data-ano="${a}">Preços de ${a}</button>`).join('')}</div>
+          <span class="pr-pi az">Atualizados em ${esc(D.ref)}</span><span class="pr-reg">${esc(D.regiao)}</span></div>
+        <div class="pr-tb"><div class="pr-th"><span>Forma de exploração</span><span>Sistema</span><span>Receita por unidade</span><span>Custo por unidade</span><span>Líquida por unidade</span><span></span></div>
+          ${D.forms.map((f) => `<button type="button" class="pr-tr" data-pl="${f.key}"><span><b>${esc(f.t)}</b><small>Valores por ${esc(f.unit)}</small></span><span>${esc(f.system)}</span>
+            ${f.faltam.length ? `<span class="pr-fp">—</span><span class="pr-fp">—</span><span class="pr-fp w">Falta: ${esc(f.faltam.join(', '))}</span>` : `<span>${brl(f.receita)}</span><span>${brl(f.custo)}</span><span class="${f.liquida < 0 ? 'ng' : ''}">${brl(f.liquida)}</span>`}<span class="pr-chev">${ic('seta', 18, 2)}</span></button>`).join('')}</div>
+        ${D.editado ? `<p class="pr-nt">${ic('info', 14, 2)}<span>Preços editados pela empresa${D.editado_por ? ' · última mudança por ' + esc(D.editado_por) : ''}. O que não foi mudado segue o padrão do SiSGeo.</span></p>` : `<p class="pr-nt">${ic('info', 14, 2)}<span>Preços padrão do SiSGeo para o ${esc(D.regiao)}. Atualize quando o mercado mudar.</span></p>`}</div>`;
+      root.querySelectorAll('[data-ano]').forEach((b) => b.addEventListener('click', () => { window.location.href = '/sisgeo/configuracoes/planilhas?ano=' + b.dataset.ano; }));
+      root.querySelectorAll('[data-pl]').forEach((b) => b.addEventListener('click', () => {
+        const pp = D.planilhas[b.dataset.pl];
+        const m = openModal(`<div class="pr-mh"><div><h2>Planilha ${esc(pp.t.toLowerCase())} · ${esc(pp.system.toLowerCase())}</h2><p>${esc(D.regiao)} · valores por ${esc(pp.unit)} no ano · preços de ${esc(pp.ref)}</p></div><button type="button" class="pr-ib" data-pr-x aria-label="Fechar">${ic('x', 20)}</button></div>
+          <div class="pr-mb">${planilhaHtml(pp)}</div>
+          <div class="pr-mf"><p class="pr-mfn">${ic('info', 15, 2)}<span>Os preços valem para todas as planilhas e produções de ${esc(D.ano)}.</span></p><button type="button" class="pr-btn" data-pr-x>Fechar</button><button type="button" class="pr-btn is-primary" data-ed>${ic('lapis', 17)}Editar preços</button></div>`, 'md');
+        m.mo.querySelector('[data-ed]').addEventListener('click', () => { m.close(); editar(); });
+      }));
+      root.querySelector('[data-precos]').addEventListener('click', editar);
+      root.querySelector('[data-novo-ano]').addEventListener('click', async () => {
+        if (busy) return;
+        const ok = await confirmBox(`Abrir os preços de ${next}?`, `Os preços de ${next} começam iguais aos do último ano. Depois é só atualizar o que mudou.`, `Abrir ${next}`);
+        if (!ok) return;
+        busy = true;
+        const r = await post('/sisgeo/configuracoes/planilhas/ano', { ano: String(next) });
+        busy = false;
+        if (!r.ok) { toast(r.message, 'er'); return; }
+        D = r.data; history.replaceState(null, '', '?ano=' + D.ano); draw(); toast(r.message);
+      });
+    };
+    const editar = () => {
+      const dec = (k) => (k === 'leite' || k === 'coeL' ? 4 : 2);
+      const grp = [['Venda', ['boi', 'vaca', 'bez', 'bza', 'mag', 'nvm', 'leite', 'tjo', 'nma']], ['Insumos e serviços', ['sal', 'rai', 'clo', 'ver', 'car', 'med', 'ara', 'est', 'die', 'dia']], ['Confinamento e leite', ['dc', 'coeL']]];
+      const byK = Object.fromEntries(D.precos.map((p) => [p.k, p]));
+      const qtd = (rows, key) => rows.map((r) => `<label class="pr-pf"><span>${esc(r[0])}</span><span class="pr-hw"><input class="pr-in" data-qk="${key}" data-qn="${esc(r[0])}" inputmode="decimal" value="${nf(r[1], 2)}"><em>${esc(r[2])}</em></span></label>`).join('');
+      const m = openModal(`<div class="pr-mh"><div><h2>Preços de ${esc(D.ano)}</h2><p>Valem para todas as planilhas e para as produções de ${esc(D.ano)} dos clientes.</p></div><button type="button" class="pr-ib" data-pr-x aria-label="Fechar">${ic('x', 20)}</button></div>
+        <div class="pr-mb"><label class="pr-pf w"><span>Mês de referência dos preços</span><input class="pr-in" data-ref value="${esc(D.ref)}" maxlength="20" placeholder="nov/2026"></label>
+          ${grp.map(([t, ks]) => `<section class="pr-cf"><header><h3>${t}</h3></header><div class="pr-pg2">${ks.filter((k) => byK[k]).map((k) => { const p = byK[k]; return `<label class="pr-pf"><span>${esc(p.t)} <i>${esc(p.un)}</i></span><input class="pr-in pr-num" data-pk="${k}" inputmode="numeric" value="${p.v == null ? '' : nf(p.v, dec(k))}" placeholder="falta"></label>`; }).join('')}</div></section>`).join('')}
+          <section class="pr-cf"><header><h3>Quantidade por cabeça no ano</h3><small>vale para todos os anos</small></header><div class="pr-pg2">${qtd(D.ins, 'ins')}${qtd(D.srv, 'srv')}</div></section></div>
+        <div class="pr-mf"><p class="pr-mfn">${ic('info', 15, 2)}<span>Ao gravar, as receitas de todas as produções de ${esc(D.ano)} são recalculadas.</span></p><button type="button" class="pr-btn" data-pr-x>Cancelar</button><button type="button" class="pr-btn is-primary" data-gravar>Gravar preços</button></div>`, 'md');
+      m.mo.querySelectorAll('[data-pk]').forEach((i) => maskDec(i, dec(i.dataset.pk)));
+      m.mo.querySelectorAll('[data-qk]').forEach((i) => maskDec(i, 2));
+      m.mo.querySelector('[data-gravar]').addEventListener('click', async (e) => {
+        if (busy) return;
+        const precos = {};
+        m.mo.querySelectorAll('[data-pk]').forEach((i) => { precos[i.dataset.pk] = i.value.trim() === '' ? null : parseDec(i.value); });
+        const rows = (key) => (key === 'ins' ? D.ins : D.srv).map((r) => { const i = m.mo.querySelector(`[data-qk="${key}"][data-qn="${CSS.escape(r[0])}"]`); return [r[0], i ? parseDec(i.value) ?? 0 : r[1]]; });
+        busy = true; e.currentTarget.textContent = 'Gravando…';
+        const r = await post('/sisgeo/configuracoes/planilhas/salvar', { dados: { ano: D.ano, ref: m.mo.querySelector('[data-ref]').value, precos, ins: rows('ins'), srv: rows('srv') } });
+        busy = false;
+        if (!r.ok) { e.currentTarget.textContent = 'Gravar preços'; toast(r.message, 'er'); return; }
+        m.close(); D = r.data; draw(); toast(r.message);
+      });
+    };
+    draw();
+  };
+
+  if (view === 'producao') producao();
+  else if (view === 'planilhas') planilhas();
+  else lista();
+})();

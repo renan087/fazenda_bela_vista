@@ -30,6 +30,7 @@
     lixo: 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14',
     x: 'M6 6l12 12M18 6 6 18',
     info: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01',
+    planilha: 'M4 4h16v16H4zM4 10h16M4 15h16M10 4v16',
     lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
   };
   const ic = (k, s = 18, w = 1.9) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${I[k]}"/></svg>`;
@@ -51,7 +52,7 @@
     return `<div class="cfc-head"><div class="cfc-head-t"><span class="cfc-hic">${ic('cfg', 24, 1.8)}</span><div><small>Empresa · Configurações</small><h1>Contratos padrão</h1></div></div>
       <div class="cfc-head-a">${k.active ? `<a class="cfc-btn cfc-hide-m" href="${pdfUrl(k.active)}" target="_blank" rel="noopener">${ic('eye', 17)}Ver padrão em PDF</a>` : ''}
         <a class="cfc-btn is-primary" href="${editUrl()}">${ic('lapis', 17)}${k.draft ? 'Continuar rascunho' : 'Editar contrato padrão'}</a></div></div>
-      <nav class="cfc-sec" aria-label="Seções das configurações"><span class="is-on" aria-current="page">${ic('doc', 17)}Contratos</span><span>${ic('laudo', 17)}Laudos<u>Em breve</u></span><span>${ic('emp', 17)}Dados da empresa<u>Em breve</u></span></nav>`;
+      <nav class="cfc-sec" aria-label="Seções das configurações"><span class="is-on" aria-current="page">${ic('doc', 17)}Contratos</span><a href="/sisgeo/configuracoes/planilhas">${ic('planilha', 17)}Planilhas</a><span>${ic('laudo', 17)}Laudos<u>Em breve</u></span><span>${ic('emp', 17)}Dados da empresa<u>Em breve</u></span></nav>`;
   };
   const kpis = () => {
     const k = K();

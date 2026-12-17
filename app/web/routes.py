@@ -28651,6 +28651,154 @@ def area_livestock_document_pdf(client_id: int, document_id: int, db: Session = 
     return _area_livestock_file(db, user, read, "application/pdf", "Não achei essa relação.")
 
 
+# ---- Produção agropecuária do cliente (pecuária): uma produção por ano, receita calculada pelas planilhas
+
+@router.get("/sisgeo/clientes/{client_id}/producao")
+def area_production_list_page(
+    request: Request,
+    client_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    denied = _require_sisgeo(request, user)
+    if denied:
+        return denied
+    from app.services import area_production, area_records
+
+    try:
+        data = area_production.overview(db, _area_scope(user), client_id)
+    except area_records.AreaRecordError:
+        return _redirect("/sisgeo/clientes")
+    data["wizard"] = area_production.wizard_data(None)
+    return templates.TemplateResponse(
+        "sisgeo_producao.html",
+        _base_context(request, user, csrf_token, "area_analysis", title="Produção agropecuária", ax_active="clientes", **_sisgeo_ctx(user),
+                      prd_view="lista", prd_data=data, cm=area_records.client_menu(db, _area_scope(user), client_id), cm_on="producao/pecuaria"),
+    )
+
+
+@router.get("/sisgeo/clientes/{client_id}/producao/{production_id}")
+def area_production_page(
+    request: Request,
+    client_id: int,
+    production_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    denied = _require_sisgeo(request, user)
+    if denied:
+        return denied
+    from app.services import area_production, area_records
+
+    try:
+        data = area_production.page_data(db, _area_scope(user), client_id, production_id)
+    except area_records.AreaRecordError:
+        return _redirect(f"/sisgeo/clientes/{client_id}/producao")
+    return templates.TemplateResponse(
+        "sisgeo_producao.html",
+        _base_context(request, user, csrf_token, "area_analysis", title=f"{data['producao']['forma']} · {data['producao']['ano']}", ax_active="clientes", **_sisgeo_ctx(user),
+                      prd_view="producao", prd_data=data, cm=area_records.client_menu(db, _area_scope(user), client_id), cm_on="producao/pecuaria"),
+    )
+
+
+def _area_production_json(db: Session, user: User, action) -> JSONResponse:
+    from app.services import area_records
+
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    try:
+        result = action(_area_scope(user))
+        db.commit()
+    except area_records.AreaRecordError as exc:
+        db.rollback()
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    except Exception:
+        db.rollback()
+        logger.exception("Falha na produção agropecuária")
+        return JSONResponse({"ok": False, "message": "Não consegui fazer isso agora. Tente de novo em alguns minutos."}, status_code=500)
+    return JSONResponse({"ok": True, **(result or {})})
+
+
+@router.post("/sisgeo/clientes/{client_id}/producao/simular")
+def area_production_simulate(request: Request, client_id: int, csrf_token: str = Form(...), dados: str = Form(...), producao: int | None = Form(None),
+                             db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """O resumo do assistente, refeito a cada informação. Não grava nada."""
+    validate_csrf(request, csrf_token)
+    from app.services import area_livestock, area_production
+
+    return _area_production_json(db, user, lambda scope: {"sim": area_production.simulate(db, scope, client_id, area_livestock.parse_payload(dados), producao)})
+
+
+@router.post("/sisgeo/clientes/{client_id}/producao/salvar")
+def area_production_save(request: Request, client_id: int, csrf_token: str = Form(...), dados: str = Form(...), producao: int | None = Form(None),
+                         db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    from app.services import area_livestock, area_production
+
+    def run(scope):
+        prod = area_production.save(db, scope, client_id, area_livestock.parse_payload(dados), user.email or "", producao)
+        return {"id": prod.id, "url": f"/sisgeo/clientes/{client_id}/producao/{prod.id}", "message": "Produção gravada."}
+
+    return _area_production_json(db, user, run)
+
+
+@router.post("/sisgeo/clientes/{client_id}/producao/{production_id}/excluir")
+def area_production_delete(request: Request, client_id: int, production_id: int, csrf_token: str = Form(...),
+                           db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    from app.services import area_production
+
+    def run(scope):
+        area_production.delete(db, scope, client_id, production_id)
+        return {"url": f"/sisgeo/clientes/{client_id}/producao", "message": "Produção excluída."}
+
+    return _area_production_json(db, user, run)
+
+
+@router.get("/sisgeo/configuracoes/planilhas")
+def area_sheets_page(request: Request, ano: str = "", db: Session = Depends(get_db), user: User = Depends(get_current_user_web),
+                     csrf_token: str = Depends(get_csrf_token)):
+    """Planilhas de custo e receita: uma por forma de exploração, com os preços de cada ano. Valem para todos os clientes."""
+    denied = _require_sisgeo(request, user)
+    if denied:
+        return denied
+    from app.services import area_production
+
+    return templates.TemplateResponse(
+        "sisgeo_producao.html",
+        _base_context(request, user, csrf_token, "area_analysis", title="Planilhas de custo e receita", ax_active="configuracoes", **_sisgeo_ctx(user),
+                      prd_view="planilhas", prd_data=area_production.sheets_overview(db, _area_scope(user), ano)),
+    )
+
+
+@router.post("/sisgeo/configuracoes/planilhas/salvar")
+def area_sheets_save(request: Request, csrf_token: str = Form(...), dados: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    from app.services import area_livestock, area_production
+
+    def run(scope):
+        data = area_livestock.parse_payload(dados)
+        area_production.save_prices(db, scope, data, user.email or "")
+        return {"data": area_production.sheets_overview(db, scope, data.get("ano")), "message": "Planilha gravada. As receitas foram recalculadas."}
+
+    return _area_production_json(db, user, run)
+
+
+@router.post("/sisgeo/configuracoes/planilhas/ano")
+def area_sheets_new_year(request: Request, csrf_token: str = Form(...), ano: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    from app.services import area_production
+
+    def run(scope):
+        year = area_production.copy_year(db, scope, ano, user.email or "")
+        return {"data": area_production.sheets_overview(db, scope, year), "message": f"Preços de {year} abertos com os do ano anterior. Atualize o que mudou."}
+
+    return _area_production_json(db, user, run)
+
+
 # ---- Glebas do imóvel (crédito rural)
 
 @router.get("/sisgeo/imoveis/{prop_id}/glebas")
