@@ -177,6 +177,9 @@ def enqueue(db: Session, *, user_id: int, organization_id: int | None, geometry:
         raise JobLimitError(f"Você já usou as {user_limit} análises deste mês. A contagem recomeça no dia 1º. O mapa continua disponível.")
     job_id = uuid.uuid4().hex
     payload = contract.JobInput(job_id, geometry, engine, tuple(sources) if sources else None, profile).to_dict()
+    if engine == 8:
+        from app.services import area_analysis, area_seasons
+        payload["seasons"] = area_seasons.pack(area_analysis.geometry_bounds(geometry))
     job = SisgeoJob(id=job_id, organization_id=organization_id, user_id=user_id, request_key=request_key, status=QUEUED, engine=engine,
                     area_ha=area_ha, payload=json.dumps(payload), attempts=0, next_attempt_at=_now(), created_at=_now())
     db.add(job)

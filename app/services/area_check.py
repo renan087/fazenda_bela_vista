@@ -145,7 +145,7 @@ EV_IRRIGATED, EV_HISTORY, EV_PERENNIAL, EV_STABLE = 1, 2, 4, 8
 # Versão 3: a série entra só nos sinais de cultivo (janela da fazenda, leve); o motor de aprendizado fica como
 # na versão 1. Talhão de bordas retas, verde o ano todo e já aberto antes vira sugestão de pomar (confiança média)
 # também sobre pasto, lavoura e mosaico — o MapBiomas da região às vezes rotula pomar assim e o motor aprende junto.
-ENGINE_VERSIONS = (1, 2, 3, 4, 5, 6, 7)
+ENGINE_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8)
 # Motor 6 — modelo próprio pronto (area_model.py), sem treinar no Earth Engine a cada análise. A leitura dele vira sugestão
 # direto: nas 12 áreas de referência, exigir a confirmação do Dynamic World deixava o mapa final quase igual ao MapBiomas.
 V6_OPTIONAL = ("sem_visao", "sem_ia")  # diagnóstico do super admin
@@ -1842,7 +1842,7 @@ def build_consolidated_10m(
 
 
 def default_engine() -> int:
-    """Motor padrão da conferência, escolhido em SISGEO_DEFAULT_ENGINE (1 a 7). Valor inválido: aviso no log e motor 5."""
+    """Motor padrão da conferência, escolhido em SISGEO_DEFAULT_ENGINE (1 a 8). Valor inválido: aviso no log e motor 5."""
     from app.core.config import get_settings
 
     raw = (get_settings().sisgeo_default_engine or "").strip()
@@ -1874,7 +1874,7 @@ def check_land_use(geometry: Any, version: int = 1, diag: bool = False, sources:
             extra_sources = frozenset((base_v5 or set(V5_SOURCES)) | (picked & set(V5_OPTIONAL)))
     elif version == 6:
         extra_sources = frozenset(s for s in sources or () if s in V6_OPTIONAL)
-    elif version == 7:
+    elif version in (7, 8):
         extra_sources = frozenset(s for s in sources or () if s in V7_OPTIONAL)
     else:
         extra_sources = frozenset()
@@ -1888,6 +1888,8 @@ def check_land_use(geometry: Any, version: int = 1, diag: bool = False, sources:
             # falhas do Earth Engine (_EngineComputeError: queda, demora, limite, erro de computação) ou exceções
             # inesperadas acionam a reserva automática V5 -> V4 -> V1.
             if isinstance(exc, aa.AreaAnalysisError) and not isinstance(exc, _EngineComputeError):
+                raise
+            if version == 8:
                 raise
             if version == 7:
                 return _v7_fallback(geometry, exc, profile_ids)
@@ -2690,8 +2692,11 @@ def _check_v6(geometry: Any, options: frozenset[str]) -> dict[str, Any]:
 
 def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozenset[str], profile_ids: list[str] | None,
                     cache: bool = False) -> dict[str, Any]:
-    if version == 7:
+    if version in (7, 8):
         from app.services import area_esri_engine
+
+        if version == 8:
+            return area_esri_engine.check_land_use_v8(geometry, v4_sources)
 
         return area_esri_engine.check_land_use_v7(geometry, v4_sources)
     if version == 6:

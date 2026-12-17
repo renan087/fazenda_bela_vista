@@ -65,8 +65,16 @@ def run(raw: Any) -> dict[str, Any]:
         limit = max_area_ha()
         if area_ha > limit:
             return fail("area_acima_do_limite", f"A área tem {area_ha:.0f} ha, e o limite por análise é {limit:.0f} ha.", False)
-        data = area_check.check_land_use(job.geometry, job.engine, False,
-                                         None if job.sources is None else list(job.sources), job.profile)
+        sources = None if job.sources is None else list(job.sources)
+        if job.engine == 8:
+            from app.services import area_seasons
+            token = area_seasons.incoming.set(job.seasons)
+            try:
+                data = area_check.check_land_use(job.geometry, 8, False, sources, job.profile)
+            finally:
+                area_seasons.incoming.reset(token)
+        else:
+            data = area_check.check_land_use(job.geometry, job.engine, False, sources, job.profile)
         if job.engine >= 5 and (base := area_check.export_confirm_base(perimeter["geometry"])):
             data["confirm_base"] = base  # o Web precisa dela para confirmar as sugestões na mesma grade da prévia
         if len(json.dumps(data, allow_nan=False)) > contract.MAX_OUTPUT_BYTES:
@@ -123,8 +131,8 @@ def self_check() -> dict[str, Any]:
         except Exception as exc:
             out["earth_engine"] = f"falhou ({type(exc).__name__})"
     default = area_check.default_engine()
-    ee_ok = out["earth_engine"] == "ok" or (out["earth_engine"].startswith("sem credencial") and default in (6, 7))
-    ready = out["modelo_esri"] == "ok" if default == 7 else out["modelo"] == "ok" and out["ia_chave"] and not out["ia_escalonamento"]
+    ee_ok = out["earth_engine"] == "ok" or (out["earth_engine"].startswith("sem credencial") and default in (6, 7, 8))
+    ready = out["modelo_esri"] == "ok" if default in (7, 8) else out["modelo"] == "ok" and out["ia_chave"] and not out["ia_escalonamento"]
     out["motor_padrao"] = default
     out["ok"] = ee_ok and ready and not out["variaveis_proibidas"]
     out["metrics"] = _metrics(started, cpu_started)

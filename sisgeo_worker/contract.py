@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 CONTRACT_VERSION = 1
-ENGINES = (1, 2, 3, 4, 5, 6, 7)
+ENGINES = (1, 2, 3, 4, 5, 6, 7, 8)
 MAX_INPUT_BYTES = 3_000_000  # o Render Workflows aceita até 4 MB de argumentos por tarefa
 MAX_OUTPUT_BYTES = 3_500_000  # idem para o resultado; a maior análise medida (4.500 ha) tem menos de 1 MB
 _JOB_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -30,9 +30,13 @@ class JobInput:
     sources: tuple[str, ...] | None = None
     profile: bool = False  # mede o consumo do Earth Engine (EECU)
 
+    seasons: dict[str, Any] | None = None
+
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["sources"] = None if self.sources is None else list(self.sources)
+        if self.seasons is None:
+            data.pop("seasons")
         return {"contract": CONTRACT_VERSION, **data}
 
 
@@ -58,14 +62,18 @@ def parse_input(raw: Any) -> JobInput:
         raise ContractError("A tarefa está sem perímetro.")
     engine = raw.get("engine", 5)
     if type(engine) is not int or engine not in ENGINES:
-        raise ContractError("O motor precisa ser um número de 1 a 7.")
+        raise ContractError("O motor precisa ser um número de 1 a 8.")
     sources = raw.get("sources")
     if sources is not None and not (isinstance(sources, list) and all(isinstance(s, str) for s in sources)):
         raise ContractError("As fontes precisam ser uma lista de textos.")
     profile = raw.get("profile", False)
     if not isinstance(profile, bool):
         raise ContractError("O campo profile precisa ser verdadeiro ou falso.")
-    return JobInput(job_id, geometry, engine, None if sources is None else tuple(sources), profile)
+    seasons = raw.get("seasons")
+    if seasons is not None and (engine != 8 or not isinstance(seasons, dict)
+                                or not isinstance(seasons.get("data"), str) or len(seasons["data"]) > MAX_INPUT_BYTES):
+        raise ContractError("Histórico Sentinel-2 inválido.")
+    return JobInput(job_id, geometry, engine, None if sources is None else tuple(sources), profile, seasons)
 
 
 def success(job_id: str, data: dict[str, Any], metrics: dict[str, Any]) -> dict[str, Any]:

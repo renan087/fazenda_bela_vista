@@ -183,7 +183,7 @@ def pick_zoom(west: float, south: float, east: float, north: float, *, max_tiles
     return 14
 
 
-def _download_tile(client: httpx.Client, z: int, x: int, y: int) -> bytes | None:
+def _download_tile(client: httpx.Client, z: int, x: int, y: int, *, attempts: int = 3) -> bytes | None:
     key = (z, x, y)
     use_cache = isinstance(client, httpx.Client)
     if use_cache:
@@ -193,7 +193,7 @@ def _download_tile(client: httpx.Client, z: int, x: int, y: int) -> bytes | None
                 _TILE_CACHE.move_to_end(key)
                 return hit
     url = ESRI_TILE_URL.format(z=z, x=x, y=y)
-    for attempt in range(3):
+    for attempt in range(attempts):
         try:
             r = client.get(url)
             if r.status_code == 200 and r.content:
@@ -206,7 +206,7 @@ def _download_tile(client: httpx.Client, z: int, x: int, y: int) -> bytes | None
                 return r.content
         except Exception:  # noqa: BLE001
             pass
-        if attempt < 2:
+        if attempt + 1 < attempts:
             time.sleep(0.2 * (attempt + 1))
     return None
 
@@ -882,6 +882,7 @@ def classify_esri_scene(
     inside_10m: bytes,
     *,
     worldcover_base: bool = False,
+    fields=None,
 ) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
     """Classifica cada pixel de 10 m da propriedade combinando auto-calibração Esri, física de Dossel/Fileiras e SLIC."""
     fw, fh = width * factor, height * factor
@@ -1226,6 +1227,9 @@ def classify_esri_scene(
                 aux, final_prob, ins.reshape(fh, fw), 30 / factor, _V7_INDEX, mb_ann, orchard
             )
 
+    if fields is not None and chm_avail:
+        fields.refine(aux, final_prob, ins.reshape(fh, fw), 30 / factor, mb_ann, i_per)
+
     area_irrigated_fields.refine_irrigated_fields(
         aux, final_prob, (fh, fw), ins.reshape(fh, fw), 30 / factor, _V7_INDEX
     )
@@ -1293,7 +1297,15 @@ def probabilities_to_engine_bytes(
 # --------------------------------------------------------------------------- 5. Entrada principal do Motor 7
 
 def check_land_use_v7(geometry: Any, options: frozenset[str] = frozenset()) -> dict[str, Any]:
-    """Motor 7 — Esri Local: baixa Esri World Imagery + Dossel 10 m em paralelo e classifica localmente em ≤ 10 s."""
+    return _check_esri(geometry, options, 7)
+
+
+def check_land_use_v8(geometry: Any, options: frozenset[str] = frozenset()) -> dict[str, Any]:
+    return _check_esri(geometry, options, 8)
+
+
+def _check_esri(geometry, options, version):
+    """Caminho compartilhado, com segunda escala opcional no Motor 8."""
     from app.services import area_check as ac
 
     started = time.monotonic()
@@ -1356,9 +1368,16 @@ def check_land_use_v7(geometry: Any, options: frozenset[str] = frozenset()) -> d
     }
     features, aux = extract_esri_features_10m(mosaic, left, top, fstep, fw, fh, canopy=canopy, worldcover=worldcover)
     del mosaic  # libera o mosaico RGB imediatamente antes do classificador!
-    probs, _labels, clf_meta = classify_esri_scene(
-        features, aux, grid, width, height, factor, inside_10, worldcover_base=base["key"] == "worldcover",
-    )
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        kwargs = {}
+        if version == 8:
+            from app.services.area_motor8 import Fields
+            fields = Fields(aux, esri_meta["esri_zoom"], left, top, step, width, height, factor, grid, inside_10, pool)
+            kwargs["fields"] = fields
+            esri_meta.update(classifier="motor8_multiescala", multiscale=fields.meta)
+        probs, _labels, clf_meta = classify_esri_scene(
+            features, aux, grid, width, height, factor, inside_10, worldcover_base=base["key"] == "worldcover", **kwargs,
+        )
     wc_crop = aux["wc_crop"] if bool(aux["wc_avail"][0]) else None
     del features, aux, _labels
     engine = probabilities_to_engine_bytes(probs, grid, width, height, factor, wc_crop=wc_crop)
@@ -1389,6 +1408,11 @@ def check_land_use_v7(geometry: Any, options: frozenset[str] = frozenset()) -> d
 
     source = f"{ESRI_CREDIT} · comparado com {base['name']}"
     fontes = ["esri_world_imagery"]
+    if version == 8:
+        source = source.replace("SiSFarm 7", "SiSFarm 8")
+        if fields.meta["s2_cells"]:
+            fontes.append("sentinel_2_sr")
+            source += f" · Sentinel-2 {fields.meta['s2_year']}"
     if canopy and canopy.get("available"):
         fontes.append("dossel_10m")
         source += f" · {area_canopy.CHM_ATTRIBUTION}"
@@ -1425,7 +1449,7 @@ def check_land_use_v7(geometry: Any, options: frozenset[str] = frozenset()) -> d
         **result,
         "source": source,
         "note": NOTE_V7,
-        "engine_version": 7,
+        "engine_version": version,
         "elapsed_s": round(time.monotonic() - started, 2),
         "eecu_s": 0.0,
     }
