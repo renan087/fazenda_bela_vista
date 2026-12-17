@@ -132,7 +132,7 @@ window.SisgeoLaudoDados = (() => {
         row('Averbações ambientais', [L.rl ? `Reserva legal (${L.rl.ref})` : '', L.geo ? `georreferenciamento (${L.geo.ref})` : ''].filter(Boolean).join(' e ') || 'Nada averbado sobre reserva e georreferenciamento', String((L.rl ? 1 : 0) + (L.geo ? 1 : 0)), [L.rl?.pg, L.geo?.pg].filter(Boolean).join(' e '), false),
       ].join('');
     };
-    const guarda = () => `<label class="avd-gf"><span class="dt-chk"><input type="checkbox" class="dt-check" data-guardar${st.guardar ? ' checked' : ''}></span><span><b>Guardar na ficha do imóvel</b><small>A certidão enviada vira o inteiro teor da matrícula lida. Se já houver uma, a anterior fica no histórico.</small></span></label>`;
+    const guarda = () => `<label class="av-swl avd-sw avd-gf"><span><b>Guardar na ficha do imóvel</b><small>A certidão enviada vira o inteiro teor da matrícula lida. Se já houver uma, a anterior fica no histórico.</small></span><input type="checkbox" class="ge-sw" role="switch" data-guardar${st.guardar ? ' checked' : ''}></label>`;
     const dz = () => `<label class="avd-dz" data-dz tabindex="0"><input type="file" accept="application/pdf,image/jpeg,image/png" hidden data-dz-in><span class="ic">${ic('up', 20)}</span><div><b>Arraste o PDF ou uma foto da certidão</b><small>ou <u>clique para escolher</u> · PDF, JPG ou PNG · a foto precisa estar reta e legível</small></div></label>`;
     const thumb = `<span class="avd-th" aria-hidden="true">${Array.from({ length: 7 }, (_, i) => `<i style="top:${8 + i * 7}px;right:${8 + (i % 3) * 7}px"></i>`).join('')}</span>`;
     // leitura com avanço de verdade: a barra só anda com o que o servidor avisa (envio, páginas lidas, regras, IA)
