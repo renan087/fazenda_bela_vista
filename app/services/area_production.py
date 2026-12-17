@@ -381,9 +381,10 @@ def calculate(form_key: str, n: int, sheet: dict, year: int, ev: dict | None = N
         per, key = m
         if s["t"] in weight and model.get(weight[s["t"]]) is not None:
             per = _n(model[weight[s["t"]]])
-        heads = round(s["q"])
+        # receita pelo valor esperado: com poucas matrizes a venda do ano pode ser fração de animal (1 vaca → 0,3 bezerro)
+        heads = round(s["q"]) if s["q"] >= 1 else round(s["q"], 2)
         milk = s["t"].startswith("Leite")
-        qty = s["q"] if milk else heads * per
+        qty = s["q"] if milk else s["q"] * per
         p = price(key)
         if p is not None and milk_form and s["t"].startswith("Bezerr"):
             p = p * LEITE_BEZ

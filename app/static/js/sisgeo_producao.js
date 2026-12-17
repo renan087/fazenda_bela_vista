@@ -66,7 +66,7 @@
     const n = c.pede - c.tem;
     return { curto: 'Faltam ' + nf(n) + ' animais', t: `Faltam ${nf(n)} ${c.t.charAt(0).toLowerCase() + c.t.slice(1)} no cadastro` };
   };
-  const cabs = (n) => pl(n, 'cabeça', 'cabeças');
+  const cabs = (n) => (n > 0 && n < 1 ? nf(n, 1) + ' cabeça' : pl(n, 'cabeça', 'cabeças'));
   const situ = (obtida) => `<span class="pr-st ${obtida ? '' : 'az'}">${obtida ? 'Obtida' : 'Prevista'}</span>`;
   const cid = D.client ? D.client.id : null;
   const base = cid ? `/sisgeo/clientes/${cid}/producao` : '';

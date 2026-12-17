@@ -1,5 +1,6 @@
 """Produção agropecuária do SiSGeo (pecuária): evolução do rebanho, receita pelas planilhas, produções que dividem animais e pastos no mesmo ano."""
 
+import copy
 import json
 
 import pytest
@@ -40,7 +41,7 @@ def test_herd_evolution_and_revenue_match_the_sheet():
     ev = ap.evolve("cc", 90)
     assert (round(ev["ua"], 1), round(ev["heads"]), ev["groups"]) == (171.0, 257, {"fa": 90, "fb": 44, "ma": 37, "mb": 53})
     calc = ap.calculate("cc", 90, ap.DEFAULT_SHEET, 2026, ev)
-    assert (round(calc["gross"]), round(calc["cost"]), round(calc["net"])) == (316906, 121525, 195381)
+    assert (round(calc["gross"]), round(calc["cost"]), round(calc["net"])) == (316043, 121495, 194548)
     assert ap.ua(500) == 1.11  # UA trunca em 2 casas
     leite = ap.per_unit("leite", ap.DEFAULT_SHEET, 2026)
     assert (round(leite["gross"]), round(leite["cost"]), round(leite["net"])) == (11391, 4585, 6806)
@@ -156,3 +157,13 @@ def test_production_keeps_a_copy_of_the_model(prod):
     assert bad.status_code == 422 and "natalidade" in bad.json()["message"]
     back = prod.app.post("/sisgeo/configuracoes/planilhas/modelo", data={"csrf_token": prod.csrf, "dados": json.dumps({"ano": "2026", "forma": "cc", "nivel": "a", "padrao": True})})
     assert next(f for f in back.json()["data"]["forms"] if f["key"] == "cc")["modelos"][2]["t"] == "Alta tecnologia"
+
+
+def test_one_cow_still_has_revenue():
+    """Com 1 vaca a venda do ano é fração de animal; a receita não pode sumir."""
+    sheet = copy.deepcopy(ap.DEFAULT_SHEET)
+    for key in ("cria", "cr", "cc", "repr"):
+        one = ap.calculate(key, 1, sheet, 2026)
+        ten = ap.calculate(key, 10, sheet, 2026)
+        assert one["gross"] > 0
+        assert round(one["gross"] * 10) == round(ten["gross"])
