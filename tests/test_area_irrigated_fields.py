@@ -87,3 +87,48 @@ def test_perennial_block_requires_interior_and_row_evidence(mode):
     assert bool(blocks[35, 42]) == (mode == "weak_rows")
     assert not blocks[10, 20]
     assert not blocks[5, 42]
+
+
+def test_pasture_gaps_respect_pivot_edge_and_distance_to_grass():
+    light = np.full((9, 9), 0.65, "float32")
+    distance = np.full_like(light, 1.2)
+    distance[0, :3] = [0.9, 1.02, 2.1]
+    boundary = np.full_like(light, 120)
+    near = np.full_like(light, 25)
+    near[1, 0] = 80
+    periodic = np.zeros_like(light)
+    periodic[2, 0] = 0.04
+    result = fields._pasture_gaps(
+        distance, boundary, near, np.zeros_like(light), light, periodic
+    )
+    assert result[4, 4]
+    assert not result[0, :3].any()
+    assert not result[1, 0] and not result[2, 0]
+
+
+def test_corner_needs_grass_and_low_native_vote():
+    light = np.full((5, 5), 0.35, "float32")
+    near = np.full_like(light, 30)
+    native = np.zeros_like(light)
+    native[:, 1] = 0.8
+    near[:, 2] = 100
+    result = fields._pasture_gaps(
+        np.full_like(light, 1.7),
+        np.full_like(light, 40),
+        near,
+        native,
+        light,
+        np.zeros_like(light),
+    )
+    assert result[:, 0].all()
+    assert not result[:, 1:3].any()
+
+
+def test_slanted_rows_recover_clipped_tips_inside_property():
+    y, x = np.indices((110, 180))
+    strips = (abs(y - 0.4 * x - 20) < 15) & (x >= 20) & (x < 160)
+    inside = x >= 16
+    core, _ = fields._strip_interior(strips, inside, 10)
+    assert core[:, 16:20].any()
+    assert core[:, 160:].any()
+    assert not core[:, :16].any()

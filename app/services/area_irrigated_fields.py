@@ -340,7 +340,12 @@ def _strip_interior(strips, inside, cell_m):
         if cv2.contourArea(contour) < 0.5 * width * height:
             continue
         theta = np.deg2rad(angle + (90 if height > width else 0))
-        x, y, w, h = cv2.boundingRect(contour)
+        # A caixa do contorno corta as pontas ausentes em faixas inclinadas.
+        # Projeta a largura no retângulo orientado, limitado à grade da cena.
+        x, y, w, h = cv2.boundingRect(cv2.boxPoints((center, (width, height), angle)))
+        right, bottom = min(x + w, inside.shape[1]), min(y + h, inside.shape[0])
+        x, y = max(0, x), max(0, y)
+        w, h = right - x, bottom - y
         region = np.s_[y : y + h, x : x + w]
         yy, xx = np.ogrid[y : y + h, x : x + w]
         along = (xx - center[0]) * np.cos(theta) + (yy - center[1]) * np.sin(theta)
@@ -402,6 +407,20 @@ def _orchard_blocks(orchard, perennial, periodic, texture, inside, cell_m):
     return (depth > 50) & (support > 0.15) & (cv2.blur(texture, (5, 5)) > 0.035)
 
 
+def _pasture_gaps(distance, boundary, near_grass, native, light, periodic):
+    """Admite lacunas curtas junto ao pasto em cantos ou solo aberto e claro."""
+    nearby = (near_grass < 50) & (distance > 1) & (distance < 1.9)
+    corner = (boundary < 70) & (native < 0.35)
+    # Uma margem de segurança evita cruzar o arco ajustado do pivô.
+    open_patch = (
+        (distance > 1.05)
+        & (light > 0.50)
+        & (periodic < 0.018)
+        & (cv2.blur(light, (5, 5)) > 0.56)
+    )
+    return nearby & (corner | open_patch)
+
+
 def refine_irrigated_fields(aux, probs, shape, inside, cell_m, indices):
     """Ajusta os votos de uso apenas em cenas com pivô de cultivo anual corroborado."""
     pasture, annual = indices["pastagem"], indices["lavoura"]
@@ -438,7 +457,7 @@ def refine_irrigated_fields(aux, probs, shape, inside, cell_m, indices):
         cv2.blur(((periodic > 0.020) & (texture > 0.04)).astype("float32"), (7, 7))
         > 0.35
     )
-    core, margin = _strip_interior(strips, inside, cell_m)
+    band, margin = _strip_interior(strips, inside, cell_m)
     dry = (light > np.percentile(light[pivot], 90)) & (
         green < np.percentile(green[pivot], 10)
     )
@@ -446,7 +465,12 @@ def refine_irrigated_fields(aux, probs, shape, inside, cell_m, indices):
     protected = (probs[:, indices["agua"]] + probs[:, indices["construcoes"]]).reshape(
         shape
     ) > 0.5
-    core &= ~protected & (texture < 0.08) & ((native < 0.6) | dry | (texture < 0.045))
+    core = (
+        band
+        & ~protected
+        & (texture < 0.08)
+        & ((native < 0.6) | dry | (texture < 0.045))
+    )
     strips = (strips & ~(margin & dry & (texture < 0.04))) | core
     orchard_density = cv2.blur(orchard.astype("float32"), (15, 15))
     crop = pivot | (strips & (~orchard | (core & (dry | (orchard_density < 0.5)))))
@@ -474,11 +498,19 @@ def refine_irrigated_fields(aux, probs, shape, inside, cell_m, indices):
         orchard, perennial, periodic, texture, inside & ~pivot & ~core, cell_m
     )
     blocks &= ~protected & (native < 0.5)
-    grass &= ~blocks
+    # As fileiras de uma faixa anual podem se parecer com um pomar.
+    # Exige a geometria longitudinal e preserva os blocos perenes confirmados.
+    aligned = band & (orchard | (boundary < 60))
+    grass_density = cv2.blur(grass_seed.astype("float32"), (15, 15))
+    dry_margin = margin & (cv2.blur(green, (5, 5)) < -0.03) & (grass_density < 0.90)
+    crop |= (aligned | dry_margin) & ~protected & ((native < 0.80) | (texture < 0.06))
     crop &= ~blocks
+
+    gaps = _pasture_gaps(distance, boundary, near_grass, native, light, periodic)
+    grass = ((grass & ~orchard) | (gaps & ~protected)) & ~blocks & ~crop
     for label, mask in (
         (indices["lavoura_perene"], blocks),
-        (pasture, grass & ~orchard & ~crop),
+        (pasture, grass),
         (annual, crop),
     ):
         active = (mask & inside).ravel()
