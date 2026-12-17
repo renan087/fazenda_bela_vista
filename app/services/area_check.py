@@ -2088,7 +2088,7 @@ def _locate_doubts(doubts: list[dict[str, Any]], geo: dict[str, Any], size: tupl
 
 
 def _fine_suggestions(result: dict[str, Any], shape: dict[str, Any], grid: bytes, engine: bytes, width: int, height: int,
-                      left: float, top: float, step: float, area_ha: float, factor: int) -> None:
+                      left: float, top: float, step: float, area_ha: float, factor: int, *, collect_crop_fragments: bool = False) -> None:
     """Motor 6: reúne em sugestões por classe as manchas pequenas e as bordas que o modelo leu com segurança.
 
     As sugestões comuns saem em células de 30 m, e o que sobra em 10 m soma bastante. Sem isto, ou a leitura se perderia, ou
@@ -2139,8 +2139,16 @@ def _fine_suggestions(result: dict[str, Any], shape: dict[str, Any], grid: bytes
                         seen[j] = 1
                         stack.append(j)
         hectares = area_ha * mass / total
-        if hectares >= V5_MIN_HA_BY_CLASS.get(target, MIN_HA):
-            patches.append((hectares, target, cells))
+        # Fragmentos da base agrícola podem somar hectares mesmo quando cada
+        # ilha fica abaixo da área mínima. Agrupa somente pixels com leitura segura.
+        if hectares < V5_MIN_HA_BY_CLASS.get(target, MIN_HA):
+            if not collect_crop_fragments:
+                continue
+            cells = [i for i in cells if change[i][0] == "lavoura"]
+            if not cells:
+                continue
+            hectares = area_ha * sum(math.cos(math.radians(top - (i // fw + 0.5) * fstep)) for i in cells) / total
+        patches.append((hectares, target, cells))
     patches.sort(key=lambda patch: -patch[0])
 
     # Camada 1 (Fase 2 — Segmentação direta em 10 m): manchas contínuas >= 0,65 ha com núcleo real 3×3 em 10 m (>= 30 m de

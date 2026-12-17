@@ -1049,6 +1049,7 @@ def classify_esri_scene(
     final_prob = probs
     final_prob /= np.maximum(final_prob.sum(axis=1, keepdims=True), 1e-6)
 
+    refine_crop_fragments = False
     # A repetição periódica na foto nativa complementa o tensor, que também responde a bordas isoladas.
     periodic = aux["row_periodicity"]
     possible_orchard = (
@@ -1129,6 +1130,47 @@ def classify_esri_scene(
                     final_prob[managed] *= 0.32
                     final_prob[managed, i_pas] += 0.68
 
+                    # Procura um núcleo de cultivo na imagem. Um trecho isolado
+                    # com linhas não basta para distinguir pomar de pasto manejado.
+                    crop_score = np.maximum(final_prob[:, i_lav], final_prob[:, i_per])
+                    core_radius = max(1, factor)
+                    crop_core = _box_mean((crop_score >= 0.75).reshape(fh, fw), core_radius).ravel()
+                    if not np.any(ins & (crop_core >= 0.65)):
+                        refine_crop_fragments = True
+                        # Em mosaicos de pasto e mata, resolve apenas indícios
+                        # de cultivo junto a pastagem já reconhecida na foto.
+                        near_pasture = _box_mean(managed.reshape(fh, fw), max(1, round(200 * factor / 30))).ravel()
+                        native_nearby = _box_mean(native_core.reshape(fh, fw), max(1, round(100 * factor / 30))).ravel()
+                        disputed = (mb_ann | (crop_score >= 0.30)) & ((near_pasture >= 0.08) | (native_nearby >= 0.12))
+                        protected = vis_water | vis_roof | (crop_score >= 0.90) | (
+                            np.maximum.reduce([final_prob[:, i_sil], final_prob[:, i_wat], final_prob[:, i_bld]]) >= 0.40
+                        )
+                        isolated = ins & disputed & (~protected)
+                        grass = isolated & open_light & (~cont_woody)
+                        native = isolated & (~grass) & ((native_nearby >= 0.12) | (final_prob[:, i_veg] > 0.35))
+                        for mask, target in ((grass, i_pas), (native, i_veg)):
+                            final_prob[mask] *= 0.25
+                            final_prob[mask, target] += 0.75
+                        # Nas bordas de talhão, completa os pixels agrícolas
+                        # ambíguos por votos interiores ao perímetro, ampliando a
+                        # vizinhança só onde faltam observações confiáveis.
+                        edge = ins & mb_ann & (~grass) & (~native) & (~protected)
+                        for distance_m in (50, 250):
+                            if not np.any(edge):
+                                break
+                            radius = max(1, round(distance_m * factor / 30))
+                            coverage = _box_mean(ins.reshape(fh, fw), radius).ravel()
+                            grass_voters = ins & (final_prob[:, i_pas] > 0.60)
+                            native_voters = ins & (final_prob[:, i_veg] > 0.60)
+                            grass_votes = _box_mean(grass_voters.reshape(fh, fw), radius).ravel()
+                            native_votes = _box_mean(native_voters.reshape(fh, fw), radius).ravel()
+                            clear_edge = edge & ins & (coverage > 0) & (grass_votes + native_votes >= 0.55 * coverage)
+                            native_edge = (native_votes > grass_votes) | cont_woody
+                            for target, mask in ((i_pas, clear_edge & ~native_edge), (i_veg, clear_edge & native_edge)):
+                                final_prob[mask] *= 0.3
+                                final_prob[mask, target] += 0.7
+                            edge &= ~clear_edge
+
     meta = {
         "superpixels": int(np.sum(counts_sp > 0)),
         "slic_step_px": slic_step,
@@ -1136,6 +1178,7 @@ def classify_esri_scene(
         "seed_counts": {V7_CLASSES[c]: int(np.sum(seeds[c])) for c in active},
         "chm_available": chm_avail,
         "national_model": has_nat,
+        "refine_crop_fragments": refine_crop_fragments,
     }
     return final_prob, labels, meta
 
@@ -1283,7 +1326,8 @@ def check_land_use_v7(geometry: Any, options: frozenset[str] = frozenset()) -> d
         grid, engine, no_dw, inside_30, width, height, left, top, step, area_ha, factor, evidence,
         open_orchards=True, resolve=True, trust_engine=True,
     )
-    ac._fine_suggestions(result, shape, grid, engine, width, height, left, top, step, area_ha, factor)
+    ac._fine_suggestions(result, shape, grid, engine, width, height, left, top, step, area_ha, factor,
+                         collect_crop_fragments=clf_meta["refine_crop_fragments"])
 
     source = f"{ESRI_CREDIT} · comparado com {base['name']}"
     fontes = ["esri_world_imagery"]
