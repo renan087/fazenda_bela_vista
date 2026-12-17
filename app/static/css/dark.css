@@ -11515,6 +11515,12 @@ html[data-sf-theme="dark"] .pc-mo { background: #121916; box-shadow: 0 24px 60px
 html[data-sf-theme="dark"] .pc-mh p { color: var(--pc-sub); }
 html[data-sf-theme="dark"] .pc-toast { background: #294127; color: #fff; }
 html[data-sf-theme="dark"] .pc-toast.er { background: #B42318; }
+html[data-sf-theme="dark"] .pc-sh small { color: var(--pc-sub); }
+html[data-sf-theme="dark"] .pc-sp { color: var(--pc-sub); }
+html[data-sf-theme="dark"] .pc-tp td small { color: var(--pc-sub); }
+html[data-sf-theme="dark"] .pc-cmpc>div>span { color: var(--pc-sub); }
+html[data-sf-theme="dark"] .pc-cmpc>div>small { color: var(--pc-mut); }
+html[data-sf-theme="dark"] .pc-av { background: var(--pc-amb); color: var(--pc-am); }
 /* sisgeo_certidoes.css */
 html[data-sf-theme="dark"] .ct { color: #E8EDE9; }
 html[data-sf-theme="dark"] .ct-fd { background: rgba(15,21,19,.46); }
@@ -12643,6 +12649,11 @@ html[data-sf-theme="dark"] .gi-drop.is-sobre, html[data-sf-theme="dark"] .gi-dro
 /* sisgeo_producao.css */
 html[data-sf-theme="dark"] .pr, html[data-sf-theme="dark"] .pr-ov { --pr-ink: #E8EDE9; --pr-sub: #A3ADA6; --pr-ln: #2A3530; --pr-ln2: #1A231F; --pr-soft: #1A231F; --pr-br: #4E7A3E; --pr-brh: #5A8A48; --pr-brl: #1D2A1D; --pr-ok: #7FD69B; --pr-okb: #1D2A1D; --pr-am: #F2BD5C; --pr-amb: #2A2110; --pr-er: #F4A097; --pr-erb: #2C1715; --pr-az: #8DBEF2; --pr-azb: #12202F; color: var(--pr-ink); }
 html[data-sf-theme="dark"] .pr { background: #1A231F; }
+html[data-sf-theme="dark"] .pr-ban { background: var(--pr-amb); color: var(--pr-am); }
+html[data-sf-theme="dark"] .pr-ban b { color: inherit; }
+html[data-sf-theme="dark"] .pr-nva { background: var(--pr-azb); color: var(--pr-az); }
+html[data-sf-theme="dark"] .pr-nva b { color: inherit; }
+html[data-sf-theme="dark"] .pr-nva a { color: inherit; }
 html[data-sf-theme="dark"] .pr-btn { background: #121916; color: var(--pr-ink); }
 html[data-sf-theme="dark"] .pr-btn:hover { background: var(--pr-soft); border-color: #3A4740; color: var(--pr-ink); }
 html[data-sf-theme="dark"] .pr-btn.is-primary { background: var(--pr-br); border-color: var(--pr-br); color: #fff; }

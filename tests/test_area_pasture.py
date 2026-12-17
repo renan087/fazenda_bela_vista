@@ -99,3 +99,23 @@ def test_production_uses_pasture_capacity(cap):
     db = next(cap.app.app.dependency_overrides[__import__("app.db.session", fromlist=["get_db"]).get_db]())
     ha, ua = area_production._pasture(db, 1, 1)
     assert ha == round(sum(a["ha"] for a in AREAS), 1) and 240 < ua < 255  # Marandu sugerido no pasto bom + pasto nativo
+
+
+def test_productions_of_the_year_occupy_the_pasture(cap):
+    from app.db.session import get_db
+
+    url = f"/sisgeo/clientes/{cap.client}/producao/salvar"
+    saved = cap.app.post(url, data={"csrf_token": cap.csrf, "dados": json.dumps({"ano": 2026, "forma": "cria", "quantidade": 30, "inicio": "01/01/2026", "fim": "31/12/2026"})})
+    assert saved.status_code == 200, saved.text
+    db = next(cap.app.app.dependency_overrides[get_db]())
+    c = ap.page_data(db, 1, cap.client, None, 2026)["cap"]
+    p = c["producoes"]
+    assert c["ocupa"] == "producoes" and len(p["linhas"]) == 1 and p["linhas"][0]["t"] == "Cria"
+    assert round(c["ocupado"], 1) == round(p["ua"], 1) > 0 and round(c["folga"], 1) == round(c["total"]["ano"] - p["ua"], 1)
+    assert all(g["forma"] in area_production.FORM_BY_KEY for g in c["cabe"])
+    cria = next(g for g in c["cabe"] if g["forma"] == "cria")
+    assert round(cria["ua"], 2) == round(area_production.evolve("cria", 100)["ua"] / 100, 2)  # mesma régua da Produção
+    vazio = ap.page_data(db, 1, cap.client, None, 2025)
+    assert vazio["ano"] == 2026 and 2026 in vazio["anos"]  # ano sem produção cai no atual
+    page = cap.app.get(cap.url + "?ano=2026")
+    assert page.status_code == 200

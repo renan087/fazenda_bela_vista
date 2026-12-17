@@ -19,6 +19,7 @@
     pdf: 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M12 18v-6M9 15l3 3 3-3', casa: 'M3 10.5 12 3l9 7.5V21H3zM9 21v-6h6v6',
   };
   const ic = (k, s = 18, w = 1.9) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${I[k]}"/></svg>`;
+  const pl = (n, um, varios) => `${nf(n)} ${n === 1 ? um : varios}`;
   const cap1 = (t) => String(t || '').replace(/^./, (c) => c.toUpperCase());
   const toastBox = document.querySelector('[data-pc-toast]');
   let toastT = null;
@@ -34,7 +35,7 @@
     fd.append('csrf_token', csrf);
     Object.entries(fields).forEach(([k, v]) => fd.append(k, typeof v === 'string' ? v : JSON.stringify(v)));
     try {
-      const res = await fetch(`/sisgeo/clientes/${D.client.id}/capacidade/${D.imovel}/${path}`, { method: 'POST', body: fd, credentials: 'same-origin' });
+      const res = await fetch(`/sisgeo/clientes/${D.client.id}/capacidade/${D.imovel}/${path}?ano=${D.ano}`, { method: 'POST', body: fd, credentials: 'same-origin' });
       return await res.json();
     } catch (e) {
       return { ok: false, message: 'Sem conexão agora. Confira a internet e tente de novo.' };
@@ -225,31 +226,45 @@
       <span class="pc-cpc"><span class="pc-cp"><b>${esc(D.capins[p.cap].t)}</b>${p.sug ? '<span class="pc-pi w">Sugerido</span>' : ''}</span><small>Pasto ${esc(p.est_nome)} · ${esc(p.ad_nome.toLowerCase())}</small></span>
       <span class="n"><b>${nf(p.r_ua)} UA</b><small>${nf(p.r_ano, 2)} UA/ha</small></span>${ic('dir', 16, 2.2)}</button>`).join('')}</section>`;
   const tabReb = (C) => {
-    const R = C.rebanho;
+    const R = C.rebanho, P = C.producoes;
     const link = `/sisgeo/clientes/${D.client.id}/semoventes?de=cliente`;
-    if (!R.linhas.length) return `<div class="pc-vz">${ic('boi', 30, 1.8)}<b>Nenhum animal neste imóvel</b><span>Cadastre os animais na relação de semoventes, ligados a ${esc(C.imovel.nome)}.</span><a class="pc-btn" href="${link}">Abrir a relação</a></div>`;
-    return `<p class="pc-nota">${ic('boi', 16, 2)}<span>Da relação de semoventes. A UA de cada categoria é o peso médio de referência ÷ 450 kg. <a href="${link}">Abrir a relação</a></span></p>
-      <section class="pc-cd" style="overflow:hidden"><table class="pc-tb"><thead><tr><th>Categoria</th><th class="n">Peso médio</th><th class="n">Cabeças</th><th class="n">UA cada</th><th class="n">UA total</th></tr></thead>
-      <tbody>${R.linhas.map((h) => `<tr><td><b>${esc(h.t)}</b></td><td class="n">${nf(h.kg)} kg</td><td class="n">${nf(h.q)}</td><td class="n">${nf(h.ua, 2)}</td><td class="n"><b>${nf(h.tot, 2)}</b></td></tr>`).join('')}</tbody>
-      <tfoot><tr><td>Total</td><td></td><td class="n">${nf(R.cabecas)}</td><td></td><td class="n">${nf(R.ua, 1)} UA</td></tr></tfoot></table></section>`;
+    const prodLink = `/sisgeo/clientes/${D.client.id}/producao`;
+    const cad = R.linhas.length
+      ? `<section class="pc-cd" style="overflow:hidden"><div class="pc-sh"><h3>Cadastro de semoventes</h3><a href="${link}">Abrir a relação</a></div>
+        <table class="pc-tb"><thead><tr><th>Categoria</th><th class="n">Peso médio</th><th class="n">Cabeças</th><th class="n">UA cada</th><th class="n">UA total</th></tr></thead>
+        <tbody>${R.linhas.map((h) => `<tr><td><b>${esc(h.t)}</b></td><td class="n">${nf(h.kg)} kg</td><td class="n">${nf(h.q)}</td><td class="n">${nf(h.ua, 2)}</td><td class="n"><b>${nf(h.tot, 2)}</b></td></tr>`).join('')}</tbody>
+        <tfoot><tr><td>Total</td><td></td><td class="n">${nf(R.cabecas)}</td><td></td><td class="n">${nf(R.ua, 1)} UA</td></tr></tfoot></table></section>`
+      : `<section class="pc-cd"><div class="pc-sh"><h3>Cadastro de semoventes</h3><a href="${link}">Abrir a relação</a></div><p class="pc-sp">Nenhum animal cadastrado neste imóvel.</p></section>`;
+    if (!P.linhas.length) {
+      return `<p class="pc-nota">${ic('boi', 16, 2)}<span>Nenhuma produção de ${P.ano} usa este imóvel, então a conta usa o cadastro de semoventes. <a href="${prodLink}">Abrir a produção</a></span></p>${cad}`;
+    }
+    const dif = P.ua - R.ua;
+    const cmp = Math.abs(dif) >= 1 ? `<p class="pc-av">${ic('alerta', 16, 2)}<span>${dif > 0
+      ? `O cadastro tem <b>${nf(dif)} UA a menos</b> que as produções de ${P.ano}. Numa produção prevista é normal: o rebanho ainda vai nascer ou ser comprado.`
+      : `O cadastro tem <b>${nf(-dif)} UA a mais</b> que as produções de ${P.ano}: há animais neste imóvel fora das produções.`} A conta do pasto usa as produções.</span></p>` : '';
+    return `<p class="pc-nota">${ic('boi', 16, 2)}<span>Quem ocupa o pasto são as produções de ${P.ano} deste imóvel. O cadastro de semoventes fica embaixo para comparar.</span></p>
+      <section class="pc-cd" style="overflow:hidden"><div class="pc-sh"><h3>Produções de ${P.ano} neste imóvel</h3><small>UA = peso ÷ 450 kg, pelo modelo de cada produção</small></div>
+        <table class="pc-tb pc-tp"><thead><tr><th>Produção</th><th>Planilha</th><th class="n">Cabeças</th><th class="n">Área</th><th class="n">UA</th><th></th></tr></thead>
+        <tbody>${P.linhas.map((x) => `<tr><td><b>${esc(x.t)}</b><small>${nf(x.qtd)} ${esc(x.qtd === 1 ? x.un : x.uns)}${x.outros.length ? ' · também usa ' + esc(x.outros.join(' e ')) : ''}</small></td><td>${esc(x.planilha)}</td><td class="n">${nf(x.cab)}</td><td class="n">${nf(x.ha, 1)} ha</td><td class="n"><b>${nf(x.ua, 1)}</b></td><td class="n"><a class="pc-btn sm" href="${prodLink}/${x.id}">Abrir${ic('dir', 14, 2.2)}</a></td></tr>`).join('')}</tbody>
+        <tfoot><tr><td>Total de ${P.ano}</td><td></td><td class="n">${nf(P.cabecas)}</td><td class="n">${nf(P.ha, 1)} ha</td><td class="n">${nf(P.ua, 1)} UA</td><td></td></tr></tfoot></table></section>
+      <section class="pc-cd"><div class="pc-sh"><h3>Comparar com o cadastro</h3><a href="${link}">Abrir a relação</a></div>
+        <div class="pc-cmpc"><div><span>No cadastro</span><b>${pl(R.cabecas, 'cabeça', 'cabeças')}</b><small>${nf(R.ua)} UA pelo peso de referência</small></div><div><span>Nas produções</span><b>${pl(P.cabecas, 'cabeça', 'cabeças')}</b><small>${nf(P.ua)} UA</small></div>${cmp ? `<div>${cmp}</div>` : ''}</div></section>`;
   };
   const tabCabe = (C) => {
-    const F = C.cabe[fase];
-    const short = C.falta_seca > 0;
-    const meses = Math.round(C.ctx.seca / 30.4);
-    const ano = F.fora ? 'Fora do pasto' : F.ano > 0 ? `+${nf(F.ano)} ${F.us}` : 'Não cabe';
+    const F = C.cabe[fase], P = C.producoes;
+    const ano = F.fora ? 'Fora do pasto' : F.ano > 0 ? `+${nf(F.ano)} ${F.ano === 1 ? F.u : F.us}` : 'Não cabe';
     const anoS = F.fora ? 'O gado come no cocho' : F.ano > 0 ? `Folga de ${nf(C.folga)} UA no ano` : 'O pasto já está cheio no ano';
-    const se = F.fora ? '—' : F.seca > 0 ? `+${nf(F.seca)} ${F.us}` : `Faltam ${nf(Math.max(0, C.falta_seca))} UA`;
-    const seS = F.fora ? 'Não entra na conta' : F.seca > 0 ? 'Sem comida guardada' : 'Guarde comida antes de aumentar';
-    return `<div class="pc-g2"><section class="pc-cd pc-bx"><h3>Forma de exploração</h3><p>Cada animal novo vem com o rebanho que ele gera.</p>
+    const nova = `/sisgeo/clientes/${D.client.id}/producao?nova=1&forma=${F.forma}&ano=${D.ano}&imovel=${D.imovel}${!F.fora && F.ano > 0 ? '&n=' + F.ano : ''}`;
+    const desc = C.ocupa === 'producoes' ? `Já descontamos ${P.linhas.length === 1 ? 'a produção' : 'as ' + P.linhas.length + ' produções'} de ${P.ano} deste imóvel (${nf(P.ua)} UA).` : `Nenhuma produção de ${P.ano} usa este imóvel: descontamos o cadastro de semoventes (${nf(C.rebanho.ua)} UA).`;
+    return `<p class="pc-nota">${ic('info', 16, 2)}<span>${desc}</span></p>
+      <div class="pc-g2"><section class="pc-cd pc-bx"><h3>Forma de exploração</h3><p>Cada animal novo vem com o rebanho que ele gera.</p>
       <div class="pc-cat" role="radiogroup" aria-label="Forma de exploração" style="max-height:none">${C.cabe.map((x, i) => `<button type="button" role="radio" aria-checked="${fase === i}" class="pc-co ${fase === i ? 'on' : ''}" data-fase="${i}"><span class="rd"></span>
         <span><span>${esc(x.t)}</span><small>Vende ${esc(x.vende)}</small></span><b>${x.fora ? '0' : nf(x.ua, 2)}<small>UA por ${esc(x.u)}</small></b></button>`).join('')}</div></section>
       <section class="pc-cd pc-bx"><h3>${esc(F.t)}</h3><p>Informar ${esc(F.informar)}.</p>
-        <div class="pc-big"><div><span>No ano</span><b>${ano}</b><small>${anoS}</small></div><div class="${F.fora || F.seca > 0 ? '' : 'w'}"><span>Na seca</span><b>${se}</b><small>${seS}</small></div></div>
-        ${short && !F.fora ? `<p class="pc-nt">${ic('info', 14, 2)}<span>Para os ${meses} meses de seca, cerca de ${nf(C.silagem_t)} t de silagem de milho cobrem o que falta hoje. Vedar pasto nas águas também ajuda.</span></p>` : ''}
+        <div class="pc-big one"><div class="${F.fora || F.ano > 0 ? '' : 'w'}"><span>No ano</span><b>${ano}</b><small>${anoS}</small></div></div>
         <div><p class="pc-lb" style="margin-bottom:4px">Cada ${esc(F.u)} a mais soma ${nf(F.ua, 2)} UA</p>
           <div class="pc-cmp">${F.comp.map((c) => `<div><span>${esc(c.t)}</span><span>${nf(c.q, 2)} × ${nf(c.ua, 2)}</span><b>${nf(c.tot, 2)}</b></div>`).join('')}</div></div>
-        <p class="pc-ixr">${F.u === 'matriz' ? 'Natalidade 80% · reposição 22% · 1 touro para 33 vacas' : 'Uma lotação por vez, sem sobrepor lotes'}</p></section></div>`;
+        <div class="pc-ixr"><span>Abre a nova produção com esta forma${!F.fora && F.ano > 0 ? ' e a quantidade que cabe no ano' : ''}.</span><a class="pc-btn is-primary" href="${nova}">${ic('mais', 16, 2.2)}Criar produção</a></div></section></div>`;
   };
   const tabCalc = (C) => {
     const ctx = C.ctx, cl = C.clima, T = C.tetos;
@@ -279,8 +294,9 @@
     }
     const C = D.cap;
     const cl = C.clima;
-    const sub = C.tem ? [C.imovel.mun, C.analise.data ? 'pastos da análise de ' + C.analise.data : '', cl.tem ? `chuva de ${nf(cl.chuva)} mm e seca de ${Math.round(C.ctx.seca / 30.4)} meses` : 'sem a chuva do imóvel'].filter(Boolean).join(' · ') : C.imovel.mun;
-    const head = `<div class="pc-head"><div><h1>Capacidade dos pastos</h1><p>${esc(sub)}</p></div><div class="pc-ha">${sel}${C.tem ? `<a class="pc-btn" href="/sisgeo/clientes/${D.client.id}/capacidade/${D.imovel}/laudo.pdf">${ic('pdf', 17, 2)}Laudo em PDF</a>` : ''}</div></div>`;
+    const sub = C.tem ? [C.imovel.mun, C.analise.data ? 'pastos da análise de ' + C.analise.data : '', cl.tem ? `chuva de ${nf(cl.chuva)} mm` : 'sem a chuva do imóvel'].filter(Boolean).join(' · ') : C.imovel.mun;
+    const anoSel = `<label class="pc-sel pc-ano"><span class="pc-sr-only">Ano</span><select class="pc-in" data-ano>${(D.anos || [D.ano]).map((a) => `<option value="${a}" ${a === D.ano ? 'selected' : ''}>Ano ${a}</option>`).join('')}</select>${ic('baixo', 18, 2.2)}</label>`;
+    const head = `<div class="pc-head"><div><h1>Capacidade dos pastos</h1><p>${esc(sub)}</p></div><div class="pc-ha">${C.tem ? anoSel : ''}${sel}${C.tem ? `<a class="pc-btn" href="/sisgeo/clientes/${D.client.id}/capacidade/${D.imovel}/laudo.pdf">${ic('pdf', 17, 2)}Laudo em PDF</a>` : ''}</div></div>`;
     if (!C.tem) {
       const semPasto = C.analise.tem;
       root.innerHTML = `<div class="pc-pg">${head}<section class="pc-cd"><div class="pc-vz">${ic('mapa', 30, 1.8)}<b>${semPasto ? 'A análise não achou pasto neste imóvel' : 'Este imóvel ainda não tem análise de uso do solo'}</b>
@@ -290,16 +306,16 @@
       return;
     }
     const t = C.total, R = C.rebanho;
-    const short = C.falta_seca;
-    const tabs = [['pastos', 'Pastos', C.pastos.length], ['reb', 'Rebanho', R.cabecas], ['cabe', 'Quanto ainda cabe', 0], ['calc', 'Como calculamos', 0]];
+    const P = C.producoes, porProd = C.ocupa === 'producoes';
+    const tabs = [['pastos', 'Pastos', C.pastos.length], ['reb', 'Rebanho', porProd ? P.linhas.length : R.cabecas], ['cabe', 'Quanto ainda cabe', 0], ['calc', 'Como calculamos', 0]];
     const body = { pastos: tabPastos, reb: tabReb, cabe: tabCabe, calc: tabCalc }[aba] || tabPastos;
     root.innerHTML = `<div class="pc-pg">${head}
       <section class="pc-cd pc-hero" aria-label="Resumo">
         <div class="pc-hl"><span>No ano, o pasto sustenta</span><b>${nf(t.ano)} <small>UA</small></b><p>${nf(t.uaha, 2)} UA/ha em ${nf(t.area, 1)} ha de pasto</p></div>
         <div class="pc-h3">
-          <div class="${short > 0 ? 'w' : 'k'}"><span>Na seca</span><b>${nf(t.se)} UA</b><small>${R.ua ? (short > 0 ? 'Faltam ' + nf(short) + ' UA' : 'Sobram ' + nf(-short) + ' UA') : 'Sem rebanho declarado'}</small></div>
-          <div class="${C.folga < 0 ? 'w' : 'k'}"><span>Rebanho hoje</span><b>${nf(R.ua)} UA</b><small>${C.folga < 0 ? 'Passa ' + nf(-C.folga) + ' UA do ano' : 'Folga de ' + nf(C.folga) + ' UA'}</small></div>
-          <div><span>Nas águas</span><b>${nf(t.ag)} UA</b><small>${Math.round(C.ctx.aguas / 30.4)} meses do ano</small></div>
+          <div class="${C.folga < 0 ? 'w' : ''}"><span>${porProd ? 'Produções de ' + P.ano : 'Rebanho do cadastro'}</span><b>${nf(C.ocupado)} UA</b><small>${C.folga < 0 ? 'Passa ' + nf(-C.folga) + ' UA da capacidade' : porProd ? pl(P.linhas.length, 'produção', 'produções') + ' neste imóvel' : 'Nenhuma produção de ' + P.ano}</small></div>
+          <div class="${C.folga < 0 ? 'w' : 'k'}"><span>Ainda cabe</span><b>${nf(Math.max(0, C.folga))} UA</b><small>${C.folga < 0 ? 'O pasto está cheio' : 'sem passar da capacidade'}</small></div>
+          <div><span>Pasto</span><b>${nf(t.area, 1)} ha</b><small>da análise de uso do solo</small></div>
         </div></section>
       <div class="pc-tabs" role="tablist">${tabs.map(([k, n, c]) => `<button type="button" role="tab" aria-selected="${aba === k}" class="${aba === k ? 'on' : ''}" data-aba="${k}">${n}${c > 0 ? `<i>${nf(c)}</i>` : ''}</button>`).join('')}</div>
       <div class="pc-tv">${body(C)}</div></div>`;
@@ -327,6 +343,9 @@
   const bindHead = () => {
     root.querySelector('[data-imovel]')?.addEventListener('change', (e) => {
       const u = new URL(location.href); u.searchParams.set('imovel', e.target.value); location.href = u.toString();
+    });
+    root.querySelector('[data-ano]')?.addEventListener('change', (e) => {
+      const u = new URL(location.href); u.searchParams.set('ano', e.target.value); u.searchParams.set('imovel', D.imovel); location.href = u.toString();
     });
   };
   draw();

@@ -518,6 +518,17 @@ def _pasture(db: Session, scope: Any, prop_id: int) -> tuple[float | None, float
     return area_pasture.property_capacity(db, scope, prop_id)
 
 
+def _pasture_extensive(db: Session, scope: Any, prop_id: int) -> bool:
+    """O pasto do imóvel está como extensivo e sem nenhum pasto adubado ou irrigado."""
+    from app.services import area_pasture
+
+    try:
+        prof = area_pasture.property_profile(db, scope, prop_id)
+    except Exception:
+        return False
+    return bool(prof) and prof["sis"] == "ext" and not prof["adubado"]
+
+
 def _client_properties(db: Session, scope: Any, client: AreaClient) -> list:
     from app.services.area_cessions import usable_property_ids
 
@@ -679,6 +690,10 @@ def simulate(db: Session, scope: Any, client_id: Any, data: dict, production_id:
                              "max_n": int(n * free_total / need + 1e-9) if need > 0 else None}
     for i in imoveis:
         i["cheio"] = i["on"] and short_ua > 0.01 and i["livre_ua"] > 0 and i["ua"] >= i["livre_ua"] - 0.01
+    # alta tecnologia em pasto extensivo e sem adubo: o nível não muda a lotação, então avisa para ajustar os pastos
+    out["nivel_pasto"] = []
+    if lv == "a" and not conf:
+        out["nivel_pasto"] = [i["t"] for i in on_rows if not i["sem_analise"] and _pasture_extensive(db, scope, i["id"])]
 
     if not ev:
         return out
@@ -846,13 +861,31 @@ def overview(db: Session, scope: Any, client_id: Any) -> dict:
     year_now = today().year
     now_items = [s for s in items if s["ano"] == year_now]
     props = _client_properties(db, scope, client)
-    cap = 0.0
-    for p in props:
-        cap += _pasture(db, scope, p.id)[1]
+    caps = {p.id: _pasture(db, scope, p.id) for p in props}
+    cap = sum(c[1] for c in caps.values())
+    # o pasto pode ter mudado depois que a produção foi gravada: confere o ano atual e os seguintes
+    over = []
+    names = {p.id: p.name for p in props}
+    for year, lst in by_year.items():
+        if year < year_now:
+            continue
+        use: dict[int, float] = {}
+        for p, _s in lst:
+            for pl in p.places or []:
+                if pl.get("id") in caps:
+                    use[pl["id"]] = use.get(pl["id"], 0.0) + _n(pl.get("ua"))
+        for pid, u in use.items():
+            ha, c = caps[pid]
+            if ha is not None and u > c + 0.5:
+                over.append({"ano": year, "imovel": names.get(pid, "Imóvel"), "id": pid, "uso": u, "cap": c})
+                for p, s in lst:
+                    if any(pl.get("id") == pid for pl in p.places or []):
+                        s["nao_cabe"] = True
     use = sum(s["ua"] for s in now_items)
     return {"client": {"id": client.id, "name": client.name}, "items": items, "ano_atual": year_now,
             "resumo": {"cap": cap, "uso": use, "n_ano": len(now_items), "liquida_ano": sum(s["liquida"] for s in now_items),
-                       "avisos": sum(1 for s in now_items if s.get("falta_unidade") or s.get("sem_pasto"))},
+                       "avisos": sum(1 for s in now_items if s.get("falta_unidade") or s.get("sem_pasto") or s.get("nao_cabe"))},
+            "nao_cabe": over,
             "cadastro_bovinos": sum(cad_total.values())}
 
 

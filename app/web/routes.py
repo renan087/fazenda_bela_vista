@@ -28862,7 +28862,7 @@ def area_pasture_page(
     from app.services import area_pasture, area_records
 
     try:
-        data = area_pasture.page_data(db, _area_scope(user), client_id, imovel or None)
+        data = area_pasture.page_data(db, _area_scope(user), client_id, imovel or None, request.query_params.get("ano"))
     except area_records.AreaRecordError:
         return _redirect("/sisgeo/clientes")
     return templates.TemplateResponse(
@@ -28872,7 +28872,7 @@ def area_pasture_page(
     )
 
 
-def _area_pasture_json(db: Session, user: User, client_id: int, imovel: int, action, message: str) -> JSONResponse:
+def _area_pasture_json(db: Session, user: User, client_id: int, imovel: int, year, action, message: str) -> JSONResponse:
     from app.services import area_analysis, area_pasture, area_records
 
     denied = _area_analysis_denied(user)
@@ -28882,7 +28882,7 @@ def _area_pasture_json(db: Session, user: User, client_id: int, imovel: int, act
     try:
         action(scope)
         db.commit()
-        data = area_pasture.page_data(db, scope, client_id, imovel)
+        data = area_pasture.page_data(db, scope, client_id, imovel, year)
     except (area_records.AreaRecordError, area_analysis.AreaAnalysisError) as exc:
         db.rollback()
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
@@ -28899,7 +28899,7 @@ def area_pasture_save(request: Request, client_id: int, imovel: int, csrf_token:
     validate_csrf(request, csrf_token)
     from app.services import area_livestock, area_pasture
 
-    return _area_pasture_json(db, user, client_id, imovel, lambda scope: area_pasture.save_pasture(db, scope, client_id, imovel, area_livestock.parse_payload(dados), user.email or ""),
+    return _area_pasture_json(db, user, client_id, imovel, request.query_params.get("ano"), lambda scope: area_pasture.save_pasture(db, scope, client_id, imovel, area_livestock.parse_payload(dados), user.email or ""),
                               "Pasto salvo. O total foi refeito.")
 
 
@@ -28909,7 +28909,7 @@ def area_pasture_confirm(request: Request, client_id: int, imovel: int, csrf_tok
     validate_csrf(request, csrf_token)
     from app.services import area_pasture
 
-    return _area_pasture_json(db, user, client_id, imovel, lambda scope: area_pasture.confirm_pasture(db, scope, client_id, imovel, pasto, user.email or ""), "Capim confirmado.")
+    return _area_pasture_json(db, user, client_id, imovel, request.query_params.get("ano"), lambda scope: area_pasture.confirm_pasture(db, scope, client_id, imovel, pasto, user.email or ""), "Capim confirmado.")
 
 
 @router.post("/sisgeo/clientes/{client_id}/capacidade/{imovel}/calculo")
@@ -28918,7 +28918,7 @@ def area_pasture_settings(request: Request, client_id: int, imovel: int, csrf_to
     validate_csrf(request, csrf_token)
     from app.services import area_livestock, area_pasture
 
-    return _area_pasture_json(db, user, client_id, imovel, lambda scope: area_pasture.save_settings(db, scope, client_id, imovel, area_livestock.parse_payload(dados), user.email or ""),
+    return _area_pasture_json(db, user, client_id, imovel, request.query_params.get("ano"), lambda scope: area_pasture.save_settings(db, scope, client_id, imovel, area_livestock.parse_payload(dados), user.email or ""),
                               "Cálculo atualizado.")
 
 
@@ -28928,7 +28928,7 @@ def area_pasture_ceilings(request: Request, client_id: int, imovel: int, csrf_to
     validate_csrf(request, csrf_token)
     from app.services import area_livestock, area_pasture
 
-    return _area_pasture_json(db, user, client_id, imovel, lambda scope: area_pasture.save_ceilings(db, scope, area_livestock.parse_payload(dados), user.email or ""),
+    return _area_pasture_json(db, user, client_id, imovel, request.query_params.get("ano"), lambda scope: area_pasture.save_ceilings(db, scope, area_livestock.parse_payload(dados), user.email or ""),
                               "Teto da região salvo. Vale para todos os imóveis.")
 
 
@@ -28938,7 +28938,7 @@ def area_pasture_climate(request: Request, client_id: int, imovel: int, csrf_tok
     validate_csrf(request, csrf_token)
     from app.services import area_pasture
 
-    return _area_pasture_json(db, user, client_id, imovel, lambda scope: area_pasture.fetch_climate(db, scope, client_id, imovel), "Chuva do imóvel atualizada.")
+    return _area_pasture_json(db, user, client_id, imovel, request.query_params.get("ano"), lambda scope: area_pasture.fetch_climate(db, scope, client_id, imovel), "Chuva do imóvel atualizada.")
 
 
 @router.get("/sisgeo/clientes/{client_id}/capacidade/{imovel}/laudo.pdf")

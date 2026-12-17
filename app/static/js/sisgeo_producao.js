@@ -245,7 +245,8 @@
           <label class="pr-ha"><span>Área</span><span class="pr-hw"><input class="pr-in" data-ha="${v.id}" inputmode="numeric" value="${v.on && !v.sem_analise && !conf ? nf(v.ha, 2) : ''}" ${v.on && !v.sem_analise && !conf ? '' : 'disabled'} aria-label="Área usada em hectares em ${esc(v.t)}"><em>ha</em></span>${v.sugerido ? '<span class="pr-sug">Sugerido</span>' : ''}</label></div>`;
       }).join('');
       const r = sim.imoveis_resumo;
-      return `<div class="pr-im">${rows}</div>${conf ? "" : areaBox(r, formOf(S.forma), sim)}`;
+      const nvp = (sim.nivel_pasto || []).length ? `<p class="pr-nva">${ic('info', 16, 2)}<span><b>A planilha é de alta tecnologia, mas o pasto ${sim.nivel_pasto.length === 1 ? 'da ' + esc(sim.nivel_pasto[0]) + ' está' : 'de ' + esc(sim.nivel_pasto.join(' e ')) + ' estão'} como extensivo e sem adubação.</b> A planilha já conta o custo do suplemento. Se o produtor também aduba o pasto ou faz pastejo rotacionado, ajuste na Capacidade dos pastos: a lotação sobe. O nível da planilha não muda a lotação sozinho.<br><a href="/sisgeo/clientes/${cid}/capacidade">Ajustar os pastos do imóvel</a></span></p>` : '';
+      return `<div class="pr-im">${rows}</div>${conf ? "" : areaBox(r, formOf(S.forma), sim)}${nvp}`;
     };
     // quanto de pasto a produção precisa x o que os imóveis marcados têm livre
     const areaBox = (r, f, sim) => {
@@ -396,13 +397,20 @@
         set({ imoveis: cur() });
       }
     };
-    const open = (prod) => {
+    const open = (prod, pre) => {
       const atual = anoAtual();
       if (prod) {
         S = { id: prod.id, ano: prod.ano, ini: prod.inicio, fim: prod.fim, forma: prod.forma, n: prod.quantidade, nTocado: true, imoveis: prod.imoveis, digitado: {}, passo: 1, nv: prod.nivel || 'm', mo: prod.mao_obra || 'fam', ...fromForm(prod.forma) };
         (prod.imoveis || []).forEach((v) => { if (v.ha != null) S.digitado[v.id] = v.ha; });
       } else {
         S = { id: null, ano: atual, ini: `01/01/${atual}`, fim: `31/12/${atual}`, atv: 'corte', fs: 'cre', sx: 'm', lc: 'pasto', forma: 'cc', n: formOf('cc').qtd, nTocado: false, imoveis: null, digitado: {}, passo: 1, nv: 'm', mo: 'fam' };
+        // vindo de "Quanto ainda cabe" na Capacidade dos pastos: forma, quantidade, ano e imóvel já escolhidos
+        if (pre && pre.forma && formOf(pre.forma)) {
+          Object.assign(S, fromForm(pre.forma), { forma: pre.forma, n: formOf(pre.forma).qtd });
+          if (pre.n > 0) Object.assign(S, { n: pre.n, nTocado: true });
+          if (pre.ano && D.wizard.anos.includes(pre.ano)) Object.assign(S, { ano: pre.ano, ini: `01/01/${pre.ano}`, fim: `31/12/${pre.ano}` });
+          if (pre.imovel) S.imoveis = [{ id: pre.imovel, ha: null }];
+        }
       }
       sim = null;
       m = openModal('', 'wz');
@@ -424,6 +432,7 @@
       const pills = [];
       if (s.fora_do_pasto) pills.push('<span class="pr-pi">Fora do pasto</span>');
       else if (s.sem_pasto) pills.push('<span class="pr-pi w">Sem pasto marcado</span>');
+      else if (s.nao_cabe) pills.push('<span class="pr-pi r">Não cabe mais nos pastos</span>');
       else pills.push('<span class="pr-pi">Usa ' + nf(s.ua) + ' UA</span>');
       pills.push(s.falta_unidade ? `<span class="pr-pi w">Faltam ${pl(s.falta_unidade, s.unidade, s.unidades)}</span>` : '<span class="pr-pi">Cadastro confere</span>');
       if (s.faltam.length) pills.push('<span class="pr-pi w">Falta preço</span>');
@@ -436,6 +445,7 @@
       <div class="pr-head"><div><h1>Produção agropecuária</h1><p>O que o cliente produz em cada ano. A receita é calculada sozinha pelas planilhas de custo e receita.</p></div>
         <button type="button" class="pr-btn is-primary" data-nova>${ic('mais', 18, 2.2)}Nova produção</button></div>
       <nav class="pr-tabs" aria-label="Tipo de produção"><span class="on" aria-current="page">${ic('boi', 17)}Pecuária</span><span class="off">${ic('broto', 17)}Agricultura<u>Em breve</u></span></nav>
+      ${(D.nao_cabe || []).map((o) => `<div class="pr-ban" role="status">${ic('alerta', 18, 2)}<span><b>O pasto da ${esc(o.imovel)} sustenta ${nf(o.cap)} UA, mas as produções de ${o.ano} usam ${nf(o.uso)} UA.</b> Os pastos mudaram depois que as produções foram gravadas. Diminua a quantidade, marque outro imóvel ou confira os pastos.</span><a class="pr-btn" href="/sisgeo/clientes/${cid}/capacidade?imovel=${o.id}&ano=${o.ano}">Ver os pastos</a></div>`).join('')}
       ${D.items.length ? `<div class="pr-kpis">
         <div><small>Pastos do cliente · ${D.ano_atual}</small><b>${rz.cap ? nf(rz.uso) + ' de ' + nf(rz.cap) + ' UA' : 'Sem análise'}</b>${rz.cap ? `<span class="pr-ga" aria-hidden="true"><i class="${rz.uso > rz.cap ? 'w' : ''}" style="width:${pct}%"></i></span><span>As produções de ${D.ano_atual} usam ${nf(pct)}% do pasto</span>` : '<span>Faça a análise de uso do solo dos imóveis</span>'}</div>
         <div><small>Produções de ${D.ano_atual}</small><b>${nf(rz.n_ano)}</b><span>${pl(D.items.length, 'produção', 'produções')} no total</span></div>
@@ -445,7 +455,11 @@
       <div class="pr-list">${items}</div>` : `<div class="pr-vz big">${ic('boi', 34, 1.6)}<b>Nenhuma produção cadastrada</b><span>Cadastre a produção de cada ano: a forma de exploração, quantos animais e em quais imóveis. A receita sai sozinha.</span><button type="button" class="pr-btn is-primary" data-nova>${ic('mais', 18, 2.2)}Nova produção</button></div>`}
     </div>`;
     root.querySelectorAll('[data-nova]').forEach((b) => b.addEventListener('click', () => W.open(null)));
-    if (new URLSearchParams(location.search).get('nova') === '1') W.open(null);
+    const qs = new URLSearchParams(location.search);
+    if (qs.get('nova') === '1') {
+      W.open(null, { forma: qs.get('forma'), n: parseInt(qs.get('n') || '0', 10), ano: parseInt(qs.get('ano') || '0', 10), imovel: parseInt(qs.get('imovel') || '0', 10) });
+      history.replaceState(null, '', location.pathname); // fechar e recarregar não reabre
+    }
   };
 
   // ------------------------------------------------------------------ página de uma produção

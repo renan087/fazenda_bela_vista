@@ -266,17 +266,62 @@ def _herd(db: Session, scope: Any, client: AreaClient | None, prop: AreaProperty
     return out
 
 
+# forma de exploração da Produção agropecuária para cada linha de "Quanto ainda cabe"
+GROWTH_FORM = {"Cria": "cria", "Recria": "rec", "Engorda": "eng", "Cria e recria": "cr", "Recria e engorda": "re",
+               "Cria, recria e engorda": "cc", "Engorda em confinamento": "conf", "Leite": "leite", "Produção de reprodutores": "repr"}
+
+
 def _growth(free_year: float, free_dry: float) -> list[dict]:
+    """Quanto ainda cabe por forma. A UA por unidade vem da evolução do rebanho da Produção (a mesma régua nas duas telas)."""
+    from app.services import area_production as ap
+
     out = []
     for t, sells, unit, units, inform, comp, conf in GROWTH:
-        per = max(sum(q * ua_of(kg) for _, q, kg in comp), 0.01)
-        out.append({"t": t, "vende": sells, "u": unit, "us": units, "informar": inform, "fora": conf,
-                    "ua": 0.0 if conf else round(per, 2), "comp": [{"t": n, "q": q, "ua": ua_of(kg), "tot": round(q * ua_of(kg), 2)} for n, q, kg in comp],
+        key = GROWTH_FORM[t]
+        rows = [(n, q, kg) for n, q, kg in comp]
+        if not conf and key in ap.FORM_BY_KEY:
+            ev = ap.evolve(key, 100)
+            rows = [(c["t"], c["q"] / 100, c["kg"]) for c in ev["cats"] if c["q"] > 0]
+        per = max(sum(q * ua_of(kg) for _, q, kg in rows), 0.01)
+        out.append({"t": t, "forma": key, "vende": sells, "u": unit, "us": units, "informar": inform, "fora": conf,
+                    "ua": 0.0 if conf else round(per, 2), "comp": [{"t": n, "q": q, "ua": ua_of(kg), "tot": round(q * ua_of(kg), 2)} for n, q, kg in rows],
                     "ano": 0 if conf else max(0, math.floor(free_year / per + 1e-9)), "seca": 0 if conf else max(0, math.floor(free_dry / per + 1e-9))})
     return out
 
 
-def compute(db: Session, scope: Any, prop: AreaProperty, client: AreaClient | None = None) -> dict:
+def _productions(db: Session, scope: Any, client: AreaClient, prop: AreaProperty, year: int) -> list[dict]:
+    """As produções do ano que usam o pasto deste imóvel, com a parte que fica aqui (área e UA gravadas na produção)."""
+    from app.models.area_production import AreaProduction
+    from app.services import area_production as ap
+
+    sheet = ap.sheet_data(db, scope)
+    rows = (_org_filter(db.query(AreaProduction), AreaProduction, _org(scope))
+            .filter(AreaProduction.client_id == client.id, AreaProduction.year == year).order_by(AreaProduction.id).all())
+    out = []
+    for p in rows:
+        form = ap.FORM_BY_KEY.get(p.form)
+        place = next((x for x in p.places or [] if str(x.get("id")) == str(prop.id)), None)
+        if form is None or form.place == "conf" or place is None:
+            continue
+        model, mo = ap.prod_model(p, sheet)
+        ev = ap.evolve(p.form, p.quantity, model)
+        total = sum(ap._n(x.get("ua")) for x in p.places or []) or 1.0
+        here = ap._n(place.get("ua"))
+        out.append({"id": p.id, "t": form.title, "planilha": ap.model_short(model, mo), "qtd": p.quantity, "un": form.unit, "uns": form.units,
+                    "cab": round(ev["heads"] * here / total), "ha": ap._n(place.get("ha")), "ua": here,
+                    "outros": [x.get("name") or "outro imóvel" for x in p.places or [] if str(x.get("id")) != str(prop.id)]})
+    return out
+
+
+def _production_years(db: Session, scope: Any, client: AreaClient) -> list[int]:
+    from app.models.area_production import AreaProduction
+
+    years = {y for (y,) in _org_filter(db.query(AreaProduction.year), AreaProduction, _org(scope)).filter(AreaProduction.client_id == client.id).distinct()}
+    years.add(date.today().year)
+    return sorted(years, reverse=True)
+
+
+def compute(db: Session, scope: Any, prop: AreaProperty, client: AreaClient | None = None, year: int | None = None) -> dict:
     """Tudo da capacidade de um imóvel: pastos, totais, rebanho declarado e quanto ainda cabe."""
     row = _row(db, scope, prop.id)
     setup = (row.data if row else None) or {}
@@ -298,8 +343,13 @@ def compute(db: Session, scope: Any, prop: AreaProperty, client: AreaClient | No
     herd = _herd(db, scope, client, prop)
     herd_ua = round(sum(h["tot"] for h in herd), 2)
     heads = sum(h["q"] for h in herd)
-    spare = ua_year - herd_ua
-    short = herd_ua - ua_dry
+    # quem ocupa o pasto: as produções do ano; sem produção, o cadastro de semoventes
+    year = year or date.today().year
+    prods = _productions(db, scope, client, prop, year) if client is not None else []
+    prod_ua = round(sum(p["ua"] for p in prods), 2)
+    used = prod_ua if prods else herd_ua
+    spare = ua_year - used
+    short = used - ua_dry
     silage = round(max(0.0, short) * ctx["seca"] * UA_KG * ctx["pc"] / SILAGE_DM / 1000 / 10) * 10
     return {
         "imovel": {"id": prop.id, "nome": prop.name, "mun": prop.location or "", "cliente_id": prop.client_id},
@@ -307,8 +357,10 @@ def compute(db: Session, scope: Any, prop: AreaProperty, client: AreaClient | No
                                           "vencida": bool(summary.get("vencida"))},
         "clima": climate, "ctx": ctx, "tetos": ceil, "pastos": pastos,
         "total": {"area": area, "ano": ua_year, "ag": ua_wet, "se": ua_dry, "uaha": (ua_year / area) if area else 0.0},
-        "rebanho": {"linhas": herd, "ua": herd_ua, "cabecas": heads}, "folga": spare, "falta_seca": short, "silagem_t": silage,
-        "cabe": _growth(spare, ua_dry - herd_ua),
+        "rebanho": {"linhas": herd, "ua": herd_ua, "cabecas": heads}, "folga": spare,
+        "producoes": {"ano": year, "linhas": prods, "ua": prod_ua, "cabecas": sum(p["cab"] for p in prods), "ha": sum(p["ha"] for p in prods)},
+        "ocupa": "producoes" if prods else "cadastro", "ocupado": used, "falta_seca": short, "silagem_t": silage,
+        "cabe": _growth(spare, ua_dry - used),
     }
 
 
@@ -324,6 +376,25 @@ def property_capacity(db: Session, scope: Any, prop_id: int) -> tuple[float | No
     if not c["tem"]:
         return None, 0.0
     return round(c["total"]["area"], 1), c["total"]["ano"]
+
+
+def property_profile(db: Session, scope: Any, prop_id: int) -> dict | None:
+    """Como o técnico marcou o pasto do imóvel: o sistema (extensivo, semi, intensivo) e se algum pasto é adubado ou irrigado."""
+    prop = get_property(db, scope, prop_id)
+    if prop is None:
+        return None
+    row = _row(db, scope, prop.id)
+    setup = (row.data if row else None) or {}
+    try:
+        areas, _ = _pastures(db, scope, prop)
+    except Exception:
+        return None
+    if not areas:
+        return None
+    ctx = context(setup, ceilings(db, scope), _climate(db, scope, prop))
+    stored = setup.get("pastos") or {}
+    fert = any(_pasture_settings(stored.get(a["key"]) or {}, a, ctx)["ad"] != "nao" for a in areas)
+    return {"sis": ctx["sis"], "adubado": fert}
 
 
 # --------------------------------------------------------------------------- gravação
@@ -425,7 +496,7 @@ def fetch_climate(db: Session, scope: Any, client_id: Any, prop_id: Any) -> None
 
 # --------------------------------------------------------------------------- tela
 
-def page_data(db: Session, scope: Any, client_id: Any, prop_id: Any = None) -> dict:
+def page_data(db: Session, scope: Any, client_id: Any, prop_id: Any = None, year: Any = None) -> dict:
     from app.services.area_cessions import usable_property_ids
 
     client = get_client(db, scope, client_id)
@@ -443,7 +514,14 @@ def page_data(db: Session, scope: Any, client_id: Any, prop_id: Any = None) -> d
     if not props:
         return {**base, "imovel": None}
     pick = next((p for p in props if str(p.id) == str(prop_id)), None) or props[0]
-    return {**base, "imovel": pick.id, "cap": compute(db, scope, pick, client)}
+    years = _production_years(db, scope, client)
+    try:
+        pick_year = int(year)
+    except (TypeError, ValueError):
+        pick_year = date.today().year
+    if pick_year not in years:
+        pick_year = date.today().year
+    return {**base, "imovel": pick.id, "anos": years, "ano": pick_year, "cap": compute(db, scope, pick, client, pick_year)}
 
 
 # --------------------------------------------------------------------------- laudo em PDF (3 páginas)

@@ -167,3 +167,22 @@ def test_one_cow_still_has_revenue():
         ten = ap.calculate(key, 10, sheet, 2026)
         assert one["gross"] > 0
         assert round(one["gross"] * 10) == round(ten["gross"])
+
+
+def test_pasture_that_shrank_flags_productions_and_high_level_warns(prod, monkeypatch):
+    saved = prod.post("/salvar", {"ano": 2026, "forma": "cc", "quantidade": 60, "inicio": "01/01/2026", "fim": "31/12/2026"})
+    assert saved.status_code == 200, saved.text
+    assert not ap.overview(*_db_scope(prod), prod.client)["nao_cabe"]
+    monkeypatch.setattr(ap, "_pasture", lambda db, scope, prop_id: (400.0, 40.0))  # o pasto piorou: agora sustenta 40 UA
+    ov = ap.overview(*_db_scope(prod), prod.client)
+    assert ov["nao_cabe"][0]["cap"] == 40.0 and ov["items"][0]["nao_cabe"] and ov["resumo"]["avisos"] >= 1
+    monkeypatch.setattr(ap, "_pasture_extensive", lambda db, scope, prop_id: True)
+    alta = prod.post("/simular", {"ano": 2026, "forma": "cria", "quantidade": 10, "nivel": "a"}).json()["sim"]
+    media = prod.post("/simular", {"ano": 2026, "forma": "cria", "quantidade": 10, "nivel": "m"}).json()["sim"]
+    assert alta["nivel_pasto"] == ["Fazenda Água Limpa"] and media["nivel_pasto"] == []
+
+
+def _db_scope(prod):
+    from app.db.session import get_db
+
+    return next(prod.app.app.dependency_overrides[get_db]()), 1
