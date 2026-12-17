@@ -132,3 +132,39 @@ def test_slanted_rows_recover_clipped_tips_inside_property():
     assert core[:, 16:20].any()
     assert core[:, 160:].any()
     assert not core[:, :16].any()
+
+
+@pytest.mark.parametrize("pattern", ["mata", "plantio", "pasto", "pomar", "lavoura", "sem_arvores"])
+def test_cover_structure_requires_independent_evidence(pattern):
+    from app.services.area_esri_engine import _V7_INDEX as idx
+
+    shape = (40, 40)
+    y, x = np.indices(shape)
+    inside = (x > 1) & (y > 1)
+    forest = pattern in {"mata", "plantio"}
+    height = np.full(shape, 10 if forest else 0, dtype=np.float32)
+    if not forest and pattern != "sem_arvores":
+        height[::2, ::2] = 4
+    green = np.full(shape, 0.28, dtype=np.float32)
+    if pattern == "mata":
+        green[::2] -= 0.12
+    aux = dict(
+        exg=green, chm_mean=height, chm_p95=height,
+        row_periodicity=np.full(shape, 0.025 if pattern == "pomar" else 0.005, np.float32),
+        std_9=np.full(shape, 0.023, np.float32),
+    )
+    probs = np.zeros((inside.size, len(idx)), dtype=np.float32)
+    if forest:
+        probs[:, idx["silvicultura"]] = 1
+    else:
+        probs[:, idx["lavoura"]] = 0.9 if pattern == "lavoura" else 0.6
+        probs[:, idx["pastagem"]] = 1 - probs[:, idx["lavoura"]]
+    before = probs.copy()
+    fields.refine_cover(aux, probs, inside, 10, idx, inside & forest, inside & (not forest))
+    expected = {"mata": "vegetacao", "pasto": "pastagem"}.get(pattern)
+    if expected:
+        assert np.all(probs[inside.ravel()].argmax(axis=1) == idx[expected])
+    else:
+        np.testing.assert_array_equal(probs, before)
+    np.testing.assert_array_equal(probs[~inside.ravel()], before[~inside.ravel()])
+    np.testing.assert_allclose(probs.sum(axis=1), 1)

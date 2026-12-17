@@ -516,3 +516,69 @@ def refine_irrigated_fields(aux, probs, shape, inside, cell_m, indices):
         active = (mask & inside).ravel()
         probs[active] *= 0.10
         probs[active, label] += 0.90
+
+
+def refine_cover(aux, probs, inside, cell_m, index, native_base, annual_base):
+    """Revisa conflitos em pastos arborizados e maciços florestais pela estrutura local."""
+    shape = inside.shape
+    green, height, top, rows, texture = (
+        aux[key].reshape(shape) for key in ("exg", "chm_mean", "chm_p95", "row_periodicity", "std_9")
+    )
+    votes = probs.reshape(*shape, -1)
+    native, grass, annual, perennial, forest = (
+        index[key] for key in ("vegetacao", "pastagem", "lavoura", "lavoura_perene", "silvicultura")
+    )
+
+    def mean(values, meters):
+        size = 2 * max(1, round(meters / cell_m)) + 1
+        return cv2.blur(values.astype(np.float32, copy=False), (size, size))
+
+    def reinforce(mask, target):
+        votes[mask] *= 0.25
+        votes[:, :, target][mask] += 0.75
+
+    # Avalia o maciço inteiro. Copas com altura parecida em poucos pixels
+    # podem fazer parte de uma mata heterogênea na escala de um talhão.
+    planted = inside & (votes.argmax(axis=2) == forest) & native_base.reshape(shape)
+    if planted.any():
+        count, labels = cv2.connectedComponents(planted.astype(np.uint8))
+        ids = labels[planted]
+        size = np.bincount(ids, minlength=count).clip(1)
+
+        def fraction(mask):
+            return np.bincount(ids, weights=mask[planted], minlength=count) / size
+
+        variance = mean(green * green, 50) - mean(green, 50) ** 2
+        varied = (variance > 0.035 ** 2) & (rows < 0.010)
+        irregular = (size * cell_m ** 2 >= 10000) & (fraction(varied) > 0.60) & (fraction(height >= 5) > 0.65)
+        reinforce(planted & irregular[labels], native)
+
+    # Pasto verde com árvores esparsas. Exige mistura de chão aberto e
+    # copas, sem um núcleo consistente de lavoura ou fileiras regulares.
+    low = top <= 1
+    open_cover = mean(low, 80)
+    trees = mean(top >= 4, 80)
+    mixed = (open_cover >= 0.35) & (trees >= 0.10)
+    crop = np.maximum(votes[:, :, annual], votes[:, :, perennial])
+    disputed = (
+        inside & annual_base.reshape(shape) & (green > 0.18) & (height < 5)
+        & (crop > 0.10) & (crop < 0.70) & (votes[:, :, grass] > 0.10)
+        & (votes[:, :, index["agua"]] + votes[:, :, index["construcoes"]] < 0.20)
+    )
+    candidate = (
+        disputed & mixed
+        & (mean(green, 30) > 0.15) & (mean(texture, 30) > 0.012)
+        & (mean(rows, 30) < 0.016) & (mean(votes[:, :, grass], 50) > 0.15)
+    )
+    # Exige pelo menos meio hectare de vegetação verde no mesmo componente.
+    seed = candidate & (green > 0.25)
+    if not seed.any():
+        return
+    count, labels = cv2.connectedComponents(candidate.astype(np.uint8))
+    viable = np.bincount(labels[seed], minlength=count) * cell_m ** 2 >= 5000
+    core = candidate & viable[labels]
+    fringe = (
+        disputed & (mean(core, 100) > 0.08) & (green > 0.20)
+        & (votes[:, :, grass] + crop > 0.45) & (rows < 0.020)
+    )
+    reinforce(core | fringe, grass)

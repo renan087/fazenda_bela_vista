@@ -1183,6 +1183,11 @@ def classify_esri_scene(
         final_prob[scattered] *= 0.10
         final_prob[scattered, i_pas] += 0.90
 
+    if worldcover_base and chm_avail:
+        area_irrigated_fields.refine_cover(
+            aux, final_prob, ins.reshape(fh, fw), 30 / factor, _V7_INDEX, mb_nat, mb_ann
+        )
+
     area_irrigated_fields.refine_irrigated_fields(
         aux, final_prob, (fh, fw), ins.reshape(fh, fw), 30 / factor, _V7_INDEX
     )
