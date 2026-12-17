@@ -161,6 +161,11 @@ span.cd-cel{cursor:default}span.cd-cel:hover{background:transparent}
 .cc-passos li.is-feito{border-top-color:#446A36;color:#16201A}
 .cc-passos li.is-feito span{background:#446A36;border-color:#446A36}
 .cc-area{padding:14px 16px;border-radius:14px;background:#EEF3EB}
+.cc-ccl{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid #E3E8E2;border-radius:14px;background:#FFFFFF;flex-wrap:wrap}
+.cc-ccl-ic{width:40px;height:40px;border-radius:12px;background:#EEF3EB;color:#294127;display:flex;align-items:center;justify-content:center;flex:none}
+.cc-ccl-t{flex:1 1 160px;min-width:0}
+.cc-ccl-t b{display:block;font-size:14px;font-weight:600;color:#16201A}
+.cc-ccl-t small{display:block;font-size:13px;color:#5B6660;overflow-wrap:anywhere}
 .cc-area small{font-size:12px;color:#294127;font-weight:600}
 .cc-area b{display:block;font:700 28px/1.15 Inter,system-ui,sans-serif;color:#16201A;font-variant-numeric:tabular-nums}
 .cc-area b span{margin-left:4px;font-size:14px;color:#5B6660}

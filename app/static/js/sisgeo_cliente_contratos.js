@@ -62,6 +62,8 @@ window.SisgeoClienteContratos = (() => {
       <h4 class="cc-cap">Partes</h4>
       <div class="cc-pts">${(x.grantors || []).map((g) => parte(g.name, `${x.grantor_role || 'Proprietário'}${g.document ? ` · ${g.document}` : ''}`, g.share_label ? `<span class="cc-pc">${esc(g.share_label)}</span>` : '')).join('')}
         ${parte(x.lessee_name, `${x.lessee_role || 'Usa o imóvel'}${x.lessee_document ? ` · ${x.lessee_document}` : ''}`, '', 'is-usa')}</div>
+      <div class="cc-ccl"><span class="cc-ccl-ic">${ic('doc', 20)}</span><span class="cc-ccl-t"><b>Cláusulas do contrato</b><small>${pl(x.clauses_count || 0, 'cláusula', 'cláusulas')}${x.clauses_mine ? ` · ${pl(x.clauses_mine, 'escrita', 'escritas')} por vocês` : x.clauses_custom ? ' · com mudanças' : ' · do modelo do SiSGeo'}</small></span>
+        <a class="cc-bt" href="/sisgeo/cessoes/${x.id}/clausulas">${x.has_signed ? `${ic('eye', 17)}Ver` : `${ic('lapis', 17)}Editar cláusulas`}</a></div>
       ${linhas ? `<dl class="cc-dl">${linhas}</dl>` : ''}
       <div class="cc-det-a">${botoes(x, p)}</div>`;
   };

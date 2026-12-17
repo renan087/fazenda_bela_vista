@@ -14,6 +14,7 @@ from reportlab.lib.utils import simpleSplit
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfgen import canvas as pdfcanvas
 
+from app.services.area_cession_clauses import ordinal, paragraph_label
 from app.services.area_report import PAGE_H, PAGE_W, K, _Page, _register_fonts
 
 INK, SUB, LINE, BOX, DARK = "#16201A", "#5B6660", "#E3E8E2", "#DCE3DA", "#294127"
@@ -23,8 +24,6 @@ WIDTH = RIGHT - LEFT
 FOOT_Y = 1078.0  # linha do rodapé
 BOTTOM = FOOT_Y - 14
 MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
-ORDINAL = ["primeira", "segunda", "terceira", "quarta", "quinta", "sexta", "sétima", "oitava", "nona", "décima"]
-PARAGRAPH = ["primeiro", "segundo", "terceiro", "quarto", "quinto", "sexto", "sétimo", "oitavo"]
 
 
 def _w(text: str, size: float, weight: int) -> float:
@@ -259,7 +258,8 @@ def _price_text(data: dict) -> str:
     return " · ".join(x for x in (price.get("value"), price.get("payment")) if x)
 
 
-def _relation(d: _Doc, data: dict, n: int) -> None:
+def relation_cells(data: dict) -> list[tuple[str, str, int]]:
+    """Os campos do quadro 4 (relação entre as partes), também mostrados no editor de cláusulas."""
     labels = data["labels"]
     period = f"De {data['start'].strftime('%d/%m/%Y')} até {data['end'].strftime('%d/%m/%Y')}" if data["start"] and data["end"] else "-"
     cells = [
@@ -273,6 +273,12 @@ def _relation(d: _Doc, data: dict, n: int) -> None:
     price = data["price"]
     if data["kind"] == "arrendamento":
         cells += [(k, v, 1) for k, v in (("Reajuste", price.get("readjust")), ("Vencimento", price.get("due")), ("Local de pagamento", price.get("place"))) if v]
+    return cells
+
+
+def _relation(d: _Doc, data: dict, n: int) -> None:
+    labels = data["labels"]
+    cells = relation_cells(data)
     grid = _kv_grid(cells, [1, 1, 1], WIDTH - 24)
     h = 10 + grid[-1][1] + 12
     d.need(28 + h)
@@ -285,62 +291,20 @@ def _relation(d: _Doc, data: dict, n: int) -> None:
 # --------------------------------------------------------------------------- cláusulas
 
 def _clauses(data: dict) -> list[tuple[str, list[str]]]:
-    kind, labels = data["kind"], data["labels"]
-    many = len(data["grantors"]) > 1
-    G = (labels[1] if many else labels[3]).upper()
-    L = labels[2].upper()
-    art = "Os" if many else "O"
-    cede = "cedem" if many else "cede"
-    dos = "dos" if many else "do"
-    hv = data["harvests"]
-    safras = (f"das safras {_join(hv)} e da imediatamente seguinte" if hv else "das safras do período do contrato")
-    obj = {
-        "comodato": f"{art} {G} {cede} ao {L}, de forma gratuita, o imóvel descrito no item 3, para a exploração indicada no item 4.",
-        "arrendamento": f"{art} {G} {cede} ao {L} o uso e gozo do imóvel descrito no item 3, para a exploração indicada no item 4, mediante o preço ajustado neste contrato.",
-        "parceria": f"{art} {G} {cede} ao {L} o uso do imóvel descrito no item 3, para a exploração indicada no item 4, com a partilha da produção ajustada neste contrato.",
-    }[kind]
-    out = [("Objeto", [
-        obj,
-        f"O {L} usará somente a área informada no item 4.",
-        f"O {L} tem o consentimento irrestrito e irrevogável {dos} {G} para explorar o imóvel, financiar construções, ampliações, reformas, máquinas, "
-        "equipamentos fixos e demais benfeitorias que passem a integrar o imóvel, obter crédito rural e indicar o imóvel como área vinculada à aplicação dos recursos.",
-        f"Durante toda a vigência, o {L} pode oferecer em garantia de financiamentos a ele concedidos por instituições financeiras a totalidade da produção {safras}, "
-        "obtida com o empreendimento financiado no imóvel, além dos materiais agrários, benfeitorias e semoventes de sua propriedade ali localizados.",
-        "O penhor dos produtos dados em garantia em cada safra vale pelo prazo da obrigação garantida, nos termos do artigo 1.439 do Código Civil.",
-        "As partes reconhecem o direito da instituição financeira de fiscalizar os empreendimentos financiados e vistoriar os bens vinculados, "
-        "que permanecem no imóvel até a liquidação das dívidas, mesmo se o imóvel for vendido.",
-    ])]
-    price = data["price"]
-    if kind == "arrendamento":
-        pay = [f"O {L} pagará {dos} {G} {price.get('value') or 'o valor ajustado'}" + (f", {price['payment'][:1].lower()}{price['payment'][1:]}" if price.get("payment") else "") + "."]
-        if price.get("due"):
-            pay.append(f"O pagamento vence {price['due']}" + (f", em {price['place']}" if price.get("place") else "") + ".")
-        elif price.get("place"):
-            pay.append(f"O pagamento será feito em {price['place']}.")
-        if price.get("readjust"):
-            pay.append(f"O valor será reajustado {price['readjust'][:1].lower()}{price['readjust'][1:]}.")
-        out.append(("Preço e pagamento", pay))
-    elif kind == "parceria":
-        share = price.get("share", "").rstrip("%").strip()
-        part = [f"Da produção obtida no imóvel, {share}% cabem {'aos' if many else 'ao'} {G} e o restante ao {L}, conforme o artigo 96 da Lei nº 4.504/1964 (Estatuto da Terra)."]
-        if price.get("delivery"):
-            part.append(f"A parte {dos} {G} será entregue {price['delivery']}.")
-        out.append(("Partilha da produção", part))
-    resp = [f"O {L} cuidará da área destinada à exploração rural e a preservará como se fosse sua.",
-            "Fica assegurada a conservação dos recursos naturais, conforme o artigo 13, incisos II, III, IV, V e VI, do Decreto nº 59.566/1966.",
-            "Fica assegurada a proteção social e econômica de quem explora a terra, conforme o artigo 13, inciso VII, do Decreto nº 59.566/1966."]
-    if kind == "arrendamento":
-        resp.append(f"O {L} pagará o preço nas datas combinadas e não poderá ceder ou subarrendar o imóvel sem o consentimento expresso {dos} {G}.")
-    out.append((f"Responsabilidades do {labels[2].lower()}", resp))
-    out.append(("Vigência", [
-        "O contrato vale pelo prazo informado no item 4.",
-        "A renovação da vigência deve ser ajustada por escrito entre as partes.",
-        "O contrato termina no fim da vigência ou na forma da lei em vigor.",
-        "Ao terminar o contrato, os bens existentes no imóvel devem ser devolvidos de imediato, nas condições em que foram entregues.",
-        "O contrato é irrevogável e irretratável para as partes e, no caso de falecimento de qualquer uma delas, obriga os herdeiros e sucessores "
-        "ao cumprimento total das cláusulas aqui ajustadas.",
-    ]))
-    return out
+    """As cláusulas do contrato já com os dados: as salvas no contrato ou, sem elas, as do modelo do SiSGeo."""
+    from app.services.area_cession_clauses import resolve
+
+    return resolve(data)
+
+
+def intro(data: dict) -> str:
+    return (f"As partes acima nomeadas e qualificadas, que assinam ao final, têm entre si certo e ajustado este contrato de {data['labels'][0].lower()} rural, "
+            "nos termos das cláusulas e condições a seguir.")
+
+
+def foro_text(data: dict) -> str:
+    foro = place_label(data["property"]["location"]) or "do imóvel"
+    return f"Fica eleito o foro da Comarca de {foro} para resolver qualquer questão deste contrato, com renúncia a qualquer outro."
 
 
 def _rich(d: _Doc, y: float, parts: list[tuple[str, int]], draw: bool = True) -> float:
@@ -360,13 +324,12 @@ def _rich(d: _Doc, y: float, parts: list[tuple[str, int]], draw: bool = True) ->
 
 def _write_clauses(d: _Doc, data: dict) -> None:
     clauses = _clauses(data)
-    intro = (f"As partes acima nomeadas e qualificadas, que assinam ao final, têm entre si certo e ajustado este contrato de {data['labels'][0].lower()} rural, "
-             "nos termos das cláusulas e condições a seguir.")
-    h = _rich(d, 0, [(intro, 400)], draw=False)
+    intro_text = intro(data)
+    h = _rich(d, 0, [(intro_text, 400)], draw=False)
     d.need(h + 10)
-    d.y += _rich(d, d.y, [(intro, 400)]) + 12
+    d.y += _rich(d, d.y, [(intro_text, 400)]) + 12
     for i, (title, paragraphs) in enumerate(clauses):
-        head = f"Cláusula {ORDINAL[i]} · {title}"
+        head = f"Cláusula {ordinal(i)} · {title}"
         first = _rich(d, 0, [(paragraphs[0], 400)], draw=False)
         d.need(20 + first)
         d.p.text(LEFT, d.y + 12, head, 12, 700, INK, spacing=0.24)
@@ -374,15 +337,13 @@ def _write_clauses(d: _Doc, data: dict) -> None:
         for j, text in enumerate(paragraphs):
             parts = [(text, 400)]
             if j:
-                lab = "Parágrafo único." if len(paragraphs) == 2 else f"Parágrafo {PARAGRAPH[j - 1]}."
-                parts = [(lab, 600), (text, 400)]
+                parts = [(paragraph_label(j, len(paragraphs)), 600), (text, 400)]
             h = _rich(d, 0, parts, draw=False)
             d.need(h)
             _rich(d, d.y, parts)
             d.y += h + 4
         d.y += 8
-    foro = place_label(data["property"]["location"]) or "do imóvel"
-    text = f"Fica eleito o foro da Comarca de {foro} para resolver qualquer questão deste contrato, com renúncia a qualquer outro."
+    text = foro_text(data)
     d.need(20 + _rich(d, 0, [(text, 400)], draw=False))
     d.p.text(LEFT, d.y + 12, "Foro", 12, 700, INK, spacing=0.24)
     d.y += 19

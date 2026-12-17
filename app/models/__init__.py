@@ -26,7 +26,7 @@ from app.models.farm import Farm
 from app.models.farm_attachment import FarmAttachment
 from app.models.farm_preview_cache import FarmPreviewCache
 from app.models.area_cache import AreaCacheBlock, AreaCacheUse, MapbiomasAlertCache
-from app.models.area_cession import AreaCession, AreaPropertyOwner
+from app.models.area_cession import AreaCession, AreaContractClause, AreaPropertyOwner
 from app.models.area_company import AreaCompany, AreaTechnician
 from app.models.area_livestock import AreaLivestockBrandLink, AreaLivestockDeclaration, AreaLivestockDocument, AreaLivestockGroup, AreaLivestockSheet
 from app.models.area_record import AreaClient, AreaClientDocument, AreaGleba, AreaProperty, AreaPropertyDocEvent, AreaPropertyDocument, AreaPropertyDocVersion, AreaSavedReport, AreaValuation, AreaValuationPhoto, AreaValuationReport

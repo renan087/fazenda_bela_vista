@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.models.area_cession import AreaCession, AreaPropertyOwner
+from app.services import area_cession_clauses
 from app.models.area_record import AreaClient, AreaProperty
 from app.services.area_records import (
     AreaRecordError, _clean, _org, _org_filter, digits, fmt_document, fmt_ha, get_client, get_property, list_clients, list_properties, parse_ha,
@@ -191,6 +192,8 @@ def cession_dict(c: AreaCession, clients: dict[int, AreaClient] | None = None, p
         "price": c.price or {}, "witnesses": c.witnesses or [], "sign_place": c.sign_place or "", "sign_date": fmt_date(c.sign_date),
         "status": c.status, "status_label": STATUS_LABEL.get(c.status, c.status), "state": code, "state_label": label, "in_force": code in ("vigor", "vence"),
         "has_signed": bool(c.signed_at), "signed_name": c.signed_name or "", "ended_on": fmt_date(c.ended_on),
+        "clauses_custom": bool(c.clauses), "clauses_mine": sum(1 for x in (c.clauses or []) if x.get("mine")),
+        "clauses_count": len(c.clauses) if c.clauses else len(area_cession_clauses.model_keys(c.kind)),
     }
 
 
@@ -402,6 +405,7 @@ def contract_data(db: Session, scope: Any, c: AreaCession) -> dict:
                     "city": " - ".join(x for x in (getattr(company, "city", "") or "", getattr(company, "state", "") or "") if x) if company else "",
                     "technician": (docs.get("technicians") or [None])[0]},
         "logo": company.logo if company and company.has_logo else None,
+        "clauses": c.clauses,
     }
 
 
@@ -457,7 +461,7 @@ def renew(db: Session, scope: Any, c: AreaCession, user_email: str = "") -> Area
     new = AreaCession(organization_id=c.organization_id, property_id=c.property_id, kind=c.kind, lessee_id=c.lessee_id, lessee_name=c.lessee_name,
                       grantors=list(c.grantors or []), whole=c.whole, area_ha=c.area_ha, start_date=start, end_date=end, uses=list(c.uses or []),
                       improvements=list(c.improvements or []), price=dict(c.price or {}), witnesses=list(c.witnesses or []), sign_place=c.sign_place,
-                      sign_date=start, status="rascunho", created_by=user_email)
+                      sign_date=start, status="rascunho", clauses=list(c.clauses) if c.clauses else None, created_by=user_email)
     db.add(new)
     db.flush()
     return new

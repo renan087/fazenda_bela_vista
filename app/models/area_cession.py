@@ -56,6 +56,21 @@ class AreaCession(Base):
     signed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     signed_pdf: Mapped[bytes | None] = deferred(mapped_column(LargeBinary, nullable=True))
     notes: Mapped[str] = mapped_column(Text, default="")
+    clauses: Mapped[list | None] = mapped_column(JSON, nullable=True)  # cláusulas deste contrato; vazio = as do modelo do SiSGeo
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class AreaContractClause(Base):
+    """Uma das "Minhas cláusulas": texto que a empresa guarda para usar nos contratos de cessão."""
+
+    __tablename__ = "area_contract_clauses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
+    title: Mapped[str] = mapped_column(String(120), default="")
+    paras: Mapped[list] = mapped_column(JSON, default=list)  # texto principal e parágrafos, com marcas [[...]] de dados do cadastro
     created_by: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

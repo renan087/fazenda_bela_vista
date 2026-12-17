@@ -1,0 +1,13 @@
+{% extends "area_analysis_layout.html" %}
+{# Editor das cláusulas do contrato de cessão: coluna de cláusulas modelo (arrastar e soltar), documento com numeração automática,
+   janela para editar a cláusula, gavetas no celular. Tudo montado por sisgeo_contrato_clausulas.js a partir de ccl. #}
+{% block title %}{{ title }}{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_contrato_clausulas.css') }}?v=1">{% endblock %}
+{% block body_class %} ax-rola{% endblock %}
+{% block content %}
+<div class="ccl" data-ccl data-csrf="{{ csrf_token }}">
+    <noscript><p style="padding:24px">Para editar as cláusulas, ative o JavaScript do navegador.</p></noscript>
+</div>
+<script type="application/json" data-ccl-data>{{ ccl|tojson }}</script>
+{% endblock %}
+{% block scripts_extra %}<script src="{{ url_for('static', path='js/sisgeo_contrato_clausulas.js') }}?v=1" defer></script>{% endblock %}

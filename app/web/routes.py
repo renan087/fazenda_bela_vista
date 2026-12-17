@@ -28886,6 +28886,131 @@ async def area_cession_action(cession_id: int, action: str, request: Request, cs
     return await run_in_threadpool(_area_cession_reply, db, user, prop_id, run, messages[action])
 
 
+@router.get("/sisgeo/cessoes/{cession_id}/clausulas")
+def area_cession_clauses_page(
+    cession_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    """Editor das cláusulas do contrato de cessão: cláusulas modelo arrastadas para o documento, numeração automática."""
+    denied = _require_sisgeo(request, user)
+    if denied:
+        return denied
+    from app.services import area_cession_clauses, area_cessions, area_records
+
+    scope = _area_scope(user)
+    try:
+        c = area_cessions.get_cession(db, scope, cession_id)
+    except area_records.AreaRecordError:
+        return _redirect("/sisgeo/clientes")
+    data = area_cession_clauses.editor(db, scope, c)
+    return templates.TemplateResponse(
+        "sisgeo_contrato_clausulas.html",
+        _base_context(request, user, csrf_token, "area_analysis", title=f"Cláusulas · {data['cession']['title']}", ax_active="clientes", **_sisgeo_ctx(user), ccl=data),
+    )
+
+
+def _area_clauses_reply(db: Session, user: User, cession_id: int | None, action, ok_message: str) -> JSONResponse:
+    """Roda a ação das cláusulas, grava e devolve o editor atualizado (ou só as Minhas cláusulas)."""
+    from app.services import area_cession_clauses, area_cessions, area_records
+
+    scope = _area_scope(user)
+    try:
+        result = action(scope)
+        db.commit()
+        out = {"ok": True, "message": ok_message}
+        if cession_id:
+            out["data"] = area_cession_clauses.editor(db, scope, area_cessions.get_cession(db, scope, cession_id))
+            out["reopened"] = bool(result)
+        else:
+            out["mine"] = [area_cession_clauses.mine_dict(r) for r in area_cession_clauses.list_mine(db, scope)]
+            if isinstance(result, area_cession_clauses.AreaContractClause):
+                out["id"] = result.id
+        return JSONResponse(out)
+    except area_records.AreaRecordError as exc:
+        db.rollback()
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    except Exception:
+        db.rollback()
+        logger.exception("Falha ao gravar as cláusulas do contrato")
+        return JSONResponse({"ok": False, "message": "Não consegui salvar agora. Tente de novo em alguns minutos."}, status_code=500)
+
+
+def _area_clauses_json(value: str | None) -> list:
+    try:
+        out = json.loads(value or "[]")
+    except ValueError:
+        return []
+    return out if isinstance(out, list) else []
+
+
+@router.post("/sisgeo/cessoes/{cession_id}/clausulas/salvar")
+async def area_cession_clauses_save(cession_id: int, request: Request, csrf_token: str = Form(...), clauses: str = Form("[]"),
+                                    db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_cession_clauses, area_cessions
+
+    items = _area_clauses_json(clauses)
+
+    def run(scope):
+        c = area_cessions.get_cession(db, scope, cession_id)
+        return area_cession_clauses.save(db, scope, c, area_cessions.contract_data(db, scope, c), items)
+
+    return await run_in_threadpool(_area_clauses_reply, db, user, cession_id, run, "Cláusulas salvas.")
+
+
+@router.post("/sisgeo/cessoes/{cession_id}/clausulas/previa")
+async def area_cession_clauses_preview(cession_id: int, request: Request, csrf_token: str = Form(...), clauses: str = Form("[]"),
+                                       db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """O PDF como vai ficar com as cláusulas da tela, sem salvar nada."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_cession_clauses, area_cession_pdf, area_cessions, area_records
+
+    scope = _area_scope(user)
+    try:
+        c = area_cessions.get_cession(db, scope, cession_id)
+        data = area_cessions.contract_data(db, scope, c)
+        data["clauses"] = area_cession_clauses.clean(data, _area_clauses_json(clauses))
+        content = await run_in_threadpool(area_cession_pdf.build, data)
+    except area_records.AreaRecordError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    return Response(content, media_type="application/pdf", headers={"Content-Disposition": "inline; filename=previa-contrato.pdf", "Cache-Control": "no-store"})
+
+
+@router.post("/sisgeo/clausulas/salvar")
+async def area_contract_clause_save(request: Request, csrf_token: str = Form(...), title: str = Form(""), paras: str = Form("[]"), id: str = Form(""),
+                                    db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """Guarda uma das Minhas cláusulas (nova ou alterada)."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_cession_clauses
+
+    items = _area_clauses_json(paras)
+    return await run_in_threadpool(_area_clauses_reply, db, user, None,
+                                   lambda scope: area_cession_clauses.save_mine(db, scope, title, items, user.email or "", id or None), "Cláusula guardada em Minhas cláusulas.")
+
+
+@router.post("/sisgeo/clausulas/{clause_id}/excluir")
+async def area_contract_clause_delete(clause_id: int, request: Request, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_cession_clauses
+
+    return await run_in_threadpool(_area_clauses_reply, db, user, None, lambda scope: area_cession_clauses.delete_mine(db, scope, clause_id), "Cláusula excluída.")
+
+
 @router.get("/sisgeo/cessoes/{cession_id}/contrato")
 @router.get("/sisgeo/cessoes/{cession_id}/assinado")
 def area_cession_pdf(cession_id: int, request: Request, ver: int = 0, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
