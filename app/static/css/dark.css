@@ -12028,6 +12028,35 @@ html[data-sf-theme="dark"] .lc-op.is-off .lc-op-ic { background: #1A231F; color:
 html[data-sf-theme="dark"] .lc-op.is-off b { color: #A3ADA6; }
 html[data-sf-theme="dark"] .cd-add, html[data-sf-theme="dark"] .cd-cap-h .dx-add { background: none; color: #9BCB6B; }
 html[data-sf-theme="dark"] .cd-add:hover, html[data-sf-theme="dark"] .cd-cap-h .dx-add:hover { color: #9BCB6B; }
+html[data-sf-theme="dark"] .cd-teste svg { color: #9BCB6B; }
+html[data-sf-theme="dark"] .te-fd { background: rgba(15,21,19,.48); }
+html[data-sf-theme="dark"] .te-mo { background: #121916; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.60); }
+html[data-sf-theme="dark"] .te-h { border-bottom: 1px solid #222C27; }
+html[data-sf-theme="dark"] .te-h h2 { color: #E8EDE9; }
+html[data-sf-theme="dark"] .te-h p { color: #A3ADA6; }
+html[data-sf-theme="dark"] .te-selo { background: #2A2110; color: #F2BD5C; }
+html[data-sf-theme="dark"] .te-x { background: none; color: #A3ADA6; }
+html[data-sf-theme="dark"] .te-x:hover { background: #1A231F; color: #E8EDE9; }
+html[data-sf-theme="dark"] .te-topo { background: #1A231F; }
+html[data-sf-theme="dark"] .te-topo b { color: #E8EDE9; }
+html[data-sf-theme="dark"] .te-topo small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .te-ck { color: #E8EDE9; }
+html[data-sf-theme="dark"] .te-li { border: 1px solid #222C27; }
+html[data-sf-theme="dark"] .te-it { border-top: 1px solid #222C27; }
+html[data-sf-theme="dark"] .te-it.is-off { background: #1A231F; }
+html[data-sf-theme="dark"] .te-ic { background: #1D2A1D; color: #9BCB6B; }
+html[data-sf-theme="dark"] .te-it.is-off .te-ic { background: #1A231F; color: #8C978F; }
+html[data-sf-theme="dark"] .te-t b { color: #E8EDE9; }
+html[data-sf-theme="dark"] .te-t small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .te-t small.is-ok { color: #7FD69B; }
+html[data-sf-theme="dark"] .te-t small.is-err { color: #F4A097; }
+html[data-sf-theme="dark"] .te-t small.is-warn { color: #F2BD5C; }
+html[data-sf-theme="dark"] .te-bt { border: 1px solid #222C27; background: #121916; color: #E8EDE9; }
+html[data-sf-theme="dark"] .te-bt:hover { background: #1A231F; border-color: #3A4740; }
+html[data-sf-theme="dark"] .te-bt.is-p { background: #4E7A3E; border-color: #446A36; color: #FFFFFF; }
+html[data-sf-theme="dark"] .te-bt.is-p:hover { background: #5A8A48; border-color: #3A5C2E; }
+html[data-sf-theme="dark"] .te-gira { border: 2px solid #3A4740; }
+html[data-sf-theme="dark"] .te-pe { border-top: 1px solid #222C27; }
 /* sisgeo_clientes.css */
 html[data-sf-theme="dark"] .cl-f { border-left: 1px solid #222C27; background: none; color: #E8EDE9; }
 html[data-sf-theme="dark"] .cl-f:hover { background: #1A231F; }

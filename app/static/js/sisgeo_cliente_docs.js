@@ -7,7 +7,7 @@ window.SisgeoClienteDocs = (() => {
   const P = {
     doc: 'M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5', user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0', casa: 'M3 10.5 12 3l9 7.5V21H3zM9 21v-6h6v6',
     grade: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', alerta: 'M12 4 2.8 20h18.4zM12 10v4M12 17h.01', ok: 'M5 12l5 5 9-11', x: 'm6 6 12 12M18 6 6 18',
-    giro: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7', vai: 'm9 6 6 6-6 6', lapis: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', fora: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', mais: 'M12 5v14M5 12h14',
+    giro: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7', vai: 'm9 6 6 6-6 6', lapis: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', fora: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', mais: 'M12 5v14M5 12h14', raio: 'M13 3 5 13.5h6L10 21l8.5-11H12.5z',
   };
   const ic = (k, s = 18, w = 1.9) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[k]}"/></svg>`;
   const pl = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
@@ -99,7 +99,8 @@ window.SisgeoClienteDocs = (() => {
         <button type="button" role="tab" class="cd-aba" data-cd-aba="cli" aria-selected="${S.aba === 'cli'}">${ic('user', 16)}Do cliente${ponto(dc)}</button>
         ${props.length ? `<button type="button" role="tab" class="cd-aba" data-cd-aba="imo" aria-selected="${S.aba === 'imo'}">${ic('casa', 16)}Do imóvel${ponto(pImo ? pImo.docs : [])}</button>
         <button type="button" role="tab" class="cd-aba" data-cd-aba="todos" aria-selected="${S.aba === 'todos'}">${ic('grade', 16)}Todos os imóveis${ponto(porImovel.flatMap((x) => x.docs))}</button>` : ''}</div>
-        ${S.aba === 'imo' && props.length ? `<label class="cd-imo"><span class="cd-imo-ic">${ic('casa', 16)}</span><span class="cd-imo-t"><small>Imóvel</small><select data-cd-pid aria-label="Escolher o imóvel">${props.map((p) => `<option value="${p.id}"${p.id === S.pid ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></span><span class="cd-imo-tr">Trocar</span></label>` : ''}</div>`;
+        ${S.aba === 'imo' && props.length ? `<label class="cd-imo"><span class="cd-imo-ic">${ic('casa', 16)}</span><span class="cd-imo-t"><small>Imóvel</small><select data-cd-pid aria-label="Escolher o imóvel">${props.map((p) => `<option value="${p.id}"${p.id === S.pid ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></span><span class="cd-imo-tr">Trocar</span></label>` : ''}
+        ${window.SisgeoTesteEmissao ? `<button type="button" class="cd-bt cd-teste" data-cd-teste aria-haspopup="dialog">${ic('raio', 17)}Testar emissão automática</button>` : ''}</div>`;
 
     let corpo;
     if (S.aba === 'todos' && props.length) {
@@ -146,8 +147,12 @@ window.SisgeoClienteDocs = (() => {
       if (det && !reduz()) { det.classList.add('is-sai'); setTimeout(fim, 180); } else fim();
     };
     box.addEventListener('click', (e) => {
-      const t = e.target.closest('[data-cd-aba],[data-cd-f],[data-cd-ft],[data-cd-sel],[data-cd-imo],[data-cd-fecha],[data-cd-veu]');
+      const t = e.target.closest('[data-cd-aba],[data-cd-f],[data-cd-ft],[data-cd-sel],[data-cd-imo],[data-cd-fecha],[data-cd-veu],[data-cd-teste]');
       if (!t) return;
+      if ('cdTeste' in t.dataset) {
+        window.SisgeoTesteEmissao.abrir({ cliente: S.dono, csrf: ctx.csrf, avisa: ctx.avisa });
+        return;
+      }
       if (t.dataset.cdAba) { S.aba = t.dataset.cdAba; S.f = 'todos'; S.folha = false; de_novo(); box.querySelector(`[data-cd-aba="${S.aba}"]`).focus(); return; }
       if (t.dataset.cdF) { S.f = t.dataset.cdF; de_novo(); return; }
       if (t.dataset.cdFt) { S.ft = t.dataset.cdFt; de_novo(); return; }

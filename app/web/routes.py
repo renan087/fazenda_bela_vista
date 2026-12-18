@@ -27634,6 +27634,65 @@ async def area_records_property_ccir_emit(
     return JSONResponse({"ok": True, "data": result})
 
 
+@router.get("/sisgeo/clientes/{client_id}/teste-emissao")
+async def area_records_test_emission_page(client_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """Janela de teste: as certidões ligadas na InfoSimples para este cliente e o último resultado de cada uma."""
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import infosimples_test
+
+    try:
+        data = infosimples_test.page(db, _area_scope(user), client_id)
+    except infosimples_test.TestEmissionError as exc:
+        return JSONResponse({"ok": False, "message": exc.message}, status_code=exc.status_code)
+    return JSONResponse({"ok": True, "data": data})
+
+
+@router.post("/sisgeo/clientes/{client_id}/teste-emissao/emitir")
+async def area_records_test_emission_emit(
+    client_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    key: str = Form(""),
+    consent: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Emite uma certidão só para teste: o PDF fica na janela de teste e não entra no dossiê."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import infosimples_test
+
+    try:
+        data = await run_in_threadpool(
+            infosimples_test.emit, db, _area_scope(user), client_id, key.strip()[:40],
+            consent=consent.strip().lower() in ("1", "true", "sim", "on"), requested_by=user.email or "",
+        )
+    except infosimples_test.TestEmissionError as exc:
+        return JSONResponse({"ok": False, "message": exc.message}, status_code=exc.status_code)
+    except Exception:
+        logger.exception("Falha inesperada no teste de emissão")
+        return JSONResponse({"ok": False, "message": "Não foi possível fazer o teste agora."}, status_code=502)
+    return JSONResponse({"ok": True, "data": data})
+
+
+@router.get("/sisgeo/teste-emissao/{doc_id}/pdf")
+async def area_records_test_emission_pdf(doc_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import infosimples_test
+
+    found = infosimples_test.pdf_of(db, _area_scope(user), doc_id)
+    if found is None:
+        return JSONResponse({"ok": False, "message": "PDF do teste não encontrado."}, status_code=404)
+    content, name = found
+    return Response(content=content, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 @router.get("/sisgeo/imoveis/{property_id}/ccir/recebido")
 async def area_records_property_ccir_received(property_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     """PDF do CCIR devolvido pelo INCRA na última emissão, mesmo quando não entrou nos documentos (outro código ou taxa em aberto)."""

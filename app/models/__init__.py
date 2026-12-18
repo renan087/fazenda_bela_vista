@@ -36,6 +36,7 @@ from app.models.caf_consultation import CafConsultation, CafConsultationLog
 from app.models.cnd_federal import CndFederalConsultation
 from app.models.ibama_cne import IbamaCneConsultation
 from app.models.ccir_emission import CcirEmission
+from app.models.infosimples_test import InfosimplesTestDoc
 from app.models.sisgeo_credits import SisgeoCreditLedger, SisgeoCreditWallet
 from app.models.sisgeo_analysis import SisgeoAnalysisPart
 from app.models.sisgeo_job import SisgeoJob
@@ -131,6 +132,7 @@ __all__ = [
     "CafConsultationLog",
     "IbamaCneConsultation",
     "CcirEmission",
+    "InfosimplesTestDoc",
     "SisgeoCreditWallet",
     "SisgeoCreditLedger",
     "AccountDeletionRequest",
