@@ -233,10 +233,10 @@
         if (aberta) {
           return {
             t: 'Certificado do INCRA', d: `CCIR do imóvel ${item.name}`,
-            papel: ['CCIR', 'Cadastro do imóvel rural', campo('Imóvel', item.name) + campo('Código do imóvel', ccirCod), vazio('Ano', 54), campo('Taxa', 'Em aberto'), true],
+            papel: ['CCIR', 'Cadastro do imóvel rural', campo('Imóvel', item.name) + campo('Código do imóvel', fc(ccirCod)), vazio('Ano', 54), campo('Taxa', 'Em aberto'), true],
             leg: `<b>Taxa em aberto</b>${aberta.vencimento ? `Vence em ${esc(aberta.vencimento)}` : `Consultado em ${dia(aberta.consulted_at)}`}`,
             corpo: certo('Taxa do INCRA em aberto', 'O CCIR só sai depois de pagar a taxa. Pague o boleto e emita de novo.',
-              bloco(linha('Código do imóvel', aberta.codigo_imovel, true) + linha('Valor a pagar', aberta.valor_total) + linha('Vence em', aberta.vencimento) + linha('Número do CCIR', aberta.numero_ccir, !!aberta.numero_ccir) + linha('Consultado em', dia(aberta.consulted_at))), true)
+              bloco(linha('Código do imóvel', fc(aberta.codigo_imovel), true) + linha('Valor a pagar', aberta.valor_total) + linha('Vence em', aberta.vencimento) + linha('Número do CCIR', aberta.numero_ccir, !!aberta.numero_ccir) + linha('Consultado em', dia(aberta.consulted_at))), true)
               + (aberta.has_boleto ? '' : '<div class="ct-tr"><p class="ct-ex">O INCRA não mandou o boleto desta vez. Emita pelo site do INCRA para pagar.</p></div>') + recebido,
             pe: denovo('Já paguei, emitir de novo') + (aberta.has_boleto ? baixar(`/sisgeo/imoveis/${item.id}/ccir/boleto`, 'Baixar boleto') : fechar),
           };

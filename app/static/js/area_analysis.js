@@ -1,5 +1,7 @@
 /* SiSGeo (Análise de área): perímetro → conferir → uso do solo por satélite. */
 (() => {
+  // CCIR fica só com os números no banco; a pontuação é só da tela (000.000.000.000-0)
+  const fmtCcir = (v) => { const d = String(v || '').replace(/\D+/g, ''); return d.length === 13 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}.${d.slice(9, 12)}-${d[12]}` : String(v || ''); };
   const root = document.querySelector('[data-aa]');
   if (!root || !window.L) return;
   const $ = (sel) => root.querySelector(sel);
@@ -2622,7 +2624,7 @@
       { k: 'cli', t: 'Cliente', v: c ? c.name : '', part: 'identificacao', out: { cliente: c && c.name } },
       { k: 'cpf', t: 'CPF ou CNPJ do cliente', v: c ? c.document_label : '', part: 'cliente', out: { documento: c && c.document } },
       { k: 'car', t: 'Número do CAR', v: m.car_number, part: 'car', out: { car_number: m.car_number } },
-      { k: 'ccir', t: 'CCIR', v: m.ccir_number, part: 'registros', out: { ccir: m.ccir_number } },
+      { k: 'ccir', t: 'CCIR', v: fmtCcir(m.ccir_number), part: 'registros', out: { ccir: m.ccir_number } },
       { k: 'itr', t: 'ITR / NIRF / CIB', v: m.itr_number, part: 'registros', out: { itr: m.itr_number } },
       { k: 'mat', t: 'Matrícula e cartório', v: [m.registration, m.registry_office].filter(Boolean).join(' · '), part: 'registros', out: { matricula: m.registration, cartorio: m.registry_office } },
       { k: 'areas', t: 'Reserva legal e APP', v: [ha(m.legal_reserve_ha, 'de reserva'), ha(m.app_ha, 'de APP')].filter(Boolean).join(' · '), part: 'car', out: { reserva_legal_ha: m.legal_reserve_ha, app_ha: m.app_ha } },

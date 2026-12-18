@@ -142,6 +142,16 @@ def _when(dt: datetime | None) -> str:
     return dt.strftime("%d/%m/%Y %H:%M") if dt else ""
 
 
+def _shown(kind: str, key: str, val: str) -> str:
+    """Valor como aparece na tela: datas dd/mm/aaaa e o código do CCIR com a máscara."""
+    if key in ("issued_on", "valid_until"):
+        return _br(val)
+    if key == "number" and base(kind) == "ccir":
+        from app.services.area_records import fmt_ccir
+        return fmt_ccir(val)
+    return val
+
+
 def clean_fields(kind: str, raw: dict | None) -> dict[str, str]:
     """Só os campos daquele documento, curtos; datas guardadas como aaaa-mm-dd."""
     raw = raw or {}
@@ -150,6 +160,8 @@ def clean_fields(kind: str, raw: dict | None) -> dict[str, str]:
         val = str(raw.get(key) or "").strip()[:180]
         if key in ("issued_on", "valid_until"):
             val = _iso(val)
+        if key == "number" and base(kind) == "ccir":
+            val = re.sub(r"\D", "", val)  # CCIR só com os números; a pontuação é da tela
         if val:
             out[key] = val
     return out
@@ -285,11 +297,11 @@ def preview(db: Session, scope: Any, property_id: Any, pdf: bytes, kind: str = "
     before = (atual.fields or {}) if atual is not None else {}
     for key, name in CAMPOS.get(base(final), []):
         val = fields.get(key, "")
-        shown = _br(val) if key in ("issued_on", "valid_until") else val
+        shown = _shown(final, key, val)
         out["fields"].append({"key": key, "label": name, "value": shown})
         old = before.get(key, "")
         if atual is not None and val and old != val:
-            out["changes"].append({"label": name, "before": _br(old) if key in ("issued_on", "valid_until") else old, "after": shown})
+            out["changes"].append({"label": name, "before": _shown(final, key, old), "after": shown})
     if atual is not None:
         out["replaces"] = atual.version
     if base(final) == "matricula" and fields.get("issued_on"):
@@ -604,7 +616,7 @@ def _field_line(kind: str, fields: dict) -> list[dict[str, str]]:
     for key, name in CAMPOS.get(base(kind), []):
         val = (fields or {}).get(key, "")
         if val and key != "office":
-            out.append({"label": name, "value": _br(val) if key in ("issued_on", "valid_until") else val})
+            out.append({"label": name, "value": _shown(kind, key, val)})
     return out
 
 

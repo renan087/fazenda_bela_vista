@@ -321,7 +321,7 @@ def emit(
         if row is None:
             row = CcirEmission(organization_id=org, property_id=prop.id)
             db.add(row)
-        row.codigo_imovel = codigo
+        row.codigo_imovel = re.sub(r"\D", "", codigo)  # só os números; a pontuação é da tela
         row.numero_ccir = str(ctrl.get("numero_ccir") or "")[:40]
         row.situacao_ccir = str(first.get("situacao_ccir") or "")[:80]
         row.situacao_pagamento = str(first.get("siuacao_pagamento") or first.get("situacao_pagamento") or "")[:80]

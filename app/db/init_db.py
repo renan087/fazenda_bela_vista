@@ -381,6 +381,20 @@ def _standardize_property_names(connection) -> None:
                            {"name": format_name(row.name), "key": name_key(row.name), "id": row.id})
 
 
+def _ccir_only_digits(connection) -> None:
+    """CCIR fica só com os números no banco (a pontuação é só da tela). Acerta o que foi gravado com pontos; roda uma vez por linha."""
+    import json as _json
+
+    connection.execute(text(r"UPDATE area_properties SET ccir_number = NULLIF(regexp_replace(ccir_number, '\D', '', 'g'), '') WHERE ccir_number ~ '\D'"))
+    connection.execute(text(r"UPDATE area_property_documents SET doc_number = regexp_replace(doc_number, '\D', '', 'g') WHERE doc_kind = 'ccir' AND doc_number ~ '\D'"))
+    connection.execute(text(r"UPDATE ccir_emissions SET codigo_imovel = regexp_replace(codigo_imovel, '\D', '', 'g') WHERE codigo_imovel ~ '\D'"))
+    rows = connection.execute(text(r"SELECT id, fields FROM area_property_doc_versions WHERE doc_kind = 'ccir' AND fields::text ~ '\"number\": *\"[^\"]*[^0-9\"]'")).all()
+    for row in rows:
+        fields = row.fields if isinstance(row.fields, dict) else _json.loads(row.fields or "{}")
+        fields["number"] = "".join(ch for ch in str(fields.get("number") or "") if ch.isdigit())
+        connection.execute(text("UPDATE area_property_doc_versions SET fields = CAST(:f AS JSON) WHERE id = :id"), {"f": _json.dumps(fields, ensure_ascii=False), "id": row.id})
+
+
 def _sync_schema() -> None:
     # Lightweight Postgres-friendly sync for new nullable columns added after first deploy.
     statements = [
@@ -1874,6 +1888,7 @@ def _sync_schema() -> None:
         connection.execute(text("ALTER TABLE area_productions ADD COLUMN IF NOT EXISTS report JSON"))
         connection.execute(text("CREATE INDEX IF NOT EXISTS ix_area_properties_normalized_name ON area_properties (normalized_name)"))
         _standardize_property_names(connection)
+        _ccir_only_digits(connection)
         connection.execute(text("CREATE INDEX IF NOT EXISTS ix_signing_external_signers_whatsapp_message_id ON signing_external_signers (whatsapp_message_id)"))
         connection.execute(text("CREATE INDEX IF NOT EXISTS ix_backup_runs_deleted_from_storage_at ON backup_runs(deleted_from_storage_at)"))
         connection.execute(

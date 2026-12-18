@@ -1,5 +1,7 @@
 /* SiSGeo · Novo imóvel em 4 passos (nada é gravado antes de Salvar imóvel) */
 (() => {
+  // CCIR fica só com os números no banco; a pontuação é só da tela (000.000.000.000-0)
+  const fmtCcir = (v) => { const d = String(v || '').replace(/\D+/g, ''); return d.length === 13 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}.${d.slice(9, 12)}-${d[12]}` : String(v || ''); };
   const root = document.querySelector('[data-pn]');
   if (!root) return;
   const S = window.SisgeoImovel;
@@ -135,7 +137,7 @@
     const v = valores(); const cli = data.clients.find((c) => String(c.id) === v.client_id);
     const origem = { car: 'Do CAR', desenho: 'Desenhado no mapa', arquivo: 'Do arquivo enviado' }[per.modo()];
     const linhas = [['Cliente', cli ? cli.name : '', 1, 'Sem cliente'], ['Nome', v.name, 1], ['Localização', v.location, 1], ['Área total', v.declared_area_ha && `${v.declared_area_ha} ha`, 1], ['CAR', v.car_number, 1],
-      ['Perímetro', escolhido ? `${origem} · ${escolhido.area_label}` : '', 2, 'Fica para depois'], ['CCIR', v.ccir_number, 3], ['ITR / NIRF / CIB', v.itr_number, 3], ['Matrícula', v.registration, 3], ['Cartório de registro', v.registry_office, 3],
+      ['Perímetro', escolhido ? `${origem} · ${escolhido.area_label}` : '', 2, 'Fica para depois'], ['CCIR', fmtCcir(v.ccir_number), 3], ['ITR / NIRF / CIB', v.itr_number, 3], ['Matrícula', v.registration, 3], ['Cartório de registro', v.registry_office, 3],
       ['Reserva legal e APP', [v.legal_reserve_ha && `${v.legal_reserve_ha} ha de reserva`, v.app_ha && `${v.app_ha} ha de APP`].filter(Boolean).join(' · '), 3],
       ['Atividades', S.ATIVIDADES.filter(([k]) => v.activities.split(',').includes(k)).map(([, t]) => t).join(' e '), 3], ['Observações', v.notes, 3]];
     if (mini) { mini.remove(); mini = null; }

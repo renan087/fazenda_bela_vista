@@ -241,7 +241,9 @@ def _identification(s: dict[str, Any], bioma: str) -> list[list[tuple[str, str, 
     items += [("Cliente", client, 2), ("Proprietário", s["proprietario"] or "—", 2)] if client else [("Proprietário", s["proprietario"] or "—", 2), purpose]
     items += [("Número do CAR", car, 3), status] if car else [("Origem do perímetro", s["perimeter_source"], 2)]
     items += [purpose] if client else []
-    items += [("CCIR", data["ccir"], 1), ("ITR / NIRF / CIB", data["itr"], 1), ("Matrícula", data["matricula"], 1),
+    from app.services.area_records import fmt_ccir
+
+    items += [("CCIR", fmt_ccir(data["ccir"]), 1), ("ITR / NIRF / CIB", data["itr"], 1), ("Matrícula", data["matricula"], 1),
               ("Reserva legal", f"{_fmt(data['reserva_legal_ha'])} ha" if data["reserva_legal_ha"] else "", 1),
               ("APP", f"{_fmt(data['app_ha'])} ha" if data["app_ha"] else "", 1), ("Cartório de registro", data["cartorio"], 2)]
     rows: list[list[tuple[str, str, int]]] = [[]]

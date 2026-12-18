@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, undefer
 
 from app.models.area_record import AreaProperty, AreaValuation, AreaValuationPhoto, AreaValuationReport
 from app.services.area_improvement_catalog import items as catalog_items
-from app.services.area_records import AreaRecordError, _org, fmt_ha, get_property
+from app.services.area_records import AreaRecordError, _org, fmt_ccir, fmt_ha, get_property
 
 TIPOS = [  # chave, rótulo, unidade sugerida, outras unidades
     ("construcao", "Construção", "m²", ["un"]), ("animais", "Instalação para animais", "m²", ["un", "m linear"]),
@@ -586,7 +586,7 @@ def report_data(db: Session, scope: Any, prop: AreaProperty, v: AreaValuation, *
         "uso_data": data.get("uso_data", ""), "uso_fonte": data.get("uso_fonte", ""), "uso_mapa": uso_mapa, "geometry": prop.geometry,
         "property": {"name": prop.name, "location": prop.location or "", "area_label": fmt_ha(prop.declared_area_ha or prop.area_ha, 4),
                      "owners": ", ".join(f"{o['name']}{' (' + o['share_label'] + ')' if len(own) > 1 else ''}" for o in own),
-                     "ccir": prop.ccir_number or "", "itr": prop.itr_number or "", "registration": prop.registration or "", "office": prop.registry_office or "",
+                     "ccir": fmt_ccir(prop.ccir_number), "itr": prop.itr_number or "", "registration": prop.registration or "", "office": prop.registry_office or "",
                      "car": prop.car_number or "", "parcels": parcels, "access": prop.access_route or "",
                      "rl": fmt_ha(prop.legal_reserve_ha) if prop.legal_reserve_ha else "", "app": fmt_ha(prop.app_ha) if prop.app_ha else ""},
         "company": {"name": docs.get("company") or "", "document": f"CNPJ {fmt_document(company.document)}" if company and getattr(company, "document", None) else "",

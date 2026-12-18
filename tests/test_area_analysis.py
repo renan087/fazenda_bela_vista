@@ -1476,7 +1476,7 @@ def test_property_registry_fields_are_saved_and_edited_by_parts(area_app):
 
     # a gaveta de registros manda só os campos dela: o resto do cadastro fica como estava, e vazio apaga
     edited = area_app.post("/sisgeo/imoveis/salvar", data={"csrf_token": csrf, "id": str(prop["id"]), "ccir_number": "000.9", "itr_number": ""}).json()["data"]["properties"][0]
-    assert edited == {**prop, "ccir_number": "000.9", "itr_number": ""}
+    assert edited == {**prop, "ccir_number": "0009", "itr_number": ""}  # CCIR só com os números
 
     # salvar a análise de novo também não apaga os registros
     again = area_app.post("/sisgeo/salvar", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE), "name": "Fazenda Água Limpa", "client_id": str(cid), "imovel_id": str(prop["id"])}).json()
@@ -1516,7 +1516,7 @@ def test_report_shows_only_the_registry_data_left_on(area_app, monkeypatch):
     assert "cadastro" not in db.query(AreaReport).one().summary
     page = area_app.get("/sisgeo/imoveis").text
     prop = json.loads(page.split('id="ri-data">')[1].split("</script>")[0])["properties"][0]
-    assert prop["ccir_number"] == "000.1" and prop["legal_reserve_ha"] == 37.3 and prop["notes"] == ""
+    assert prop["ccir_number"] == "0001" and prop["legal_reserve_ha"] == 37.3 and prop["notes"] == ""
 
 
 def test_reports_are_built_one_at_a_time(monkeypatch):

@@ -17,6 +17,11 @@ window.SisgeoImovel = (() => {
   const num4 = (n) => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
   // Área com 4 casas (150,4322 ha): é o que os cartórios aceitam na matrícula.
   const mascaraHa = (el) => { const d = el.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 13); el.value = d ? num4(Number(d) / 10000) : ''; };
+  // CCIR: só os números vão para o banco; a máscara 000.000.000.000-0 é só da tela
+  const mascaraCcir = (v) => {
+    const d = String(v || '').replace(/\D+/g, '').slice(0, 13);
+    return [[0, 3], [3, 6], [6, 9], [9, 12]].reduce((s, [a, b]) => s + (d.length > a ? (a ? '.' : '') + d.slice(a, b) : ''), '') + (d.length > 12 ? '-' + d[12] : '');
+  };
   const mascaraDoc = (el) => {
     const d = el.value.replace(/\D/g, '').slice(0, 14);
     el.value = d.length <= 11
@@ -105,7 +110,7 @@ window.SisgeoImovel = (() => {
   };
   // grade própria (12 colunas): CCIR e ITR lado a lado; matrícula com livro, folha e data na mesma linha; cartório na largura toda
   const camposRegistro = (v, doCar) => `<div class="gi-reg">`
-    + campo('ccir_number', 'CCIR', v.ccir_number, { doCar, cls: 'is-6', ajuda: 'Certificado de Cadastro de Imóvel Rural, do Incra.', attrs: 'maxlength="80" placeholder="000.000.000.000-0" autocomplete="off"' })
+    + campo('ccir_number', 'CCIR', mascaraCcir(v.ccir_number), { doCar, cls: 'is-6', ajuda: 'Certificado de Cadastro de Imóvel Rural, do Incra.', attrs: 'maxlength="17" inputmode="numeric" placeholder="000.000.000.000-0" autocomplete="off" data-gi-ccir' })
     + campo('itr_number', 'ITR / NIRF / CIB', v.itr_number, { doCar, cls: 'is-6', ajuda: 'Número do imóvel na Receita Federal.', attrs: 'maxlength="100" placeholder="0.000.000-0" autocomplete="off"' })
     + campo('registration', 'Matrícula', v.registration, { doCar, cls: 'is-4', attrs: 'maxlength="120" placeholder="Número" autocomplete="off"' })
     // livro, folha e data do registro: saem no contrato de cessão; a leitura da certidão preenche quando estão vazios
@@ -125,6 +130,7 @@ window.SisgeoImovel = (() => {
   const liga = (el, o = {}) => {
     el.querySelectorAll('[data-gi-ha]').forEach((i) => i.addEventListener('input', () => mascaraHa(i)));
     el.querySelectorAll('[data-gi-data]').forEach((i) => i.addEventListener('input', () => mascaraData(i)));
+    el.querySelectorAll('[data-gi-ccir]').forEach((i) => i.addEventListener('input', () => { i.value = mascaraCcir(i.value); }));
     el.querySelectorAll('[data-gi-nome]').forEach(arrumaNome);
     const uf = el.querySelector('[data-gi-uf]');
     if (uf) {

@@ -421,7 +421,10 @@ def test_save_and_get_property_ccir_pdf():
     doc = ar.save_property_ccir_pdf(db, 1, prop.id, pdf_bytes=fake_pdf, filename="ccir.pdf", user_email="tec@astec.com")
     assert doc["doc_kind"] == "ccir"
     assert doc["year_ref"] == "2025/2026"
-    assert doc["doc_number"] == "123.456.789.012-3"  # o código escrito no próprio certificado
+    assert doc["doc_number"] == "1234567890123"  # o código do próprio certificado, só com os números
+    assert ar.fmt_ccir(doc["doc_number"]) == "123.456.789.012-3"  # a pontuação é só da tela
+    saved = ar.save_property(db, 1, {"ccir_number": "987.654.321.098-7"}, prop_id=prop.id)
+    assert saved.ccir_number == "9876543210987"  # o cadastro também grava só os números
     assert doc["file_name"] == "ccir_1234567890123.pdf"
 
     got = ar.get_property_ccir_pdf(db, 1, prop.id)

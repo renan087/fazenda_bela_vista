@@ -29,6 +29,12 @@ def digits(value: Any) -> str:
     return re.sub(r"\D", "", str(value or ""))
 
 
+def fmt_ccir(value: Any) -> str:
+    """Máscara do código do imóvel no INCRA, só para mostrar (no banco ele fica só com os números): 000.000.000.000-0."""
+    d = digits(value)
+    return f"{d[0:3]}.{d[3:6]}.{d[6:9]}.{d[9:12]}-{d[12]}" if len(d) == 13 else str(value or "").strip()
+
+
 def fmt_document(doc: str) -> str:
     d = digits(doc)
     if len(d) == 11:
@@ -463,7 +469,8 @@ def save_property(db: Session, org_id: int | None, data: dict, user_email: str =
         prop.parcels = clean_parcels(data.get("parcels")) or None
     for key, limit in _TEXT_FIELDS.items():
         if key in data:
-            setattr(prop, key, _clean(data.get(key), limit) or None)
+            val = digits(data.get(key))[:limit] if key == "ccir_number" else _clean(data.get(key), limit)  # CCIR só com os números; a pontuação é da tela
+            setattr(prop, key, val or None)
     if any(k in data for k in _REGISTRY_FORM):
         if data.get("registration_date") and not re.fullmatch(r"\d{2}/\d{2}/\d{4}", str(data.get("registration_date")).strip()):
             raise AreaRecordError("Confira a data do registro (dd/mm/aaaa).")
@@ -749,8 +756,8 @@ def save_property_ccir_pdf(
 
     read = read_document(pdf_bytes, "ccir")
     year_ref = read.year[:20]
-    final_num = (read.number or prop.ccir_number or "").strip()[:80]  # o código escrito no próprio PDF
-    slug = re.sub(r"[^A-Za-z0-9_-]+", "", digits(final_num) or prop.name)[:40] or f"imovel_{prop.id}"
+    final_num = digits(read.number or prop.ccir_number)[:80]  # o código escrito no próprio PDF, só com os números
+    slug = re.sub(r"[^A-Za-z0-9_-]+", "", final_num or prop.name)[:40] or f"imovel_{prop.id}"
     clean_name = f"ccir_{slug}.pdf"[:160]
     from app.services.area_property_docs import record_version  # a versão anterior vai para o histórico
 

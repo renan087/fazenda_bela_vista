@@ -1,5 +1,7 @@
 /* SiSGeo · clientes, imóveis e laudos salvos (lista + painel de detalhes, padrão SiSFarm) */
 (() => {
+  // CCIR fica só com os números no banco; a pontuação é só da tela (000.000.000.000-0)
+  const fmtCcir = (v) => { const d = String(v || '').replace(/\D+/g, ''); return d.length === 13 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}.${d.slice(9, 12)}-${d[12]}` : String(v || ''); };
   const root = document.querySelector('[data-ri]');
   if (!root) return;
   const $ = (s, el = root) => el.querySelector(s);
@@ -431,7 +433,7 @@
       ${block('Documentos do imóvel', docRow('ccir', 'Certificado do INCRA (CCIR)', p) + docRow('cnd_itr', 'Certidão do ITR', p) + window.SisgeoDocumentos.bloco(p), window.SisgeoDocumentos.botao(p))}
       ${window.SisgeoCessao.blocos(p)}
       ${block('Identificação', row('Cliente', p.client_name, { none: 'Sem cliente', html: `<a href="#" data-act="go-client" data-id="${p.client_id}">${esc(p.client_name)}</a>` }) + row('Atividades', p.activities_label, { copy: false }))}
-      ${block('Registros do imóvel', row('CCIR', p.ccir_number) + row('ITR / NIRF / CIB', p.itr_number) + row('Matrícula', p.registration) + (p.registration_book || p.registration_sheet ? row('Livro e folha', [p.registration_book && `Livro ${p.registration_book}`, p.registration_sheet && `fl. ${p.registration_sheet}`].filter(Boolean).join(' · ')) : '') + (p.registration_date ? row('Data do registro', p.registration_date) : '') + cartorio(p.registry_office))}
+      ${block('Registros do imóvel', row('CCIR', fmtCcir(p.ccir_number)) + row('ITR / NIRF / CIB', p.itr_number) + row('Matrícula', p.registration) + (p.registration_book || p.registration_sheet ? row('Livro e folha', [p.registration_book && `Livro ${p.registration_book}`, p.registration_sheet && `fl. ${p.registration_sheet}`].filter(Boolean).join(' · ')) : '') + (p.registration_date ? row('Data do registro', p.registration_date) : '') + cartorio(p.registry_office))}
       ${block('CAR', row('Número do CAR', p.car_number, { mono: true }) + row('Reserva legal', ha(p.legal_reserve_ha), { copy: false }) + row('APP', ha(p.app_ha), { copy: false }))}
       ${block('Perímetro', row('Área no mapa', p.has_geometry ? p.area_label : '', { copy: false, none: 'Sem perímetro' }) + (p.has_geometry ? row('Origem', p.geometry_source, { copy: false }) : '') + (p.analysis ? row('Última análise', `${p.analysis.date}${p.analysis.fresh ? '' : ' · será refeita'}`, { copy: false }) : ''))}
       ${p.has_geometry ? block('Glebas para o banco', row('Cadastradas', p.glebas ? plural(p.glebas, 'gleba', 'glebas') : '', { copy: false, none: 'Nenhuma ainda' }) + `<a class="ri-btn ri-glebas" href="/sisgeo/imoveis/${p.id}/glebas${DONO ? '?de=cliente' : ''}">${ic('gleba', 17)}${p.glebas ? 'Abrir glebas' : 'Criar gleba'}</a>`) : ''}
@@ -488,7 +490,7 @@
       </section>
       <div class="ci-cards">
         <div class="ci-col is-main">
-          <section class="ci-card ci-dados is-o1" aria-label="Dados do imóvel"><div class="ci-par">${block('Registros do imóvel', row('Matrícula', p.registration) + (p.registration_book || p.registration_sheet ? row('Livro e folha', [p.registration_book && `Livro ${p.registration_book}`, p.registration_sheet && `fl. ${p.registration_sheet}`].filter(Boolean).join(' · ')) : '') + (p.registration_date ? row('Data do registro', p.registration_date) : '') + cartorio(p.registry_office) + row('CCIR', p.ccir_number) + row('ITR / NIRF / CIB', p.itr_number))}${block('CAR e áreas', row('Número do CAR', p.car_number, { mono: true }) + row('Reserva legal', ha(p.legal_reserve_ha), { copy: false }) + row('APP', ha(p.app_ha), { copy: false }) + row('Área no mapa', p.has_geometry ? p.area_label : '', { copy: false, none: 'Sem perímetro' }) + (p.has_geometry ? row('Origem do contorno', p.geometry_source, { copy: false }) : ''))}</div></section>
+          <section class="ci-card ci-dados is-o1" aria-label="Dados do imóvel"><div class="ci-par">${block('Registros do imóvel', row('Matrícula', p.registration) + (p.registration_book || p.registration_sheet ? row('Livro e folha', [p.registration_book && `Livro ${p.registration_book}`, p.registration_sheet && `fl. ${p.registration_sheet}`].filter(Boolean).join(' · ')) : '') + (p.registration_date ? row('Data do registro', p.registration_date) : '') + cartorio(p.registry_office) + row('CCIR', fmtCcir(p.ccir_number)) + row('ITR / NIRF / CIB', p.itr_number))}${block('CAR e áreas', row('Número do CAR', p.car_number, { mono: true }) + row('Reserva legal', ha(p.legal_reserve_ha), { copy: false }) + row('APP', ha(p.app_ha), { copy: false }) + row('Área no mapa', p.has_geometry ? p.area_label : '', { copy: false, none: 'Sem perímetro' }) + (p.has_geometry ? row('Origem do contorno', p.geometry_source, { copy: false }) : ''))}</div></section>
           ${window.SisgeoCessao.blocos(p) ? `<section class="ci-card is-o3">${window.SisgeoCessao.blocos(p)}</section>` : ''}
           ${p.notes ? `<section class="ci-card is-o5"><div class="ri-note">${esc(p.notes)}</div></section>` : ''}
         </div>
@@ -843,7 +845,7 @@
       site = 'do INCRA';
       url = data.incra_ccir_portal_url || 'https://sncr.serpro.gov.br/ccir/emissao';
       const loc = splitCityUf(x.location);
-      add('Código do imóvel', x.ccir_number, copiado);
+      add('Código do imóvel', fmtCcir(x.ccir_number), copiado);
       add('UF', loc.uf);
       add('Município', loc.city);
       add(`${docNome} do titular`, dono && dono.document_label, doc);

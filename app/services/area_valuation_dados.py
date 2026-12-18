@@ -15,7 +15,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.services import area_valuation as av
-from app.services.area_records import AreaRecordError, fmt_ha
+from app.services.area_records import AreaRecordError, fmt_ccir, fmt_ha
 
 logger = logging.getLogger(__name__)
 
@@ -144,7 +144,7 @@ def prefill(db: Session, scope: Any, property_id: Any, *, refresh: bool = False,
     return {
         "cadastro": {"id": prop.id, "name": prop.name, "location": prop.location or "", "registration": prop.registration or "",
                      "office": prop.registry_office or "", "area": fmt_ha(area, 4).replace(" ha", "") if area else "", "area_ha": area or 0,
-                     "roteiro": (prop.access_route or "").strip(), "car": prop.car_number or "", "ccir": prop.ccir_number or "",
+                     "roteiro": (prop.access_route or "").strip(), "car": prop.car_number or "", "ccir": fmt_ccir(prop.ccir_number),
                      "has_geometry": bool(prop.geometry), "geometry": prop.geometry, "url": f"/sisgeo/imoveis?imovel={prop.id}"},
         "proprietarios": [{"name": o["name"], "doc": o.get("document_label", ""), "share": o.get("share_label", "")} for o in own],
         "certidoes": _certidoes(db, scope, prop.id),
