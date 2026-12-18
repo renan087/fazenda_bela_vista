@@ -26379,7 +26379,7 @@ async def area_analysis_perimeter(
     if denied:
         return denied
     if mode in ("imovel", "laudo"):
-        return await _area_saved_perimeter(db, user, mode, imovel_id if mode == "imovel" else laudo_id)
+        return await _area_saved_perimeter(db, user, mode, imovel_id if mode == "imovel" else laudo_id, car_dados)
     try:
         if mode == "car":
             data = await run_in_threadpool(_lookup_car, car, car_dados)
@@ -26406,7 +26406,7 @@ async def area_analysis_perimeter(
     return JSONResponse({"ok": True, "data": result})
 
 
-async def _area_saved_perimeter(db: Session, user: User, mode: str, ref: str) -> JSONResponse:
+async def _area_saved_perimeter(db: Session, user: User, mode: str, ref: str, car_dados: str = "") -> JSONResponse:
     """Perímetro de um imóvel cadastrado ou de um laudo salvo (busca no CAR se o imóvel ainda não tem desenho)."""
     from app.services import area_records
 
@@ -26428,7 +26428,7 @@ async def _area_saved_perimeter(db: Session, user: User, mode: str, ref: str) ->
         if prop.geometry:
             result = area_analysis.describe_perimeter(prop.geometry, source="Imóvel cadastrado", label=prop.name, location=prop.location, car_number=prop.car_number)
         elif prop.car_number:
-            data = await run_in_threadpool(lookup_public_car, prop.car_number)
+            data = await run_in_threadpool(_lookup_car, prop.car_number, car_dados)
             result = area_analysis.describe_perimeter(data["geometry"], source="CAR (SICAR)", label=prop.name,
                                                       location=prop.location or data.get("location") or "", car_number=data.get("car_number") or prop.car_number)
             result["car_status"] = data.get("status") or ""
@@ -28437,7 +28437,7 @@ async def area_records_property_save(
             perimeter = area_analysis.describe_perimeter(form["geometry"], source=origin)
         elif form.get("buscar_car") and form.get("car_number", "").strip():
             try:
-                data = await run_in_threadpool(lookup_public_car, form["car_number"])
+                data = await run_in_threadpool(_lookup_car, form["car_number"], form.get("car_dados", ""))
                 perimeter = area_analysis.describe_perimeter(data["geometry"], source="CAR (SICAR)", location=data.get("location") or "",
                                                              car_number=data.get("car_number") or "")
             except CarPublicLookupError as exc:

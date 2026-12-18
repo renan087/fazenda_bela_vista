@@ -2526,3 +2526,22 @@ def test_perimeter_from_the_zip_downloaded_on_the_car_portal(area_app):
     data = res.json()["data"]
     assert data["from_car_file"] is True and data["legal_reserve_ha"] == 20.5 and data["app_ha"] == 3.25
     assert data["car_status"] == "ATIVO" and data["legal_reserve_rings"] == [] and data["area_ha"] > 0
+
+
+def test_saved_property_with_car_and_no_map_uses_what_the_browser_fetched(area_app, monkeypatch):
+    import app.web.routes as web_routes
+
+    car = "BA-2923407-8F6216CB30324ED98718CBE6B4089E05"
+    wfs = {"features": [{"geometry": SQUARE, "properties": {"cod_imovel": car, "municipio": "Palmas de Monte Alto", "uf": "BA", "status_imovel": "AT"}}]}
+    calls = []
+    monkeypatch.setattr(web_routes, "lookup_public_car", lambda numero: calls.append(numero) or (_ for _ in ()).throw(web_routes.CarPublicLookupError("O site do CAR não respondeu agora.")))
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    saved = area_app.post("/sisgeo/imoveis/salvar", data={"csrf_token": csrf, "name": "Sítio do CAR", "car_number": car}).json()
+    prop = next(p for p in saved["data"]["properties"] if p["car_number"] == car)
+    assert prop["car_number"] == car and not prop["has_geometry"]
+
+    opened = area_app.post("/sisgeo/perimetro", data={"csrf_token": csrf, "mode": "imovel", "imovel_id": str(prop["id"]), "car_dados": json.dumps(wfs)})
+    assert opened.status_code == 200 and not calls and opened.json()["data"]["car_status"] == "ATIVO"
+    # o perímetro ficou gravado no imóvel: na próxima vez não precisa do CAR
+    again = area_app.post("/sisgeo/perimetro", data={"csrf_token": csrf, "mode": "imovel", "imovel_id": str(prop["id"])})
+    assert again.status_code == 200 and not calls and again.json()["data"]["source"] == "Imóvel cadastrado"

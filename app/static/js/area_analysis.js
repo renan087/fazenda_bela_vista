@@ -439,6 +439,17 @@
 
   const fmtSource = (p) => [p.location, p.car_number ? `CAR ${p.car_number.slice(0, 11)}…${p.car_number.slice(-4)}` : '', p.source].filter(Boolean).join(' · ');
 
+  // Os servidores do CAR só respondem a acessos do Brasil: o navegador busca no SICAR e o servidor confere (vazio = o servidor tenta).
+  const carDados = async (numero) => {
+    const S = window.SisgeoImovel;
+    return (S && S.carNoNavegador && numero ? await S.carNoNavegador(numero) : null) || '';
+  };
+  // Imóvel com CAR e ainda sem mapa: o servidor busca o perímetro no CAR, então o navegador leva a resposta do SICAR.
+  const imovelFields = async (id) => {
+    const p = records.properties.find((x) => String(x.id) === String(id));
+    return { mode: 'imovel', imovel_id: id, car_dados: p && p.car_number && !p.has_geometry ? await carDados(p.car_number) : '' };
+  };
+
   const usePerimeter = (data) => {
     state.perimeter = data;
     show($('[data-aa-entry]'), false);
@@ -454,18 +465,18 @@
     if (state.mode === 'desenho') { startDrawing(); return; }
     const btn = $('[data-aa-go]');
     let fields;
-    if (state.mode === 'imovel') {
-      fields = { mode: 'imovel', imovel_id: $('[data-aa-prop]').value };
-    } else if (state.mode === 'car') {
+    if (state.mode === 'car') {
       const car = $('[data-aa-car]').value.trim();
       if (!car) { setError(errEntry, 'Digite o número do recibo do CAR.'); $('[data-aa-car]').focus(); return; }
       fields = { mode: 'car', car };
-    } else {
+    } else if (state.mode !== 'imovel') {
       if (!state.file) { setError(errEntry, 'Escolha o arquivo do perímetro.'); return; }
       fields = { mode: 'arquivo', arquivo: state.file };
     }
     busy(btn, true, { car: 'Buscando no SICAR…', imovel: 'Abrindo o imóvel…' }[state.mode] || 'Lendo arquivo…');
     try {
+      if (state.mode === 'imovel') fields = await imovelFields($('[data-aa-prop]').value);
+      else if (state.mode === 'car') fields.car_dados = await carDados(fields.car);
       usePerimeter(await post('/sisgeo/perimetro', fields));
     } catch (e) {
       setError(errEntry, e.message);
@@ -479,11 +490,11 @@
   const records = (() => { try { return JSON.parse(document.getElementById('aa-records').textContent || '{}'); } catch { return {}; } })();
   records.properties = records.properties || [];
   records.clients = records.clients || [];
-  const autoStart = async (fields) => {
+  const autoStart = async (pedido) => { // campos, ou a promessa deles (imóvel que ainda busca no SICAR)
     const btn = $('[data-aa-go]');
-    busy(btn, true, fields.mode === 'laudo' ? 'Abrindo o laudo…' : 'Abrindo o imóvel…');
+    busy(btn, true, pedido.mode === 'laudo' ? 'Abrindo o laudo…' : 'Abrindo o imóvel…');
     try {
-      usePerimeter(await post('/sisgeo/perimetro', fields));
+      usePerimeter(await post('/sisgeo/perimetro', await pedido));
       history.replaceState(null, '', `${location.pathname}?mapa=1`);
       busy(btn, false);
       $('[data-aa-analyze]').click();
@@ -495,7 +506,7 @@
   if (records.start && records.start.imovel && $('[data-aa-prop]')) {
     $('[data-aa-mode="imovel"]').click();
     $('[data-aa-prop]').value = records.start.imovel;
-    autoStart({ mode: 'imovel', imovel_id: records.start.imovel });
+    autoStart(imovelFields(records.start.imovel));
   } else if (records.start && records.start.laudo) {
     autoStart({ mode: 'laudo', laudo_id: records.start.laudo });
   }
