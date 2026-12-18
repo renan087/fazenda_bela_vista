@@ -530,6 +530,7 @@ def state(db: Session, scope: Any, property_id: Any) -> dict:
                       "laudo": {"id": emitidos[0].id, "number": emitidos[0].number} if emitidos else None},
         "calc": calc,
         "grau": _grau(len(calc["amostras"])),
+        "modelo": _modelo(db, scope),
         "checklist": _checklist(data, calc, docs["items"], n_owners, n_mats),
         "history": _history(db, scope, prop, reps),
         "analysis": analise,
@@ -545,12 +546,11 @@ def state(db: Session, scope: Any, property_id: Any) -> dict:
 
 # --------------------------------------------------------------------------- emitir o laudo
 
-def _next_number(db: Session, org: int | None) -> str:
-    year = date.today().year
-    q = db.query(AreaValuationReport.number).filter(AreaValuationReport.number.like(f"{year}/%"))
-    q = q.filter(AreaValuationReport.organization_id.is_(None) if org is None else AreaValuationReport.organization_id == org)
-    used = [int(n.split("/")[1]) for (n,) in q.all() if n and n.split("/")[-1].isdigit()]
-    return f"{year}/{(max(used) + 1) if used else 1:03d}"
+def _modelo(db: Session, scope: Any) -> dict:
+    """Partes do modelo de avaliação (aba Laudos): já vêm marcadas ou não na janela de emitir."""
+    from app.services import area_report_settings
+
+    return area_report_settings.model(db, scope, "avaliacao")["partes"]
 
 
 def report_data(db: Session, scope: Any, prop: AreaProperty, v: AreaValuation, *, number: str, purpose: str, technician: int, attach: list[str],
@@ -613,14 +613,21 @@ def emit(db: Session, scope: Any, property_id: Any, *, purpose: str, technician:
         raise AreaRecordError("Comece a avaliação antes de emitir o laudo.")
     org = _org(scope)
     kinds = [area_property_docs.check_kind(k) for k in (attach or [])][:20]
-    number = _next_number(db, org)
+    from app.services import area_report_settings as ars
+
+    number = ars.take_number(db, scope, "avaliacao", "", by)
+    modelo = ars.model(db, scope, "avaliacao")
     extra = {k: _txt((extra or {}).get(k), n) for k, n in EMISSAO.items() if _txt((extra or {}).get(k), n)}
     data = report_data(db, scope, prop, v, number=number, purpose=_txt(purpose, 120), technician=technician, attach=kinds, photos=photos, extra=extra, mapa=mapa)
+    p = data["property"]
+    data.update(partes=modelo["partes"], contact=ars.footer_line(db, scope), texto_final=ars.fill(modelo["texto"], {
+        "imóvel": p["name"], "município": p["location"], "proprietários": p["owners"], "valor total": f"R$ {brl(data['calc']['valor'])}",
+        "técnico": data["technician"]["name"], "data": date.today().strftime("%d/%m/%Y")}))
     pdf = area_valuation_pdf.build(data)
     slug = re.sub(r"[^a-z0-9]+", "_", (prop.name or "imovel").lower()).strip("_")[:40]
     row = AreaValuationReport(organization_id=org, valuation_id=v.id, property_id=prop.id, number=number, value=data["calc"]["valor"], purpose=_txt(purpose, 120),
                               attachments=[{"kind": k, "version": ver} for k, ver in data["versions"]],
-                              file_name=f"laudo_avaliacao_{number.replace('/', '_')}_{slug}.pdf", pdf=pdf, created_by=(by or "")[:255])
+                              file_name=f"laudo_avaliacao_{re.sub(r'[^A-Za-z0-9]+', '_', number)}_{slug}.pdf", pdf=pdf, created_by=(by or "")[:255])
     db.add(row)
     v.data = {**(v.data or {}), "emissao": {**extra, "finalidade": _txt(purpose, 120)}}
     for k, ver in data["versions"]:

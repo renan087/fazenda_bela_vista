@@ -85,14 +85,21 @@ class _Doc:
         if not drawn and self.head.get("name"):
             self.p.text(LEFT, y + 28, self.head["name"], 15, 700, DARK)
         lines = [x for x in (self.head.get("name", "") if drawn else "", " · ".join(x for x in (self.head.get("document", ""), self.head.get("city", "")) if x)) if x]
+        if self.head.get("number"):  # número do laudo (aba Laudos das Configurações)
+            lines.append(f"Laudo nº {self.head['number']}")
         for i, line in enumerate(lines):
-            self.p.text(RIGHT, y + 18 + i * 14.5, line, 10.5, 400, SUB, align="right")
-        self.y = y + 44 + 14
+            self.p.text(RIGHT, y + 18 + i * 14.5, line, 10.5, 600 if line.startswith("Laudo nº") else 400, INK if line.startswith("Laudo nº") else SUB, align="right")
+        self.y = y + max(44, 18 + 14.5 * (len(lines) - 1) + 6) + 14
 
     def foot(self) -> None:
         self.p.line(LEFT, FOOT_Y, RIGHT, FOOT_Y, LINE)
         self.p.text(LEFT, FOOT_Y + 16, self.footer, 10, 400, SUB)
-        self.p.text(LEFT, FOOT_Y + 30, f"Página {self.page} de {self.total}", 10, 400, SUB)
+        page = f"Página {self.page} de {self.total}"
+        if self.head.get("contact"):  # rodapé com o contato da empresa (aba Laudos)
+            from app.services.area_report import _fit_text
+
+            page = _fit_text(f"{page} · {self.head['contact']}", 10, 400, WIDTH - (60 + 52 * self.rubrics if self.rubrics else 0))
+        self.p.text(LEFT, FOOT_Y + 30, page, 10, 400, SUB)
         x = RIGHT
         for _ in range(self.rubrics):
             self.p.line(x - 44, FOOT_Y + 30, x, FOOT_Y + 30, "#9AA59E")

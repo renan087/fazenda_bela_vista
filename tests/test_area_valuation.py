@@ -46,7 +46,7 @@ def test_page_saves_parts_and_emits_the_report_with_the_attached_document(area_a
     o.app.post(f"/sisgeo/imoveis/{prop}/documentos/guardar", data={"csrf_token": o.csrf, "tipo": "matricula:10001", "campos": "{}"},
                files={"arquivo": ("m.pdf", make_pdf(MATRICULA), "application/pdf")})
     out = o.app.post(f"/sisgeo/imoveis/{prop}/avaliacao/emitir", data={"csrf_token": o.csrf, "finalidade": "Garantia de crédito rural", "anexos": json.dumps(["matricula:10001"])}).json()
-    assert out["ok"] and out["data"]["number"].endswith("/001")
+    assert out["ok"] and out["data"]["number"].endswith("/0001") and out["data"]["number"].startswith("LA-")
     pdf = o.app.get(out["data"]["url"]).content
     _, text = _pdf_text(pdf)
     assert "Laudo de avaliação do imóvel rural" in text and "Garantia de crédito rural" in text and "DOCUMENTOS ANEXADOS" in text and "CERTIDÃO DE INTEIRO TEOR" in text

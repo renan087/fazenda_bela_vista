@@ -171,7 +171,8 @@ def _append(pdf: bytes, attachments: list[tuple[str, bytes]]) -> bytes:
 
 def _draw(data: dict, total: int) -> tuple[bytes, int]:
     calc, prop, dados = data["calc"], data["property"], data.get("dados") or {}
-    head = {"logo": data.get("logo"), "name": data["company"].get("name", ""), "document": data["company"].get("document", ""), "city": data["company"].get("city", "")}
+    head = {"logo": data.get("logo"), "name": data["company"].get("name", ""), "document": data["company"].get("document", ""), "city": data["company"].get("city", ""),
+            "number": data.get("number", ""), "contact": data.get("contact", "")}
     d = _Laudo(total, f"Laudo de avaliação nº {data['number']} · {prop['name']}", 0, head)
     d.title("Laudo de avaliação do imóvel rural")
     d.p.text(LEFT, d.y + 2, f"Nº {data['number']} · emitido em {data['issued'].strftime('%d/%m/%Y')} · conforme a NBR 14653-3 (avaliação de imóveis rurais)", 10.5, 400, SUB)
@@ -265,26 +266,29 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
             [[e] + [num(FATOR[i][j]) for j in range(4)] for i, e in enumerate(ESTADOS)], size=9)
     d.note("Fonte: tabela de depreciação física e funcional (IBAPE-SP, adaptada de Mangossi).")
 
-    d.need(90)
-    d.heading(8, "Pesquisa de mercado")
+    pesquisa = (data.get("partes") or {}).get("pesquisa", True)  # parte do modelo (aba Laudos)
+    n = 8 if pesquisa else 7
     am = calc["amostras"]
-    if am:
+    if pesquisa:
+        d.need(90)
+        d.heading(8, "Pesquisa de mercado")
+    if pesquisa and am:
         d.table([("Imóvel parecido na região", 2.6, "left"), ("Negócio", 0.9, "left"), ("Data", 0.9, "left"), ("Área (ha)", 1, "right"), ("Preço", 1.4, "right"),
                  ("Por ha", 1.2, "right")],
                 [[f"{a['nome']}{' · ' + a['lugar'] if a['lugar'] else ''}", "Venda" if a["tipo"] == "venda" else "Oferta", a["data"], num(a["area"], 4),
                   f"R$ {brl(a['preco'])}", f"R$ {brl(a['por_ha'])}"] for a in am], ["Média", "", "", "", "", f"R$ {brl(calc['media_ha'])}"], size=9.5)
         d.note(f"Os {len(am)} negócios ficam a até {num(calc['desvio_pct'], 1)}% da média. Ofertas e vendas na região, informadas pelo responsável técnico.")
-    else:
+    elif pesquisa:
         d.para("O responsável técnico informou o valor do hectare ideal sem amostras na pesquisa.", 10.5, SUB)
 
     d.need(110)
-    d.heading(9, "Valor por componente")
+    d.heading(n + 1, "Valor por componente")
     d.table([("Componente", 3, "left"), ("Parte do valor", 1, "right"), ("Valor", 1.5, "right")],
             [["Terra nua", f"{calc['pct_terra']}%", f"R$ {brl(calc['terra'])}"], ["Benfeitorias", f"{calc['pct_benf']}%", f"R$ {brl(calc['benf'])}"]],
             ["Total calculado", "100%", f"R$ {brl(calc['total'])}"])
 
     d.need(70)
-    d.heading(10, "Domínio, garantias e pendências")
+    d.heading(n + 2, "Domínio, garantias e pendências")
     d.kv([("Domínio", dados.get("dominio", ""), 1), ("Liquidez", dados.get("liquidez", ""), 1), ("Garantias e pendências", dados.get("riscos", ""), 3)])
     if dados.get("onus"):
         sit = {"vigor": "Em vigor", "vencida": "Vencida, sem baixa", "baixada": "Baixada"}
@@ -298,9 +302,11 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
            "(Lei 6.015/1973, art. 176, e Decreto 4.449/2002).")
 
     d.need(220)
-    d.heading(11, "Conclusão")
+    d.heading(n + 3, "Conclusão")
     d.para(f"Pelo exposto, o valor de mercado de {prop['name']}, com {prop.get('area_label', '')}, terra nua e benfeitorias, é de R$ {brl(calc['valor'])} "
            f"({reais_por_extenso(calc['valor'])}), em {long_date(data['issued'])}.", 11.5, INK, 500)
+    if data.get("texto_final"):
+        d.para(data["texto_final"], 10.5)
     if dados.get("observacoes"):
         d.para(dados["observacoes"], 10.5)
     tech = data.get("technician") or {}

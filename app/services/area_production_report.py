@@ -153,6 +153,12 @@ def _defaults(db: Session, scope: Any, client: AreaClient, prod: AreaProduction)
         city, state = client.city, client.state or ""
     else:
         city, state = p_city, p_state
+    from app.services import area_report_settings as ars
+
+    modelo = ars.model(db, scope, "producao")
+    signer = ((area_company.for_documents(db, scope).get("technicians") or [{}])[0]).get("name", "")
+    texto = ars.fill(modelo["texto"], {"cliente": client.name, "município": " - ".join(x for x in (p_city, p_state) if x), "técnico": signer,
+                                       "data": date.today().strftime("%d/%m/%Y")})
     notes = []
     for p in prod.places or []:
         o = org.get(p.get("id"))
@@ -160,8 +166,8 @@ def _defaults(db: Session, scope: Any, client: AreaClient, prod: AreaProduction)
             notes.append(f"O imóvel {p.get('name')} é {ORIGINS[o['origem']].lower()} por {o['cedente']}, conforme {o['contrato'] or 'contrato'}.")
     return {"tec": TECH[model["nv"]][0], "cadeia": "ind", "part": 100.0, "conf": prod.cycle_start.strftime("%m/%Y") if form.place == "conf" else "",
             "imoveis": {str(pid): {"origem": o["origem"], "cpf": o["cpf"]} for pid, o in org.items()},
-            "arr_terra": 0.0, "arr_agua": 0.0, "maq": 0.0, "rt": "", "rt_cpf": "", "local": " - ".join(x for x in (city, state) if x),
-            "data": date.today().strftime("%d/%m/%Y"), "obs": " ".join(notes), "secoes": {k: True for k in SECTION_KEYS}}
+            "arr_terra": 0.0, "arr_agua": 0.0, "maq": 0.0, "rt": signer, "rt_cpf": "", "local": " - ".join(x for x in (city, state) if x),
+            "data": date.today().strftime("%d/%m/%Y"), "obs": " ".join(x for x in (*notes, texto) if x), "secoes": {k: modelo["partes"].get(k, True) for k in SECTION_KEYS}}
 
 
 def form_data(db: Session, scope: Any, client_id: Any, production_id: Any) -> dict:
@@ -177,7 +183,7 @@ def form_data(db: Session, scope: Any, client_id: Any, production_id: Any) -> di
     saved = prod.report if isinstance(prod.report, dict) else {}
     base = _defaults(db, scope, client, prod)
     data = {**base, **{k: v for k, v in saved.items() if k in base}}
-    data["secoes"] = {k: bool((saved.get("secoes") or {}).get(k, True)) for k in SECTION_KEYS}
+    data["secoes"] = {k: bool((saved.get("secoes") or {}).get(k, base["secoes"][k])) for k in SECTION_KEYS}
     ims = dict(base["imoveis"])
     for pid, v in (saved.get("imoveis") or {}).items():
         if pid in ims and isinstance(v, dict):
@@ -312,6 +318,9 @@ def report_pdf(db: Session, scope: Any, client_id: Any, production_id: Any) -> t
         "price": price, "prod": prodv, "prod_note": p_note, "props": props, "calc": calc, "ev": ev, "sim": sim,
         "custeio": fd["custeio"], "direto": fd["direto"], "unit": form.unit, "units": form.units,
     }
+    from app.services import area_report_settings as ars
+
+    data.update(number=ars.take_number(db, scope, "producao", str(prod.id)), contact=ars.footer_line(db, scope))
     pdf = area_production_pdf.build(data)
     slug = re.sub(r"[^a-z0-9]+", "_", form.title.lower().encode("ascii", "ignore").decode()).strip("_")
     return pdf, f"laudo_producao_{slug}_{prod.year}.pdf"

@@ -1,4 +1,4 @@
-/* SiSGeo · Produção agropecuária (prefixo pr-). Três telas na mesma página, escolhidas por data-view:
+/* SiSGeo · Produção agropecuária (prefixo pr-). Telas na mesma página, escolhidas por data-view (laudos = aba Laudos das Configurações):
    lista (produções do cliente), producao (uma produção: receita e custos, rebanho) e planilhas (Configurações).
    O assistente "Nova produção" tem 4 passos (ano e forma → quantidade → imóveis → conferir) e o resumo fixo à direita;
    a cada informação o servidor refaz a conta (/simular) e nada é gravado sem o "Confirmar produção". */
@@ -27,6 +27,8 @@
     lapis: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z', dots: 'M12 6h.01M12 12h.01M12 18h.01', lixo: 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14',
     planilha: 'M4 4h16v16H4zM4 10h16M4 15h16M10 4v16', laudo: 'M6 3h9l3 3v15H6zM9 17v-3M12 17v-6M15 17v-4', cfg: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
     doc: 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8M8 17h8', casa: 'M3 10.5 12 3l9 7.5V21H3zM9 21v-6h6v6',
+    user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0', hash: 'M5 9h14M5 15h14M10 3 8 21M16 3l-2 18', rod: 'M4 4h16v16H4zM4 16h16',
+    img: 'M4 5h16v14H4zM8 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM20 16l-5-5-9 8', lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', mapa: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14',
   };
   const ic = (k, s = 18, w = 1.9) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${I[k]}"/></svg>`;
   const pl = (n, one, many) => `${nf(n)} ${n === 1 ? one : many}`;
@@ -745,7 +747,7 @@
       root.innerHTML = `<div class="pr-pg${root.dataset.vis ? ' ja' : ''}">
         <div class="pr-head"><div class="pr-ht"><span class="pr-hic">${ic('cfg', 24, 1.8)}</span><div><small>Empresa · Configurações</small><h1>Planilhas de custo e receita</h1></div></div>
           <div class="pr-ha2"><button type="button" class="pr-btn" data-novo-ano>${ic('mais', 17, 2.2)}Preços de ${next}</button><button type="button" class="pr-btn is-primary" data-precos>${ic('lapis', 17)}Editar preços de ${esc(D.ano)}</button></div></div>
-        <nav class="pr-tabs" aria-label="Seções das configurações"><a href="/sisgeo/configuracoes/contratos">${ic('doc', 17)}Contratos</a><span class="on" aria-current="page">${ic('planilha', 17)}Planilhas</span><a href="/sisgeo/configuracoes/pastos-rebanho">${ic('boi', 17)}Pastos e rebanho</a><span class="off">${ic('laudo', 17)}Laudos<u>Em breve</u></span><a href="/sisgeo/empresa">${ic('casa', 17)}Dados da empresa</a></nav>
+        <nav class="pr-tabs" aria-label="Seções das configurações"><a href="/sisgeo/configuracoes/contratos">${ic('doc', 17)}Contratos</a><span class="on" aria-current="page">${ic('planilha', 17)}Planilhas</span><a href="/sisgeo/configuracoes/pastos-rebanho">${ic('boi', 17)}Pastos e rebanho</a><a href="/sisgeo/configuracoes/laudos">${ic('laudo', 17)}Laudos</a><a href="/sisgeo/empresa">${ic('casa', 17)}Dados da empresa</a></nav>
         <p class="pr-plsub">Valores por animal no ano, só o custo operacional. Cada forma tem 3 modelos (baixa, média e alta tecnologia) e os preços do ano valem para todos.</p>
         <div class="pr-bar"><div class="pr-seg" role="radiogroup" aria-label="Ano dos preços">${D.anos.map((a) => `<button type="button" role="radio" aria-checked="${a === D.ano}" class="${a === D.ano ? 'on' : ''}" data-ano="${a}">Preços de ${a}</button>`).join('')}</div>
           <span class="pr-pi az">Atualizados em ${esc(D.ref)}</span><span class="pr-reg">${esc(D.regiao)}</span></div>
@@ -903,7 +905,7 @@
       paint(root, `<div class="pr-pg${root.dataset.vis ? ' ja' : ''}">
         <div class="pr-head"><div class="pr-ht"><span class="pr-hic">${ic('cfg', 24, 1.8)}</span><div><small>Empresa · Configurações</small><h1>Pastos e rebanho</h1></div></div>
           <div class="pr-ha2"><button type="button" class="pr-btn" data-padrao>${ic('volta', 17, 2)}Voltar ao padrão</button></div></div>
-        <nav class="pr-tabs" aria-label="Seções das configurações"><a href="/sisgeo/configuracoes/contratos">${ic('doc', 17)}Contratos</a><a href="/sisgeo/configuracoes/planilhas">${ic('planilha', 17)}Planilhas</a><span class="on" aria-current="page">${ic('boi', 17)}Pastos e rebanho</span><span class="off">${ic('laudo', 17)}Laudos<u>Em breve</u></span><a href="/sisgeo/empresa">${ic('casa', 17)}Dados da empresa</a></nav>
+        <nav class="pr-tabs" aria-label="Seções das configurações"><a href="/sisgeo/configuracoes/contratos">${ic('doc', 17)}Contratos</a><a href="/sisgeo/configuracoes/planilhas">${ic('planilha', 17)}Planilhas</a><span class="on" aria-current="page">${ic('boi', 17)}Pastos e rebanho</span><a href="/sisgeo/configuracoes/laudos">${ic('laudo', 17)}Laudos</a><a href="/sisgeo/empresa">${ic('casa', 17)}Dados da empresa</a></nav>
         <section class="pr-rb"><div class="pr-rbtb" role="tablist" aria-label="Tabelas">
           <button type="button" role="tab" aria-selected="${aba === 'a'}" class="${aba === 'a' ? 'on' : ''}" data-aba="a">Tabela de apascentamento<em>${rowsOf('a').length} formas</em></button>
           <button type="button" role="tab" aria-selected="${aba === 'p'}" class="${aba === 'p' ? 'on' : ''}" data-aba="p">Plantel mínimo<em>${rowsOf('p').length} formas</em></button></div>
@@ -1023,8 +1025,144 @@
     draw();
   };
 
+  // ------------------------------------------------------------------ Configurações · Laudos (desenho aprovado em 18/12/2026)
+  const laudos = () => {
+    let busy = false;
+    const G = () => D.geral;
+    const assina = () => G().tecnicos.find((t) => t.id === G().assina);
+    const editados = () => D.modelos.filter((m) => m.editado).length;
+    const draw = () => {
+      setTimeout(() => { root.dataset.vis = '1'; }, 0);
+      const g = G(), a = assina(), ne = editados();
+      paint(root, `<div class="pr-pg${root.dataset.vis ? ' ja' : ''}">
+        <div class="pr-head"><div class="pr-ht"><span class="pr-hic">${ic('cfg', 24, 1.8)}</span><div><small>Empresa · Configurações</small><h1>Laudos</h1></div></div></div>
+        <nav class="pr-tabs" aria-label="Seções das configurações"><a href="/sisgeo/configuracoes/contratos">${ic('doc', 17)}Contratos</a><a href="/sisgeo/configuracoes/planilhas">${ic('planilha', 17)}Planilhas</a><a href="/sisgeo/configuracoes/pastos-rebanho">${ic('boi', 17)}Pastos e rebanho</a><span class="on" aria-current="page">${ic('laudo', 17)}Laudos</span><a href="/sisgeo/empresa">${ic('casa', 17)}Dados da empresa</a></nav>
+        <div class="pr-lzr">
+          <div><span class="pr-lzi">${ic('user', 18)}</span><span><small>Assina por padrão</small><b>${a ? esc([a.name, a.registry].filter(Boolean).join(' · ')) : 'Nenhum técnico cadastrado'}</b></span></div>
+          <div><span class="pr-lzi">${ic('hash', 18)}</span><span><small>Próximo número</small><b>${esc(g.proximo_t)}</b></span></div>
+          <div><span class="pr-lzi">${ic('doc', 18)}</span><span><small>Modelos de laudo</small><b>${D.modelos.length} modelos · ${ne ? pl(ne, 'editado', 'editados') : 'todos no padrão'}</b></span></div>
+        </div>
+        <div class="pr-lzg">
+          <section class="pr-lzc"><div class="pr-lzch"><h2>Para todos os laudos</h2></div>
+            <div class="pr-lzl"><span class="pr-lzi s">${ic('user', 18)}</span><span><b>Quem assina</b><small>Técnico que entra por padrão. Dá para trocar em cada laudo.</small></span>
+              ${g.tecnicos.length ? `<select class="pr-in pr-lzs" data-assina aria-label="Técnico que assina por padrão">${g.tecnicos.map((t) => `<option value="${t.id}"${t.id === g.assina ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>`
+    : `<a class="pr-btn sm" href="/sisgeo/empresa">${ic('mais', 16, 2.2)}Cadastrar técnico</a>`}</div>
+            <div class="pr-lzl"><span class="pr-lzi s">${ic('hash', 18)}</span><span><b>Numeração</b><small>Prefixo, ano e número em sequência. Recomeça em janeiro.</small></span>
+              <button type="button" class="pr-in pr-lzs pr-lzb" data-num aria-label="Mudar a numeração: próximo ${esc(g.proximo_t)}"><span>${esc(g.proximo_t)}</span>${ic('baixo', 16, 2)}</button></div>
+            <label class="pr-lzl"><span class="pr-lzi s">${ic('rod', 18)}</span><span><b>Rodapé</b><small>Endereço, telefone e e-mail da empresa e “página 1 de 6”.</small></span>
+              <input type="checkbox" class="pr-lzsw" role="switch" data-rodape${g.rodape ? ' checked' : ''} aria-label="Rodapé com os dados da empresa"></label>
+            <div class="pr-lzl"><span class="pr-lzi s">${ic('img', 18)}</span><span><b>Logotipo e dados da empresa</b><small>${g.empresa ? `${esc(g.empresa)} · vêm de Dados da empresa` : 'Cadastre em Dados da empresa'}</small></span>
+              <a class="pr-lzk" href="/sisgeo/empresa">Abrir${ic('seta', 14, 2.2)}</a></div>
+            <div class="pr-lzf">Vale para os ${D.modelos.length} modelos. O laudo já emitido não muda.</div>
+          </section>
+          <section class="pr-lzc"><div class="pr-lzch"><h2>Modelos de laudo</h2><small>partes e textos de cada um</small></div>
+            ${D.modelos.map((m) => `<button type="button" class="pr-lzm" data-mod="${m.key}"><span class="pr-lzi b">${ic(m.icon, 20)}</span>
+              <span class="tx"><b>${esc(m.t)}</b><span class="pr-lzch2${m.editado ? ' ed' : ''}">${m.fixo ? 'Fixo' : m.editado ? 'Editado' : 'Padrão'}</span><small>${esc(m.s)}</small></span>
+              <span class="pg">${esc(m.pg)}</span><span class="pr-lzk">${m.fixo ? 'Ver' : 'Ver e editar'}</span><span class="cv">${ic('seta', 18, 2)}</span></button>`).join('')}
+          </section>
+        </div></div>`);
+    };
+    const salvaGeral = async (dados, ok) => {
+      if (busy) return false;
+      busy = true;
+      const r = await post('/sisgeo/configuracoes/laudos/geral', { dados });
+      busy = false;
+      if (!r.ok) { toast(r.message, 'er'); draw(); return false; }
+      D = r.data; draw(); toast(ok || r.message);
+      return true;
+    };
+    const numeracao = () => {
+      const g = G();
+      const m = openModal(`<div class="pr-mh"><div><h2>Numeração dos laudos</h2><p>Avaliação, capacidade de apascentamento e produção agropecuária</p></div><button type="button" class="pr-ib" data-pr-x aria-label="Fechar">${ic('x', 20)}</button></div>
+        <div class="pr-mb"><div class="pr-lzn"><label><span>Prefixo</span><input class="pr-in" name="prefixo" maxlength="6" value="${esc(g.prefixo)}" autocomplete="off" placeholder="LA"></label>
+          <label><span>Próximo número</span><input class="pr-in" name="proximo" inputmode="numeric" maxlength="5" value="${g.proximo}" autocomplete="off"></label></div>
+          <div class="pr-lzpv"><small>O próximo laudo sai com</small><b data-pv></b></div>
+          <p class="pr-tx">Em janeiro a sequência volta para 1. O mesmo laudo gerado de novo (mesma produção, mesmo imóvel no ano) mantém o número que já recebeu.</p></div>
+        <div class="pr-mf"><button type="button" class="pr-btn" data-pr-x>Cancelar</button><button type="button" class="pr-btn is-primary" data-ok>${ic('ok', 16, 2.4)}Salvar numeração</button></div>`, 'sm');
+      const pf = m.mo.querySelector('[name=prefixo]'), nx = m.mo.querySelector('[name=proximo]'), pv = m.mo.querySelector('[data-pv]');
+      const fmt = () => { const p = pf.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); const n = String(parseInt(nx.value.replace(/\D/g, ''), 10) || 1).padStart(4, '0'); return `${p ? p + '-' : ''}${g.ano}/${n}`; };
+      const limpa = (el, v) => { if (el.value !== v) el.value = v; };
+      const up = () => { limpa(pf, pf.value.toUpperCase().replace(/[^A-Z0-9]/g, '')); limpa(nx, nx.value.replace(/\D/g, '')); pv.textContent = fmt(); };
+      pf.addEventListener('input', up); nx.addEventListener('input', up); up();
+      m.mo.querySelector('[data-ok]').addEventListener('click', async () => {
+        if (await salvaGeral({ prefixo: pf.value, proximo: nx.value || String(g.proximo) }, `Numeração gravada. O próximo laudo sai com ${fmt()}.`)) m.close();
+      });
+      pf.focus();
+    };
+    const modelo = (key) => {
+      const md = D.modelos.find((x) => x.key === key);
+      const g = G();
+      if (md.fixo) {
+        const m = openModal(`<div class="pr-mh"><div class="pr-lzmh"><span class="pr-lzi b">${ic(md.icon, 22)}</span><div><h2>${esc(md.t)}</h2><p>${esc(md.s)} · ${esc(md.pg)}</p></div></div><button type="button" class="pr-ib" data-pr-x aria-label="Fechar">${ic('x', 20)}</button></div>
+          <div class="pr-mb"><p class="pr-tx">${esc(md.nota)}</p><p class="pr-tx">Logotipo e nome da empresa vêm de Dados da empresa.</p></div>
+          <div class="pr-mf"><button type="button" class="pr-btn is-primary" data-pr-x>Entendi</button></div>`, 'sm');
+        return m;
+      }
+      const on = Object.fromEntries(md.partes.map((p) => [p.k, p.on]));
+      let texto = md.texto;
+      const mudou = () => texto.trim() !== md.texto_padrao.trim();
+      const chip = () => `<span class="pr-lzch2${mudou() ? ' ed' : ''}">${mudou() ? 'Seu texto' : 'Texto do SiSGeo'}</span>`;
+      const prev = () => `<div class="pr-lzpg"><span class="lg">${g.logo ? `<img src="${esc(g.logo)}" alt="">` : 'LOGO'}</span><span class="t">${esc(md.t.toUpperCase())}</span><span class="nm">Laudo nº ${esc(g.proximo_t)}</span>
+        <i class="m"></i><i></i><i class="s"></i>${md.partes.filter((p) => on[p.k]).slice(0, 5).map(() => '<i class="m g"></i><i></i>').join('')}<span class="sp"></span>
+        <span class="rod"><span>${g.rodape && g.contato ? esc(g.contato) : ''}</span><span>Página 1 de ${esc(md.pg.replace(/\D.*/, '') || '1')}</span></span></div>`;
+      const m = openModal(`<div class="pr-mh"><div class="pr-lzmh"><span class="pr-lzi b">${ic(md.icon, 22)}</span><div><h2>${esc(md.t)} <span data-ed>${md.editado ? '<span class="pr-lzch2 ed">Editado</span>' : ''}</span></h2><p>Mudanças valem para os próximos laudos. Os já emitidos ficam como estão.</p></div></div><button type="button" class="pr-ib" data-pr-x aria-label="Fechar">${ic('x', 20)}</button></div>
+        <div class="pr-lzmb"><div class="pr-lzml">
+          <div><p class="pr-lzst">Partes do laudo</p>${md.partes.map((p) => `<label class="pr-lzpt${p.lock ? ' lk' : ''}"><span class="dt-chk"><input type="checkbox" class="dt-check" data-pt="${p.k}"${on[p.k] ? ' checked' : ''}${p.lock ? ' disabled' : ''} aria-label="${esc(p.t)}"></span>
+            <span><b>${esc(p.t)}</b><small>${esc(p.s)}</small></span>${p.lock ? `<em>${ic('lock', 13, 2.2)}sempre sai</em>` : ''}</label>`).join('')}</div>
+          <div><div class="pr-lzth"><p class="pr-lzst">${esc(md.texto_t)}</p><span data-chip>${chip()}</span><button type="button" class="pr-lzk" data-volta${mudou() ? '' : ' hidden'}>${ic('volta', 14, 2)}Voltar ao texto do SiSGeo</button></div>
+            <textarea class="pr-in pr-lzta" data-texto maxlength="1500" rows="5" aria-label="${esc(md.texto_t)}">${esc(texto)}</textarea>
+            <div class="pr-lzfl"><small>Toque num campo para pôr no texto. O SiSGeo preenche no laudo.</small>${md.campos.map((c) => `<button type="button" data-campo="${esc(c.k)}" title="${esc(c.t)}">{${esc(c.k)}}</button>`).join('')}</div></div>
+        </div>
+        <div class="pr-lzmr"><p class="pr-lzst">Prévia da primeira página</p><div data-prev>${prev()}</div><span class="cap">${esc(md.pg)} com as partes marcadas</span></div></div>
+        <div class="pr-mf"><p class="pr-mfn">${ic('lock', 15, 2)}As partes com cadeado sempre saem: sem elas o laudo fica incompleto.</p><button type="button" class="pr-btn" data-pr-x>Cancelar</button><button type="button" class="pr-btn is-primary" data-ok>${ic('ok', 16, 2.4)}Salvar modelo</button></div>`, 'lz');
+      const ta = m.mo.querySelector('[data-texto]');
+      const refresh = () => {
+        m.mo.querySelector('[data-chip]').innerHTML = chip();
+        m.mo.querySelector('[data-volta]').hidden = !mudou();
+        m.mo.querySelector('[data-prev]').innerHTML = prev();
+      };
+      ta.addEventListener('input', () => { texto = ta.value; refresh(); });
+      m.mo.addEventListener('change', (e) => { const c = e.target.closest('[data-pt]'); if (c && !c.disabled) { on[c.dataset.pt] = c.checked; refresh(); } });
+      m.mo.addEventListener('click', (e) => {
+        const c = e.target.closest('[data-campo]');
+        if (c) {
+          const ins = `{${c.dataset.campo}}`, a = ta.selectionStart ?? ta.value.length, b = ta.selectionEnd ?? a;
+          ta.value = ta.value.slice(0, a) + ins + ta.value.slice(b);
+          ta.focus(); ta.setSelectionRange(a + ins.length, a + ins.length);
+          texto = ta.value; refresh();
+          return;
+        }
+        if (e.target.closest('[data-volta]')) { ta.value = md.texto_padrao; texto = ta.value; refresh(); ta.focus(); }
+      });
+      m.mo.querySelector('[data-ok]').addEventListener('click', async (e) => {
+        if (busy) return;
+        busy = true; const b = e.currentTarget; b.disabled = true;
+        const r = await post(`/sisgeo/configuracoes/laudos/modelo/${md.key}`, { dados: { partes: on, texto } });
+        busy = false; b.disabled = false;
+        if (!r.ok) { toast(r.message, 'er'); return; }
+        D = r.data; m.close(); draw(); toast(r.message);
+      });
+      return m;
+    };
+    root.addEventListener('change', (e) => {
+      if (e.target.matches('[data-assina]')) {
+        const t = G().tecnicos.find((x) => String(x.id) === e.target.value);
+        salvaGeral({ assina: Number(e.target.value) }, `${t ? t.name : 'O técnico'} assina por padrão.`);
+      } else if (e.target.matches('[data-rodape]')) {
+        salvaGeral({ rodape: e.target.checked }, e.target.checked ? 'Rodapé ligado: endereço, telefone e e-mail saem em toda página.' : 'Rodapé desligado: sai só o número da página.');
+      }
+    });
+    root.addEventListener('click', (e) => {
+      if (e.target.closest('[data-num]')) { numeracao(); return; }
+      const b = e.target.closest('[data-mod]');
+      if (b) modelo(b.dataset.mod);
+    });
+    draw();
+  };
+
   if (view === 'producao') producao();
   else if (view === 'planilhas') planilhas();
   else if (view === 'rebanho') rebanho();
+  else if (view === 'laudos') laudos();
   else lista();
 })();

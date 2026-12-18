@@ -88,7 +88,8 @@ def _maps(d: _Laudo, props: list[dict]) -> bool:
 def _draw(data: dict, total: int) -> tuple[bytes, int]:
     c, form, dd, calc, sim = data["client"], data["form"], data["d"], data["calc"], data["sim"]
     co, rt = data["company"], data["rt"]
-    head = {"logo": data.get("logo"), "name": co.get("name", ""), "document": co.get("document", ""), "city": co.get("city", "")}
+    head = {"logo": data.get("logo"), "name": co.get("name", ""), "document": co.get("document", ""), "city": co.get("city", ""),
+            "number": data.get("number", ""), "contact": data.get("contact", "")}
     d = _Laudo(total, f"Produção agropecuária · {c['name']} · {form.title} {data['year']}", 0, head)
     leite = form.activity == "leite"
     sit = "obtida" if data["closed"] else "prevista"

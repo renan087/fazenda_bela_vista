@@ -537,6 +537,7 @@
     let fin = FINS.includes(fin0) ? fin0 : 'Outra';
     const docs = D.docs.filter((x) => x.status !== 'dispensado' && (x.status !== 'opcional' || x.version));
     const pode = (x) => x.status === 'ok' || x.status === 'velho';
+    const MOD = D.modelo || {};
     const nFotos = c.benfeitorias.reduce((s, b) => s + (b.fotos || []).length, 0);
     const comFoto = c.benfeitorias.filter((b) => (b.fotos || []).length).length;
     const pgFotos = Math.ceil(nFotos / 4);
@@ -544,7 +545,7 @@
     const linha = (x) => `<label class="av-ax${pode(x) ? '' : ' is-off'}"><span class="dt-chk"><input type="checkbox" class="dt-check" data-doc="${esc(x.kind)}" data-pg="${x.pages || 0}"${pode(x) ? (x.anexo === false ? '' : ' checked') : ' disabled'} aria-label="Anexar ${esc(x.label)}"></span>
       <span class="tx"><b>${esc(x.label)}</b><small class="${x.status === 'velho' ? 'is-w' : ''}">${esc(pode(x) ? `${x.sub} · da ficha do imóvel` : 'Falta na ficha do imóvel')}</small></span>
       ${pode(x) ? (x.status === 'velho' ? `<a class="av-ax-b is-s" href="${esc(root.dataset.back)}">${ic('troca', 14, 2)}Trocar</a>` : (x.pages ? `<span class="pg">${pl(x.pages)}</span>` : '')) : `<a class="av-ax-b" href="${esc(root.dataset.back)}">${ic('up', 14, 2)}Enviar</a>`}</label>`;
-    const fotos = nFotos ? `<label class="av-ax"><span class="dt-chk"><input type="checkbox" class="dt-check" name="fotos" data-pg="${pgFotos}" checked aria-label="Anexar as fotos das benfeitorias"></span>
+    const fotos = nFotos ? `<label class="av-ax"><span class="dt-chk"><input type="checkbox" class="dt-check" name="fotos" data-pg="${pgFotos}"${MOD.fotos === false ? '' : ' checked'} aria-label="Anexar as fotos das benfeitorias"></span>
       <span class="tx"><b>Fotos das benfeitorias</b><small>${nFotos} ${nFotos === 1 ? 'foto' : 'fotos'}, 4 por página · da avaliação</small></span><span class="pg">${pl(pgFotos)}</span></label>` : '';
     const sem = c.benfeitorias.length - comFoto;
     const somaOk = D.property.area_ha ? Math.abs(c.area - D.property.area_ha) <= Math.max(0.01, D.property.area_ha * 0.005) : true;
@@ -564,9 +565,9 @@
           ${ck(c.amostras.length >= 3, `${c.amostras.length} ${c.amostras.length === 1 ? 'negócio' : 'negócios'} na pesquisa de mercado`, D.grau ? `Grau de fundamentação ${D.grau}` : 'Com menos de 3 negócios o laudo fica sem grau de fundamentação')}
           ${ck(pr.ok, 'Proprietários, matrículas e CAR', `${esc(pr.sub)}${D.property.car_number ? ' · CAR informado' : ' · sem CAR'}`)}
           ${c.benfeitorias.length ? ck(!sem, `Fotos de ${comFoto} das ${c.benfeitorias.length} benfeitorias`, sem ? 'O laudo sai assim mesmo; as que faltam ficam sem foto' : 'Todas com foto') : ''}</section>
-        <section class="av-u-se"><label class="av-swl"><span><b>Anexar documentos ao final</b><small>Vêm da ficha do imóvel e da avaliação · o laudo lista o que foi anexado</small></span><input type="checkbox" class="ge-sw" role="switch" name="anexar" checked></label>
+        <section class="av-u-se"><label class="av-swl"><span><b>Anexar documentos ao final</b><small>Vêm da ficha do imóvel e da avaliação · o laudo lista o que foi anexado</small></span><input type="checkbox" class="ge-sw" role="switch" name="anexar"${MOD.documentos === false ? '' : ' checked'}></label>
           <div class="av-axb" data-dcs><div class="av-axb-h"><span data-dcs-n></span><button type="button" data-todos></button></div>${docs.map(linha).join('')}${fotos}${!docs.length && !fotos ? '<p class="av-dica" style="padding:12px 14px">Nenhum documento na ficha do imóvel ainda.</p>' : ''}</div>
-          ${D.valuation.uso_data ? `<label class="av-ax-map"><span class="av2-ri" aria-hidden="true">${ic('mapa', 18)}</span><span><b>Mapa do uso do solo entra no laudo</b>A terra nua usou a análise do SiSGeo de ${esc(D.valuation.uso_data)}: o mapa sai pintado, com a legenda</span><input type="checkbox" class="ge-sw" role="switch" name="mapa" checked aria-label="Mapa do uso do solo no laudo"></label>` : ''}</section>
+          ${D.valuation.uso_data ? `<label class="av-ax-map"><span class="av2-ri" aria-hidden="true">${ic('mapa', 18)}</span><span><b>Mapa do uso do solo entra no laudo</b>A terra nua usou a análise do SiSGeo de ${esc(D.valuation.uso_data)}: o mapa sai pintado, com a legenda</span><input type="checkbox" class="ge-sw" role="switch" name="mapa"${MOD.mapa === false ? '' : ' checked'} aria-label="Mapa do uso do solo no laudo"></label>` : ''}</section>
         <div class="av-u-pr">${ic('check', 18, 2.2)}<div><b>Valor no laudo: R$ ${brl(c.valor)}</b><small>${c.valor !== c.total ? `Arredondado como a norma permite · calculado R$ ${brl(c.total)}` : 'Valor calculado, sem arredondamento'}</small></div></div>`,
       pronto: (g) => {
         g.host.querySelector('.gi-dr-f').insertAdjacentHTML('afterbegin', '<span class="av-rod" data-rod></span>');

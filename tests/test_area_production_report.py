@@ -68,6 +68,9 @@ def test_report_validates_and_handles_milk(prod):
     assert ok.status_code == 200
     _, text = _text(prod.app.get(f"{prod.url}/{pid}/laudo.pdf").content)
     assert "litros por matriz/dia" in text and "Indeterminado" in text and "Ponta" not in text and "Pecuária leiteira" in text
+    assert "Laudo nº LA-" in text  # número da aba Laudos; gerado de novo, mantém o mesmo
+    _, again = _text(prod.app.get(f"{prod.url}/{pid}/laudo.pdf").content)
+    assert again.split("Laudo nº ")[1][:12] == text.split("Laudo nº ")[1][:12]
 
 
 def test_report_in_hectares_when_the_property_uses_the_company_table(prod, monkeypatch):

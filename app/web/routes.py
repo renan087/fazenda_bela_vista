@@ -28945,6 +28945,48 @@ def area_herd_tables_save(request: Request, csrf_token: str = Form(...), dados: 
     return _area_production_json(db, user, run)
 
 
+@router.get("/sisgeo/configuracoes/laudos")
+def area_report_settings_page(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web),
+                              csrf_token: str = Depends(get_csrf_token)):
+    """Aba Laudos: quem assina, numeração, rodapé e o modelo de cada laudo. Vale para todos os clientes."""
+    denied = _require_sisgeo(request, user)
+    if denied:
+        return denied
+    from app.services import area_report_settings
+
+    return templates.TemplateResponse(
+        "sisgeo_producao.html",
+        _base_context(request, user, csrf_token, "area_analysis", title="Laudos", ax_active="configuracoes", **_sisgeo_ctx(user),
+                      prd_view="laudos", prd_data=area_report_settings.page_data(db, _area_scope(user))),
+    )
+
+
+@router.post("/sisgeo/configuracoes/laudos/geral")
+def area_report_settings_general(request: Request, csrf_token: str = Form(...), dados: str = Form(...), db: Session = Depends(get_db),
+                                 user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    from app.services import area_livestock, area_report_settings
+
+    def run(scope):
+        area_report_settings.save_general(db, scope, area_livestock.parse_payload(dados), user.email or "")
+        return {"data": area_report_settings.page_data(db, scope), "message": "Gravado. Vale para os próximos laudos."}
+
+    return _area_production_json(db, user, run)
+
+
+@router.post("/sisgeo/configuracoes/laudos/modelo/{kind}")
+def area_report_settings_model(request: Request, kind: str, csrf_token: str = Form(...), dados: str = Form(...), db: Session = Depends(get_db),
+                               user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    from app.services import area_livestock, area_report_settings
+
+    def run(scope):
+        area_report_settings.save_model(db, scope, kind, area_livestock.parse_payload(dados), user.email or "")
+        return {"data": area_report_settings.page_data(db, scope), "message": "Modelo gravado. Os próximos laudos já saem assim."}
+
+    return _area_production_json(db, user, run)
+
+
 # ---- Capacidade dos pastos do imóvel (capacidade de apascentamento)
 
 @router.get("/sisgeo/clientes/{client_id}/capacidade")
