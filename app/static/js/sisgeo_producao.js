@@ -484,32 +484,45 @@
   // ------------------------------------------------------------------ lista de produções do cliente
   const lista = () => {
     const rz = D.resumo;
+    const ano = D.ano_atual;
+    const doAno = D.items.filter((s) => s.ano === ano);
+    const bruta = doAno.reduce((t, s) => t + (s.receita || 0), 0), custo = doAno.reduce((t, s) => t + (s.custo || 0), 0);
+    const pc = bruta > 0 ? Math.max(0, Math.min(100, custo / bruta * 100)) : 0;
+    const mg = bruta ? R(rz.liquida_ano / bruta * 100) : 0;
     const pct = rz.cap_ha ? Math.min(100, rz.uso_ha / rz.cap_ha * 100) : 0;
-    const items = D.items.map((s) => {
+    const chip = (k, t) => `<span class="pr-lc ${k}">${t}</span>`;
+    const row = (s) => {
       const pills = [];
-      if (s.fora_do_pasto) pills.push('<span class="pr-pi">Fora do pasto</span>');
-      else if (s.sem_pasto) pills.push('<span class="pr-pi w">Sem pasto marcado</span>');
-      else if (s.nao_cabe) pills.push('<span class="pr-pi r">Não cabe mais nos pastos</span>');
-      else pills.push('<span class="pr-pi">Usa ' + nf(s.ha || s.imoveis.reduce((t, i) => t + (i.ha || 0), 0), 1) + ' ha</span>');
-      pills.push(s.falta_unidade ? `<span class="pr-pi w">Faltam ${pl(s.falta_unidade, s.unidade, s.unidades)}</span>` : '<span class="pr-pi">Cadastro confere</span>');
-      if (s.faltam.length) pills.push('<span class="pr-pi w">Falta preço</span>');
-      return `<a class="pr-row" href="${base}/${s.id}"><span class="pr-ri">${ic('boi', 20, 1.9)}</span>
-        <span class="pr-r1"><b>${esc(s.forma)} · ${s.ano}</b><small>${s.situacao} · ${esc(s.imoveis.map((i) => i.t).join(' e ') || 'sem imóvel')} · ${pl(s.quantidade, s.unidade, s.unidades)}</small></span>
-        <span class="pr-r2"><b>${esc(s.principal)}</b><small>Receita líquida ${brl(s.liquida)}</small></span>
-        <span class="pr-r3">${pills.join('')}</span><span class="pr-chev">${ic('seta', 18, 2)}</span></a>`;
-    }).join('');
+      if (s.fora_do_pasto) pills.push(chip('n', 'Fora do pasto'));
+      else if (s.sem_pasto) pills.push(chip('w', 'Sem pasto marcado'));
+      else if (s.nao_cabe) pills.push(chip('r', 'Não cabe mais nos pastos'));
+      else pills.push(chip('k', ic('ok', 11, 3) + ' Usa ' + nf(s.ha || 0, 1) + ' ha'));
+      pills.push(s.falta_unidade ? chip('w', `Faltam ${pl(s.falta_unidade, s.unidade, s.unidades)}`) : chip('k', 'Cadastro confere'));
+      if (s.faltam.length) pills.push(chip('w', 'Falta preço'));
+      const m = s.receita ? R(s.liquida / s.receita * 100) : 0;
+      return `<a class="pr-lr ${s.obtida ? 'ob' : ''}" href="${base}/${s.id}"><i>${ic('boi', 20, 1.9)}</i>
+        <span class="t1"><b>${esc(s.forma)} · ${s.ano}${chip(s.obtida ? 'n' : 'az', s.obtida ? 'Obtida' : 'Prevista')}</b><small>${esc(s.imoveis.map((i) => i.t).join(' e ') || 'sem imóvel')} · ${pl(s.quantidade, s.unidade, s.unidades)}${s.modelo_curto ? ' · ' + esc(s.modelo_curto.toLowerCase()) : ''}</small></span>
+        <span class="lq"><b class="${s.liquida < 0 ? 'ng' : ''}">${brl(s.liquida)}</b><small>receita líquida · margem ${nf(m)}%</small></span>
+        <span class="pl"><span class="pr-lps">${pills.join('')}</span><small>${esc(s.principal)}</small></span><span class="chev">${ic('seta', 18, 2)}</span></a>`;
+    };
+    const anos = [...new Set(D.items.map((s) => s.ano))].sort((x, y) => y - x);
+    const grupos = anos.map((y) => { const l = D.items.filter((s) => s.ano === y); return `<div class="pr-lyr"><h2>${y}</h2><span>${pl(l.length, 'produção', 'produções')}</span></div><div class="pr-lls">${l.map(row).join('')}</div>`; }).join('');
+    const avisos = doAno.filter((s) => s.falta_unidade || s.sem_pasto || s.nao_cabe || s.faltam.length);
+    const av1 = avisos[0];
+    const avTxt = av1 ? (av1.nao_cabe ? 'Uma produção não cabe mais nos pastos' : av1.sem_pasto ? 'Produção sem pasto marcado' : av1.falta_unidade ? `Faltam ${pl(av1.falta_unidade, av1.unidade, av1.unidades)} no cadastro de semoventes` : 'Falta preço nas planilhas') : '';
+    const avLink = av1 ? (av1.falta_unidade && !av1.nao_cabe && !av1.sem_pasto ? `<a href="/sisgeo/clientes/${cid}/semoventes">Abrir relação</a>` : `<a href="${base}/${av1.id}">Ver a produção</a>`) : '';
+    const topo = `<div class="pr-ltop">
+        <div class="pr-r5h ${doAno.length ? (rz.liquida_ano < 0 ? 'ng' : '') : 'mt'}"><small>Receita líquida ${doAno.some((s) => !s.obtida) ? 'prevista' : 'obtida'} de ${ano}</small><b>${doAno.length ? brl(rz.liquida_ano) : '—'}</b><span class="mg">${doAno.length ? pl(doAno.length, 'produção', 'produções') + ' · margem de ' + nf(mg) + '%' : 'Nenhuma produção em ' + ano}</span>
+          <span class="pr-r5b" aria-hidden="true"><i class="c" style="width:${doAno.length ? pc : 0}%"></i><i class="l" style="width:${doAno.length ? 100 - pc : 0}%"></i></span>
+          <div class="pr-r5l"><span><i class="c"></i>Custo ${brl(custo)}</span><span><i class="l"></i>Receita bruta ${brl(bruta)}</span></div></div>
+        <div class="pr-lpc"><small>Pasto do cliente em ${ano}</small>${rz.cap_ha ? `<b>${nf(rz.uso_ha, 1)} de ${nf(rz.cap_ha, 1)} ha</b><span class="br" aria-hidden="true"><i class="${rz.uso_ha > rz.cap_ha + 0.05 ? 'r' : ''}" style="width:${pct}%"></i></span><span>As produções usam ${nf(pct)}% · ${rz.uso_ha > rz.cap_ha + 0.05 ? 'faltam ' + nf(rz.uso_ha - rz.cap_ha, 1) + ' ha' : 'sobram ' + nf(rz.cap_ha - rz.uso_ha, 1) + ' ha'}</span>` : '<b>Sem análise</b><span>Faça a análise de uso do solo dos imóveis</span>'}</div>
+        ${avisos.length ? `<div class="pr-lpc aw"><small>Para conferir em ${ano}</small><b>${pl(avisos.length, 'aviso', 'avisos')}</b><span>${esc(avTxt)}${avisos.length > 1 ? ' e mais ' + (avisos.length - 1) : ''}</span>${avLink}</div>` : `<div class="pr-lpc ok"><small>Para conferir em ${ano}</small><b>Tudo certo</b><span>Cadastro e pastos conferem</span></div>`}</div>`;
     root.innerHTML = `<div class="pr-pg">
-      <div class="pr-head"><div><h1>Produção agropecuária</h1><p>O que o cliente produz em cada ano. A receita é calculada sozinha pelas planilhas de custo e receita.</p></div>
+      <div class="pr-head"><div><h1>Produção agropecuária</h1><p>O que o cliente produz em cada ano. A receita sai sozinha das planilhas.</p></div>
         <button type="button" class="pr-btn is-primary" data-nova>${ic('mais', 18, 2.2)}Nova produção</button></div>
       <nav class="pr-tabs" aria-label="Tipo de produção"><span class="on" aria-current="page">${ic('boi', 17)}Pecuária</span><span class="off">${ic('broto', 17)}Agricultura<u>Em breve</u></span></nav>
       ${(D.nao_cabe || []).map((o) => `<div class="pr-ban" role="status">${ic('alerta', 18, 2)}<span><b>${o.un === 'ha' ? `A ${esc(o.imovel)} tem ${nf(o.cap, 1)} ha de pasto, mas as produções de ${o.ano} ocupam ${nf(o.uso, 1)} ha.` : `O pasto da ${esc(o.imovel)} sustenta ${nf(o.cap)} UA, mas as produções de ${o.ano} usam ${nf(o.uso)} UA.`}</b> Os pastos mudaram depois que as produções foram gravadas. Diminua a quantidade, marque outro imóvel ou confira os pastos.</span><a class="pr-btn" href="/sisgeo/clientes/${cid}/capacidade?imovel=${o.id}&ano=${o.ano}">Ver os pastos</a></div>`).join('')}
-      ${D.items.length ? `<div class="pr-kpis">
-        <div><small>Pastos do cliente · ${D.ano_atual}</small><b>${rz.cap_ha ? nf(rz.uso_ha, 1) + ' de ' + nf(rz.cap_ha, 1) + ' ha' : 'Sem análise'}</b>${rz.cap_ha ? `<span class="pr-ga" aria-hidden="true"><i class="${rz.uso_ha > rz.cap_ha + 0.05 ? 'w' : ''}" style="width:${pct}%"></i></span><span>As produções de ${D.ano_atual} usam ${nf(pct)}% do pasto</span>` : '<span>Faça a análise de uso do solo dos imóveis</span>'}</div>
-        <div><small>Produções de ${D.ano_atual}</small><b>${nf(rz.n_ano)}</b><span>${pl(D.items.length, 'produção', 'produções')} no total</span></div>
-        <div><small>Receita líquida de ${D.ano_atual}</small><b class="${rz.liquida_ano < 0 ? 'ng' : 'g'}">${brl(rz.liquida_ano)}</b><span>Somando as produções do ano</span></div>
-        <div><small>Avisos de ${D.ano_atual}</small><b class="${rz.avisos ? 'w' : ''}">${rz.avisos ? pl(rz.avisos, 'aviso', 'avisos') : 'Nenhum'}</b><span>${rz.avisos ? 'Cadastro ou pasto a conferir' : 'Cadastro e pastos conferem'}</span></div>
-      </div>
-      <div class="pr-list">${items}</div>` : `<div class="pr-vz big">${ic('boi', 34, 1.6)}<b>Nenhuma produção cadastrada</b><span>Cadastre a produção de cada ano: a forma de exploração, quantos animais e em quais imóveis. A receita sai sozinha.</span><button type="button" class="pr-btn is-primary" data-nova>${ic('mais', 18, 2.2)}Nova produção</button></div>`}
+      ${D.items.length ? `${topo}${grupos}` : `<div class="pr-vz big">${ic('boi', 34, 1.6)}<b>Nenhuma produção cadastrada</b><span>Cadastre a produção de cada ano: a forma de exploração, quantos animais e em quais imóveis. A receita sai sozinha.</span><button type="button" class="pr-btn is-primary" data-nova>${ic('mais', 18, 2.2)}Nova produção</button></div>`}
     </div>`;
     root.querySelectorAll('[data-nova]').forEach((b) => b.addEventListener('click', () => W.open(null)));
     const qs = new URLSearchParams(location.search);
@@ -546,16 +559,17 @@
           <div class="pr-ldn"><b>${esc(r.t)}</b><small>${esc([r.mun, r.mat ? 'matrícula ' + r.mat : '', r.car ? 'com CAR' : 'sem CAR'].filter(Boolean).join(' · '))} · ${nf(r.ha, 1)} ha</small></div>
           <label class="pr-f"><span class="pr-lb">Origem</span><select class="pr-in" data-ld-or="${r.id}">${LD.origens.map((x) => `<option value="${x.k}" ${x.k === o.origem ? 'selected' : ''}>${esc(x.t)}</option>`).join('')}</select></label>
           <label class="pr-f ${o.origem === 'proprio' ? 'pr-ldoff' : ''}" data-ld-cw="${r.id}"><span class="pr-lb">CPF do cedente</span><input class="pr-in" inputmode="numeric" placeholder="000.000.000-00" data-ld-cpf="${r.id}" value="${esc(o.cpf)}" ${o.origem === 'proprio' ? 'disabled' : ''}>${r.cedente ? `<small class="pr-ldh ok">${esc(r.cedente)} · do contrato</small>` : ''}</label></div>`; }).join('')}</div></section>`;
-    const tab2 = () => `<section class="pr-lds"><h3>Arrendamentos e custos</h3><div class="pr-ldg c3">
+    const tab2 = () => `<section class="pr-lds"><h3>Calculado pelo SiSGeo<small>sai da planilha e dos arrendamentos abaixo</small></h3><div class="pr-ldcv">
+        <div><small>Custeio por ${esc(LD.unidade === 'vaca' ? 'matriz' : LD.unidade)}</small><b>${brl(LD.custeio, 2)}</b><span>insumos + serviços da planilha</span></div>
+        <div><small>Custo direto por ${esc(LD.unidade === 'vaca' ? 'matriz' : LD.unidade)}</small><b data-ld-dir>${brl(LD.direto, 2)}</b><span>custeio + arrendamentos, por ${esc(LD.unidade === 'vaca' ? 'matriz' : LD.unidade)}</span></div></div></section>
+      <section class="pr-lds"><h3>Arrendamentos e máquinas<small>preencha só se houver</small></h3><div class="pr-ldg c3">
         <label class="pr-f"><span class="pr-lb">Arrendamento de terra e instalações</span><span class="pr-hw"><input class="pr-in" inputmode="numeric" data-ld="arr_terra" data-m="2" value="${nf(st.arr_terra, 2)}"><em>R$</em></span></label>
         <label class="pr-f"><span class="pr-lb">Arrendamento de água</span><span class="pr-hw"><input class="pr-in" inputmode="numeric" data-ld="arr_agua" data-m="2" value="${nf(st.arr_agua, 2)}"><em>R$</em></span></label>
         <label class="pr-f"><span class="pr-lb">Máquinas de terceiros</span><span class="pr-hw"><input class="pr-in" inputmode="numeric" data-ld="maq" data-m="0" value="${nf(st.maq)}"><em>%</em></span></label></div>
-        ${Object.values(st.imoveis).some((o) => o.origem !== 'proprio') ? `<p class="pr-ldav">${ic('alerta', 16, 2)}<span>Há imóvel <b>que não é próprio</b>: o modelo pede o valor do arrendamento. Se a cessão for sem custo, deixe R$ 0,00 — o laudo informa “cessão gratuita, conforme contrato”.</span></p>` : ''}
-        <div class="pr-ldg"><div class="pr-f"><span class="pr-lb">Custeio por ${esc(LD.unidade === 'vaca' ? 'matriz' : LD.unidade)} <i>· insumos + serviços, da planilha</i></span><span class="pr-hw"><input class="pr-in" disabled value="${nf(LD.custeio, 2)}"><em>R$</em></span></div>
-          <div class="pr-f"><span class="pr-lb">Custo direto por ${esc(LD.unidade === 'vaca' ? 'matriz' : LD.unidade)} <i>· todo o custo + arrendamentos</i></span><span class="pr-hw"><input class="pr-in" disabled value="${nf(LD.direto, 2)}"><em>R$</em></span></div></div></section>
+        ${Object.values(st.imoveis).some((o) => o.origem !== 'proprio') ? `<p class="pr-ldav">${ic('alerta', 16, 2)}<span>Há imóvel <b>que não é próprio</b>: o modelo pede o valor do arrendamento. Se a cessão for sem custo, deixe R$ 0,00 — o laudo informa “cessão gratuita, conforme contrato”.</span></p>` : ''}</section>
       <section class="pr-lds"><h3>Responsável técnico e validação</h3><div class="pr-ldg c4">
         <label class="pr-f"><span class="pr-lb">Responsável técnico</span>${LD.rts.length ? `<select class="pr-in" data-ld="rt">${LD.rts.map((r) => `<option value="${esc(r.name)}" ${r.name === st.rt ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}</select>` : `<input class="pr-in" maxlength="160" placeholder="Nome do responsável" data-ld="rt" value="${esc(st.rt)}">`}</label>
-        <label class="pr-f"><span class="pr-lb">CPF do responsável</span><input class="pr-in ${cpfOk(st.rt_cpf) ? '' : 'pr-ldfa'}" inputmode="numeric" placeholder="000.000.000-00" data-ld="rt_cpf" value="${esc(st.rt_cpf)}"><small class="pr-ldh ${cpfOk(st.rt_cpf) ? '' : 'w'}" data-ld-cpfh>${cpfOk(st.rt_cpf) ? 'Guardado para os próximos laudos.' : 'O modelo pede. Fica guardado para os próximos laudos.'}</small></label>
+        <label class="pr-f"><span class="pr-lb">CPF do responsável</span><input class="pr-in ${cpfOk(st.rt_cpf) ? '' : 'pr-ldfa'}" inputmode="numeric" placeholder="000.000.000-00" data-ld="rt_cpf" value="${esc(st.rt_cpf)}"><small class="pr-ldh ${cpfOk(st.rt_cpf) ? '' : 'w'}" data-ld-cpfh>${cpfOk(st.rt_cpf) ? 'Guardado para os próximos laudos.' : 'Falta: o laudo pede o CPF. Fica guardado.'}</small></label>
         <label class="pr-f"><span class="pr-lb">Local</span><input class="pr-in" maxlength="120" data-ld="local" value="${esc(st.local)}"></label>
         <label class="pr-f"><span class="pr-lb">Data</span><input class="pr-in" inputmode="numeric" maxlength="10" placeholder="dia/mês/ano" data-ld="data" value="${esc(st.data)}"></label></div>
         <label class="pr-f"><span class="pr-lb">Observações <i>· saem na seção 8</i></span><textarea class="pr-in pr-ldta" maxlength="2000" placeholder="Justificativas ou informações sobre a produção…" data-ld="obs">${esc(st.obs)}</textarea></label></section>`;
@@ -607,12 +621,12 @@
       if (t.dataset.ld) {
         st[t.dataset.ld] = ['arr_terra', 'arr_agua', 'maq'].includes(t.dataset.ld) ? (parseDec(t.value) || 0) : t.value;
         if (t.dataset.ld === 'arr_terra' || t.dataset.ld === 'arr_agua') {
-          const dir = body.querySelectorAll('.pr-ldg')[1]?.querySelectorAll('input')[1];
-          if (dir) dir.value = nf(LD.direto + ((st.arr_terra || 0) - (LD.dados.arr_terra || 0) + (st.arr_agua || 0) - (LD.dados.arr_agua || 0)) / (p.quantidade || 1), 2);
+          const dir = body.querySelector('[data-ld-dir]');
+          if (dir) dir.textContent = brl(LD.direto + ((st.arr_terra || 0) - (LD.dados.arr_terra || 0) + (st.arr_agua || 0) - (LD.dados.arr_agua || 0)) / (p.quantidade || 1), 2);
         }
         if (t.dataset.ld === 'rt_cpf') {
           const ok = cpfOk(t.value); t.classList.toggle('pr-ldfa', !ok);
-          const h = body.querySelector('[data-ld-cpfh]'); if (h) { h.classList.toggle('w', !ok); h.textContent = ok ? 'Guardado para os próximos laudos.' : 'O modelo pede. Fica guardado para os próximos laudos.'; }
+          const h = body.querySelector('[data-ld-cpfh]'); if (h) { h.classList.toggle('w', !ok); h.textContent = ok ? 'Guardado para os próximos laudos.' : 'Falta: o laudo pede o CPF. Fica guardado.'; }
           refreshTabs();
         }
       }
@@ -722,6 +736,9 @@
   // ------------------------------------------------------------------ Configurações › Planilhas de custo e receita
   const planilhas = () => {
     let busy = false;
+    const FK = 'sisgeo.planilhas.fechadas';
+    const fech = new Set((() => { try { return JSON.parse(localStorage.getItem(FK) || '[]'); } catch (e) { return []; } })());
+    const guarda = () => { try { localStorage.setItem(FK, JSON.stringify([...fech])); } catch (e) { /* sem armazenamento */ } };
     const draw = () => {
       const next = Math.max(...D.anos.map(Number)) + 1;
       setTimeout(() => { root.dataset.vis = '1'; }, 0);
@@ -729,15 +746,31 @@
         <div class="pr-head"><div class="pr-ht"><span class="pr-hic">${ic('cfg', 24, 1.8)}</span><div><small>Empresa · Configurações</small><h1>Planilhas de custo e receita</h1></div></div>
           <div class="pr-ha2"><button type="button" class="pr-btn" data-novo-ano>${ic('mais', 17, 2.2)}Preços de ${next}</button><button type="button" class="pr-btn is-primary" data-precos>${ic('lapis', 17)}Editar preços de ${esc(D.ano)}</button></div></div>
         <nav class="pr-tabs" aria-label="Seções das configurações"><a href="/sisgeo/configuracoes/contratos">${ic('doc', 17)}Contratos</a><span class="on" aria-current="page">${ic('planilha', 17)}Planilhas</span><a href="/sisgeo/configuracoes/pastos-rebanho">${ic('boi', 17)}Pastos e rebanho</a><span class="off">${ic('laudo', 17)}Laudos<u>Em breve</u></span><span class="off">${ic('casa', 17)}Dados da empresa<u>Em breve</u></span></nav>
-        <p class="pr-calc">${ic('info', 18, 1.9)}<span>Cada forma de exploração tem 3 modelos: baixa, média e alta tecnologia. O técnico escolhe o modelo e a mão de obra (familiar ou contratada) ao cadastrar a produção. Os preços do ano valem para todos os modelos. Valores por unidade (por vaca, por bezerro…), só o custo operacional.</span></p>
+        <p class="pr-plsub">Valores por animal no ano, só o custo operacional. Cada forma tem 3 modelos (baixa, média e alta tecnologia) e os preços do ano valem para todos.</p>
         <div class="pr-bar"><div class="pr-seg" role="radiogroup" aria-label="Ano dos preços">${D.anos.map((a) => `<button type="button" role="radio" aria-checked="${a === D.ano}" class="${a === D.ano ? 'on' : ''}" data-ano="${a}">Preços de ${a}</button>`).join('')}</div>
           <span class="pr-pi az">Atualizados em ${esc(D.ref)}</span><span class="pr-reg">${esc(D.regiao)}</span></div>
-        ${D.forms.map((f) => `<section class="pr-fm"><header><h3>${esc(f.t)}</h3><small>Valores por ${esc(f.unit)} no ano · ${esc(f.system.toLowerCase())}</small></header>
-          <div class="pr-fmh" aria-hidden="true"><span>Modelo</span><span>O que caracteriza</span><span>Receita</span><span>Líquida · familiar</span><span>Líquida · contratada</span><span></span></div>
-          ${f.modelos.map((m) => `<button type="button" class="pr-fmr" data-pl="${f.key}:${m.k}"><span><b>${esc(m.t)}</b>${m.padrao ? '<em class="pr-pd">Padrão</em>' : ''}${m.editado ? '<em class="pr-pd ed">Editado</em>' : ''}</span><span><strong>${esc(m.l)}</strong><small>${esc(m.s)}</small></span>
-            ${m.faltam.length ? `<span class="pr-fp">—</span><span class="pr-fp">—</span><span class="pr-fp w">Falta: ${esc(m.faltam.join(', '))}</span>` : `<span class="n">${brl(m.receita)}</span><span class="n k ${m.liquida < 0 ? 'ng' : ''}">${brl(m.liquida)}</span><span class="n ${m.liquida_con < 0 ? 'ng' : ''}">${brl(m.liquida_con)}</span>`}<span class="pr-chev">${ic('seta', 18, 2)}</span></button>`).join('')}</section>`).join('')}
+        <div class="pr-plt"><button type="button" class="pr-lk" data-pl-all>${D.forms.every((f) => fech.has(f.key)) ? 'Abrir todas' : 'Recolher todas'}</button></div>
+        <div class="pr-plh" aria-hidden="true"><span>Modelo</span><span>Líquida</span><span>Custo × receita por ${esc(D.forms[0] ? D.forms[0].unit : 'vaca')}</span><span>Índices</span><span></span></div>
+        ${D.forms.map((f) => {
+          const fx = fech.has(f.key);
+          const ok = f.modelos.filter((m) => !m.faltam.length);
+          const lqs = ok.map((m) => m.liquida);
+          const res = ok.length ? `${pl(f.modelos.length, 'modelo', 'modelos')} · líquida de ${brl(Math.min(...lqs))} a ${brl(Math.max(...lqs))} por ${esc(f.unit)}` : 'Falta preço';
+          return `<section class="pr-plf ${fx ? 'pr-plx' : ''}"><button type="button" class="pr-plfh" data-pl-fx="${f.key}" aria-expanded="${!fx}">${ic('boi', 17, 2)}<b>${esc(f.t)}</b><small>· valores por ${esc(f.unit)} no ano · ${esc(f.system.toLowerCase())}</small>${fx ? `<em>${res}</em>` : ''}<span class="ch">${ic('baixo', 16, 2.2)}</span></button>
+          ${fx ? '' : f.modelos.map((m) => {
+            const custo = m.receita - m.liquida;
+            const pc = m.receita > 0 ? Math.max(0, Math.min(100, custo / m.receita * 100)) : 0;
+            const ix = String(m.l || '').split(/\s*·\s*/).filter(Boolean);
+            return `<button type="button" class="pr-plr" data-pl="${f.key}:${m.k}"><span class="tt"><b>${esc(m.t)}</b>${m.padrao ? '<em class="pr-pd">Padrão</em>' : ''}${m.editado ? '<em class="pr-pd ed">Editado</em>' : ''}</span>
+              ${m.faltam.length ? `<span class="lq w">—</span><span class="bw"><small class="w">Falta: ${esc(m.faltam.join(', '))}</small></span>` : `<span class="lq ${m.liquida < 0 ? 'ng' : ''}">${brl(m.liquida)}<small>contratada ${brl(m.liquida_con)}</small></span>
+              <span class="bw"><span class="rb" aria-hidden="true"><i class="c" style="width:${pc}%"></i><i class="l" style="width:${100 - pc}%"></i></span><small>Custo ${brl(custo)} · receita ${brl(m.receita)}</small></span>`}
+              <span class="ix">${ix.map((x) => `<span>${esc(x)}</span>`).join('')}</span><span class="vr">Ver e editar</span></button>`;
+          }).join('')}</section>`;
+        }).join('')}
         ${D.editado ? `<p class="pr-nt">${ic('info', 14, 2)}<span>Preços editados pela empresa${D.editado_por ? ' · última mudança por ' + esc(D.editado_por) : ''}. O que não foi mudado segue o padrão do SiSGeo.</span></p>` : `<p class="pr-nt">${ic('info', 14, 2)}<span>Preços padrão do SiSGeo para o ${esc(D.regiao)}. Atualize quando o mercado mudar.</span></p>`}</div>`;
       root.querySelectorAll('[data-ano]').forEach((b) => b.addEventListener('click', () => { window.location.href = '/sisgeo/configuracoes/planilhas?ano=' + b.dataset.ano; }));
+      root.querySelectorAll('[data-pl-fx]').forEach((b) => b.addEventListener('click', () => { const k = b.dataset.plFx; if (fech.has(k)) fech.delete(k); else fech.add(k); guarda(); draw(); }));
+      root.querySelector('[data-pl-all]')?.addEventListener('click', () => { const todas = D.forms.every((f) => fech.has(f.key)); D.forms.forEach((f) => (todas ? fech.delete(f.key) : fech.add(f.key))); guarda(); draw(); });
       root.querySelectorAll('[data-pl]').forEach((b) => b.addEventListener('click', () => {
         const pp = D.planilhas[b.dataset.pl];
         const con = `<p class="pr-av az">${ic('info', 16, 2)}<span>Com mão de obra contratada entra o salário fixo de ${brl(pp.mob)} por ${esc(pp.unit)}: custo de ${brl(pp.custo_con)} e líquida de <b>${brl(pp.liquida_con)}</b> por ${esc(pp.unit)}.</span></p>`;
