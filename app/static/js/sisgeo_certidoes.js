@@ -5,6 +5,8 @@
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = (v) => String(v || '').replace(/\D+/g, '');
+  // CIB: letras e números, sem pontuação (o antigo NIRF tinha só 8 números)
+  const cibOk = (v) => { const c = String(v || '').toUpperCase().replace(/[^0-9A-Z]/g, ''); return c.length >= 8 && c.length <= 14; };
   const P = {
     x: 'm6 6 12 12M18 6 6 18', ok: 'M5 12l5 5 9-11', vai: 'm9 6 6 6-6 6', sobe: 'M12 16V4M7 9l5-5 5 5M4 20h16', desce: 'M12 4v12M7 11l5 5 5-5M4 20h16',
     fora: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', alerta: 'M12 4 2.8 20h18.4zM12 10v4M12 17h.01', raio: 'M13 3 5 13.5h6L10 21l8.5-11H12.5z', copia: 'M9 9h10v10H9zM5 15V5h10', lixo: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
@@ -258,7 +260,7 @@
         const siteItr = passos('da Receita Federal', cibCod ? `O número do imóvel na Receita (CIB) já vai copiado.${largo() ? ' Ele também fica numa janelinha ao lado do site.' : ''}` : 'Com o número do ITR (CIB) preenchido no cadastro do imóvel, ele já vai copiado.');
         const corpoItr = () => (daquiItr ? `<div class="ct-es">${cartI('s', 'fora', 'Emitir pelo site', 'Você emite e guarda o PDF aqui', 'Grátis')}${cartI('a', 'raio', 'Emitir por aqui', 'O SiSGeo busca a certidão para você', `${custoItr} ${custoItr === 1 ? 'crédito' : 'créditos'}`)}</div>` : '')
           + (st.via === 's' || !daquiItr ? siteItr
-            : `<div class="ct-tr">${st.erro ? aviso(...st.erro) : num(cibCod).length !== 8 ? aviso('Falta o CIB do imóvel', 'Preencha o CIB (8 números) no cadastro do imóvel.') : saldoItr < custoItr ? aviso('Faltam créditos para emitir por aqui', 'Pelo site da Receita a emissão é gratuita.') : ''}<div class="ct-fa">${linha('CIB do imóvel', cibCod)}${linha('Seus créditos', String(saldoItr))}${saldoItr >= custoItr ? linha('Depois desta emissão', String(saldoItr - custoItr)) : ''}</div>${autoriza('O proprietário autorizou esta emissão')}</div>`);
+            : `<div class="ct-tr">${st.erro ? aviso(...st.erro) : !cibOk(cibCod) ? aviso('Falta o CIB do imóvel', 'Preencha o CIB no cadastro do imóvel.') : saldoItr < custoItr ? aviso('Faltam créditos para emitir por aqui', 'Pelo site da Receita a emissão é gratuita.') : ''}<div class="ct-fa">${linha('CIB do imóvel', cibCod)}${linha('Seus créditos', String(saldoItr))}${saldoItr >= custoItr ? linha('Depois desta emissão', String(saldoItr - custoItr)) : ''}</div>${autoriza('O proprietário autorizou esta emissão')}</div>`);
         const velha = !!(d && vencido(d.year_ref));
         return {
           t: 'Certidão do ITR', d: `Imposto da terra de ${item.name}`,
@@ -266,7 +268,7 @@
           leg: d ? `<b>${velha ? 'Certidão vencida' : 'Guardada no cadastro'}</b>${d.year_ref ? `${velha ? 'Valeu' : 'Vale'} até ${esc(d.year_ref)}` : dia(d.uploaded_at)}` : 'Emissão gratuita no site da Receita Federal.',
           corpo: d ? certo(velha ? 'Certidão vencida' : 'Certidão guardada', velha ? 'Emita uma nova no site da Receita Federal.' : 'Confira no PDF o resultado e a validade.', bloco(linha('CIB / NIRF', cibCod, true) + linha('Código de controle', d.doc_number || 'Veja no PDF', !!d.doc_number) + linha('Vale até', d.year_ref || 'Veja no PDF') + linha('Guardada em', dia(d.uploaded_at))), velha)
             : corpoItr(),
-          pe: d ? denovo(daquiItr ? 'Trocar / Emitir' : 'Trocar o PDF') + baixar(`/sisgeo/imoveis/${item.id}/cnd-itr/pdf`, 'Baixar PDF') : fechar + (daquiItr && st.via === 'a' ? acao('Emitir certidão', st.carr || !st.aut || num(cibCod).length !== 8 || saldoItr < custoItr) : ''),
+          pe: d ? denovo(daquiItr ? 'Trocar / Emitir' : 'Trocar o PDF') + baixar(`/sisgeo/imoveis/${item.id}/cnd-itr/pdf`, 'Baixar PDF') : fechar + (daquiItr && st.via === 'a' ? acao('Emitir certidão', st.carr || !st.aut || !cibOk(cibCod) || saldoItr < custoItr) : ''),
         };
       },
       caf: () => {
@@ -642,7 +644,7 @@
         if (v) v.disabled = !st.aut
           || (st.k === 'cne' && Number(dados.credits_balance || 0) < Number(dados.ibama_cne_cost || 1))
           || (st.k === 'caf' && Number(dados.credits_balance || 0) < Number(dados.caf_cost || 1))
-          || (st.k === 'cnd_itr' && (num(item.itr_number).length !== 8 || Number(dados.credits_balance || 0) < Number(dados.itr_cost || 1)))
+          || (st.k === 'cnd_itr' && (!cibOk(item.itr_number) || Number(dados.credits_balance || 0) < Number(dados.itr_cost || 1)))
           || (st.k === 'ccir' && (!item.ccir_number || Number(dados.credits_balance || 0) < Number(dados.ccir_cost || 1)))
           || (st.k === 'cnd_cpf' && (!st.nasc || Number(dados.credits_balance || 0) < Number(dados.cnd_cpf_cost || 1)));
       } else if (e.target.matches('[data-ct-nasc]')) {

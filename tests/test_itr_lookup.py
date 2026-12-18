@@ -35,7 +35,7 @@ def itr(area_app, monkeypatch):  # noqa: F811
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
     cid = area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": "João da Silva", "document": "529.982.247-25"}).json()["id"]
     area_app.post("/sisgeo/imoveis/salvar", data={"csrf_token": csrf, "dados": "{}", "name": "Fazenda Angico", "client_id": cid,
-                                                  "location": "Carinhanha, BA", "itr_number": "1.234.567-8"})
+                                                  "location": "Carinhanha, BA", "itr_number": "AB.12C.345-6"})
     db = next(area_app.app.dependency_overrides[get_db]())
     sisgeo_credits.add_credits(db, 1, 3, kind="compra", actor_email=ADMIN)
     st.update(csrf=csrf, db=db)
@@ -46,7 +46,7 @@ def test_itr_goes_to_property_documents(area_app, itr):  # noqa: F811
     r = area_app.post("/sisgeo/imoveis/1/cnd-itr/emitir", data={"csrf_token": itr["csrf"], "consent": "1"})
     assert r.status_code == 200, r.text
     d = r.json()["data"]
-    assert d["cnd_itr_doc"] and d["credits_balance"] == 2 and itr["posts"][0]["cib"] == "12345678"
+    assert d["cnd_itr_doc"] and d["credits_balance"] == 2 and itr["posts"][0]["cib"] == "AB12C3456"
     assert area_app.get("/sisgeo/imoveis/1/cnd-itr/pdf").content == PDF
 
 
@@ -61,4 +61,4 @@ def test_itr_needs_consent_and_refunds_when_not_billed(area_app, itr):  # noqa: 
 def test_itr_line_in_the_test_window(area_app, itr):  # noqa: F811
     d = area_app.get("/sisgeo/clientes/1/teste-emissao").json()["data"]
     linha = next(i for i in d["itens"] if i["key"] == "cnd_itr:1")
-    assert linha["ligada"] and not linha["falta"] and linha["alvo"] == "CIB 12345678"
+    assert linha["ligada"] and not linha["falta"] and linha["alvo"] == "CIB AB12C3456"

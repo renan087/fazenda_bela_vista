@@ -85,7 +85,7 @@ def _plan(db: Session, scope: Any, client: Any, s: Any) -> list[dict[str, Any]]:
         cib = itr_lookup.cib_of(p.itr_number)
         out.append({"key": f"cnd_itr:{p.id}", "kind": "cnd_itr", "nome": f"Certidão do ITR · {p.name}", "alvo": f"CIB {cib}" if cib else "",
                     "ligada": itr_lookup.is_configured(s), "custo": itr_lookup.credit_cost(s),
-                    "falta": "" if cib else "Informe o CIB do imóvel (8 números) no cadastro do imóvel."})
+                    "falta": "" if cib else "Informe o CIB do imóvel no cadastro do imóvel."})
     return out
 
 

@@ -38,9 +38,9 @@ def credit_cost(settings: Any | None = None) -> int:
 
 
 def cib_of(raw: Any) -> str:
-    """CIB (antigo NIRF): 8 números."""
-    d = re.sub(r"\D", "", str(raw or ""))
-    return d if len(d) == 8 else ""
+    """CIB: letras e números sem pontuação (o antigo NIRF tinha só 8 números; o CIB novo também tem letras)."""
+    d = re.sub(r"[^0-9A-Z]", "", str(raw or "").upper())
+    return d if 8 <= len(d) <= 14 else ""
 
 
 def request_fields(prop: Any) -> dict[str, str]:
@@ -62,7 +62,7 @@ def emit(db: Any, scope: Any, property_id: Any, *, consent_confirmed: bool, requ
         raise ItrError("Imóvel não encontrado.", status_code=404)
     cib = cib_of(prop.itr_number)
     if not cib:
-        raise ItrError("Informe o CIB do imóvel (8 números) no cadastro do imóvel.", status_code=422)
+        raise ItrError("Informe o CIB do imóvel no cadastro do imóvel.", status_code=422)
 
     org = _org(scope)
     cost = credit_cost(s)
