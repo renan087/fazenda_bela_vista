@@ -69,28 +69,59 @@ def _debt(g: Any) -> str:
 class _Sheet:
     """Escreve de cima para baixo e abre outra folha quando o próximo bloco não cabe."""
 
-    def __init__(self, total: int) -> None:
-        self.total = total
+    def __init__(self, total: int, head: dict | None = None) -> None:
+        self.total, self.head = total, head or {}
         self.buffer = io.BytesIO()
         self.c = pdfcanvas.Canvas(self.buffer, pagesize=(PAGE_W * K, PAGE_H * K))
         self.c.setTitle("Declaração de semoventes")
         self.p, self.y, self.pages = _Page(self.c), TOP, 1
+        self._top()
+
+    def _top(self) -> None:
+        """Cabeçalho da empresa de assistência técnica em cada folha: logotipo (ou o nome) e, à direita, nome, CNPJ e cidade."""
+        from PIL import Image
+
+        name = self.head.get("name", "")
+        drawn = False
+        if self.head.get("logo"):
+            try:
+                img = Image.open(io.BytesIO(self.head["logo"])).convert("RGBA")
+                scale = min(150 / img.width, 44 / img.height)
+                w, h = img.width * scale, img.height * scale
+                self.p.png(img, LEFT, TOP + (44 - h) / 2, w, h)
+                drawn = True
+            except Exception:  # logotipo ilegível: sai o nome da empresa
+                drawn = False
+        if not drawn and name:
+            self.p.text(LEFT, TOP + 28, name, 15, 700, DARK)
+        lines = [x for x in (name if drawn else "", " · ".join(x for x in (self.head.get("document", ""), self.head.get("city", "")) if x)) if x]
+        for i, line in enumerate(lines):
+            self.p.text(RIGHT, TOP + 18 + i * 14.5, line, 10.5, 400, SUB, align="right")
+        if drawn or lines:
+            self.y = TOP + max(44, 18 + 14.5 * (len(lines) - 1) + 6) + 18
 
     def room(self, height: float) -> bool:
         return self.y + height <= BOTTOM
 
     def new_page(self) -> None:
         self._number()
+        self._contact()
         self.c.showPage()
         self.pages += 1
         self.y = TOP
+        self._top()
 
     def _number(self) -> None:
         self.p.text(RIGHT, 1106, f"Folha {self.pages} de {self.total}", 10, 400, SUB, align="right")
 
+    def _contact(self) -> None:
+        if self.head.get("contact"):  # contato da empresa (aba Laudos das Configurações)
+            self.p.text(LEFT, 1106, _cut(self.head["contact"], WIDTH - 110, 10, 400), 10, 400, SUB)
+
     def finish(self) -> bytes:
         if self.pages > 1:
             self._number()
+        self._contact()
         self.c.save()
         return self.buffer.getvalue()
 
@@ -247,10 +278,10 @@ def build(**data: Any) -> bytes:
     return pdf if pages == 1 else _draw(pages, **data)[1]  # só na segunda passada se sabe o "de quantas folhas"
 
 
-def _draw(total: int, *, name: str, document: str, document_kind: str, places: list[tuple[tuple[str, str], list]], brand: str, brand_png: bytes | None, signer: list[str]) -> tuple[int, bytes]:
+def _draw(total: int, *, name: str, document: str, document_kind: str, places: list[tuple[tuple[str, str], list]], brand: str, brand_png: bytes | None, signer: list[str], head: dict | None = None) -> tuple[int, bytes]:
     from PIL import Image
 
-    s = _Sheet(total)
+    s = _Sheet(total, head)
     s.p.text(LEFT, s.y + 27, "Declaração de semoventes", 30, 800, INK, spacing=-0.75)
     s.y += 48
     s.p.rect(LEFT, s.y, WIDTH, 2, INK)

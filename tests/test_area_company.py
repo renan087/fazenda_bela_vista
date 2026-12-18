@@ -136,3 +136,17 @@ def test_registry_and_cover_logo():
     light = Image.new("RGBA", (40, 20), (0, 0, 0, 0))
     light.paste((250, 250, 250, 255), (5, 5, 30, 15))
     assert area_report._dark_cutout(dark) and not area_report._dark_cutout(light) and not area_report._dark_cutout(Image.new("RGBA", (4, 4), (0, 0, 0, 255)))
+
+
+def test_livestock_pdf_has_company_logo_and_data(office):
+    office.post("/salvar", files={"logo": ("l.png", _image((600, 200), color="green"), "image/png")}, logo_edit=json.dumps(EDIT), **COMPANY)
+    client = office.app.post("/sisgeo/clientes/salvar", data={"csrf_token": office.csrf, "name": "João da Silva", "document": "123.456.789-09"}).json()["id"]
+    url = f"/sisgeo/clientes/{client}/semoventes"
+    office.app.post(url + "/salvar", data={"csrf_token": office.csrf, "dados": json.dumps(BASE)})
+    sent = {"checked": True, "company": "Terra Rica", "name": "Ana Moreira", "role": "Engenheira agrônoma", "registry": "BA 1/D"}
+    out = office.app.post(url + "/emitir", data={"csrf_token": office.csrf, "dados": json.dumps(sent)}).json()
+    pdf = office.app.get(f"{url}/emitidas/{out['id']}/pdf").content
+    text = _pdf_text(pdf)[1]
+    assert b"/Subtype /Image" in pdf  # logotipo da empresa no cabeçalho
+    for piece in ("Terra Rica", f"CNPJ {CNPJ}", "Vitória da Conquista - BA", "Declaração de semoventes"):
+        assert piece in text, piece

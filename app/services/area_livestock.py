@@ -525,6 +525,7 @@ def clients_overview(db: Session, scope: Any) -> dict:
 
 def emit(db: Session, scope: Any, client_id: Any, data: dict, user_email: str = "") -> AreaLivestockDocument:
     from app.services import area_company, area_livestock_pdf
+    from app.services import area_report_settings as ars
 
     client = _client(db, scope, client_id)
     if not isinstance(data, dict) or data.get("checked") is not True:
@@ -542,6 +543,7 @@ def emit(db: Session, scope: Any, client_id: Any, data: dict, user_email: str = 
         name=client.name, document=fmt_document(client.document), document_kind="CNPJ" if len(client.document or "") == 14 else "CPF",
         places=[((name, _place_detail(props.get(items[0].property_id))), items) for name, items in by_place(groups)], brand=brand_text(sheet), brand_png=sheet.brand_image,
         signer=[sheet.company, sheet.technician, sheet.technician_role, area_company.registry_label(sheet.technician_registry)],
+        head=_company_head(db, scope, area_company, ars),
     )
     sums = totals(groups)
     item = AreaLivestockDocument(
@@ -552,6 +554,16 @@ def emit(db: Session, scope: Any, client_id: Any, data: dict, user_email: str = 
     db.add(item)
     db.flush()
     return item
+
+
+def _company_head(db: Session, scope: Any, area_company: Any, ars: Any) -> dict:
+    """Logotipo e dados da empresa de assistência técnica (Configurações › Empresa), como nos laudos."""
+    company = area_company.get(db, scope)
+    if not company:
+        return {}
+    city = " - ".join(x for x in (getattr(company, "city", "") or "", getattr(company, "state", "") or "") if x)
+    return {"name": company.name or "", "document": f"CNPJ {fmt_document(company.document)}" if getattr(company, "document", None) else "",
+            "city": city, "logo": company.logo if getattr(company, "has_logo", False) else None, "contact": ars.footer_line(db, scope)}
 
 
 def document_pdf(db: Session, scope: Any, client_id: Any, document_id: int) -> tuple[bytes, str] | None:
