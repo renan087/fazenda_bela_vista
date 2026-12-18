@@ -22,3 +22,13 @@ Em `engine`, no resultado guardado em `sisgeo_jobs.result`, e em uma linha do lo
 Foto incompleta não é mais preenchida: a parte que falha ganha uma segunda rodada e, se continuar faltando, a análise é recusada como "satélite indisponível" e a fila tenta de novo. O mesmo vale para as imagens de detalhe em zoom 17.
 
 O cache é lido pela safra mais recente preparada, entre o ano anterior e o que veio antes dele. Na virada do ano a safra antiga continua valendo até a nova ser preparada.
+
+## Definição da foto Esri
+
+No executor a foto é lida em zoom 17 sempre que o retângulo do imóvel couber em 640 partes (`EXECUTOR_MAX_TILES`), o que cobre qualquer imóvel compacto até os 4.500 ha por análise. Acima disso o zoom cai um nível e `esri_full_detail` fica falso. Fora do executor (servidor Web e scripts) o limite continua em 144 partes, para preservar a memória.
+
+`SISGEO_ESRI_MAX_TILES` no Workflow troca o limite sem novo deploy do código: 144 volta ao comportamento anterior. O valor usado em cada análise fica em `esri_tile_budget`.
+
+Medido em um Mac (17/12/2026), antes → depois: 1.000 ha 2,5 → 3,2 s; 2.000 ha 3,0 → 4,4 s; 4.000 ha 3,7 → 7,5 s, com pico de 0,8 GB. Imóveis que já cabiam em zoom 17 não mudam. A concordância entre o imóvel inteiro e o recorte subiu de 82 para 91% em Araguari, de 83 para 92% em Angico e de 92 para 97% em Três Lagoas. O acerto agregado nas cinco janelas ficou em 76,2% (antes 76,5%): lavoura perene e anual melhoram; pastagem e silvicultura recuam, porque o imóvel grande passa a ter os mesmos erros que o recorte em zoom 17 já tinha.
+
+Causas conhecidas e ainda abertas em zoom 17: estrada reta com cercas gera sinal de fileiras e vira lavoura perene; talhão de eucalipto com altura de dossel baixa ou desigual no mapa de 10 m fica como vegetação nativa. Um filtro de largura mínima para as fileiras foi testado e descartado: derrubaria metade da evidência de café em lavouras estreitas.

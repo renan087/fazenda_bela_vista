@@ -75,6 +75,24 @@ def test_area_limit_is_configurable(monkeypatch):
     assert runner.run(_job())["status"] == "ok"
 
 
+def test_executor_reads_the_photo_at_full_detail(monkeypatch):
+    """Só o executor usa o limite maior de partes da foto. O valor é configurável e não vaza para fora da tarefa."""
+    from app.services import area_esri_engine as esri
+
+    seen = []
+    monkeypatch.setattr(area_check, "check_land_use", lambda *a: seen.append(esri.tile_budget.get()) or {"ok": 1})
+    monkeypatch.delenv("SISGEO_ESRI_MAX_TILES", raising=False)
+    assert runner.run(_job(engine=8))["status"] == "ok"
+    monkeypatch.setenv("SISGEO_ESRI_MAX_TILES", "144")  # volta ao comportamento anterior sem trocar o código
+    runner.run(_job(engine=7))
+    for invalid in ("abc", "0", "-5", "999999"):
+        monkeypatch.setenv("SISGEO_ESRI_MAX_TILES", invalid)
+        assert esri.executor_tile_budget() == esri.EXECUTOR_MAX_TILES
+    runner.run(_job(engine=1))
+    assert seen == [esri.EXECUTOR_MAX_TILES, 144, None]
+    assert esri.tile_budget.get() is None
+
+
 def test_command_line_accepts_geojson(monkeypatch, tmp_path):
     seen = []
     monkeypatch.setattr(area_check, "check_land_use", lambda g, v, d, s, p: seen.append((v, p)) or {"ok": 1})

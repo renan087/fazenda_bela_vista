@@ -66,13 +66,17 @@ def run(raw: Any) -> dict[str, Any]:
         if area_ha > limit:
             return fail("area_acima_do_limite", f"A área tem {area_ha:.0f} ha, e o limite por análise é {limit:.0f} ha.", False)
         sources = None if job.sources is None else list(job.sources)
-        if job.engine == 8:
-            from app.services import area_seasons
-            token = area_seasons.incoming.set(job.seasons)
+        if job.engine in (7, 8):
+            from app.services import area_esri_engine, area_seasons
+
+            # Só o executor tem memória para a foto na melhor definição em imóveis grandes.
+            budget = area_esri_engine.tile_budget.set(area_esri_engine.executor_tile_budget())
+            token = area_seasons.incoming.set(job.seasons if job.engine == 8 else None)
             try:
-                data = area_check.check_land_use(job.geometry, 8, False, sources, job.profile)
+                data = area_check.check_land_use(job.geometry, job.engine, False, sources, job.profile)
             finally:
                 area_seasons.incoming.reset(token)
+                area_esri_engine.tile_budget.reset(budget)
         else:
             data = area_check.check_land_use(job.geometry, job.engine, False, sources, job.profile)
         if isinstance(data.get("engine"), dict) and (build := os.getenv("RENDER_GIT_COMMIT", "").strip()):

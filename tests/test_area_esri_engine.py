@@ -30,8 +30,11 @@ def _jpeg_tile(rgb: tuple[int, int, int]) -> bytes:
 def test_pick_zoom_adapts_to_property_size():
     # ~150 ha -> zoom 17
     assert v7.pick_zoom(-40.50, -18.90, -40.49, -18.89) == 17
-    # ~1.500 ha -> zoom 16 (MAX_TILES=144 no Render Workflows)
+    # ~1.500 ha -> zoom 16 fora do executor (MAX_TILES=144) e zoom 17 no executor
     assert v7.pick_zoom(-48.30, -18.60, -48.26, -18.56) == 16
+    assert v7.pick_zoom(-48.30, -18.60, -48.26, -18.56, max_tiles=v7.EXECUTOR_MAX_TILES) == 17
+    # ~4.000 ha compactos cabem em zoom 17 no executor
+    assert v7.pick_zoom(-41.03, -9.56, -40.97, -9.50, max_tiles=v7.EXECUTOR_MAX_TILES) == 17
     # Área imensa -> recua até zoom 14
     assert v7.pick_zoom(-50.0, -20.0, -48.0, -18.0) == 14
 

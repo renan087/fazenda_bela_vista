@@ -75,5 +75,6 @@ Duas tarefas, ambas no plano Flex e sem novas tentativas do Render (quem repete 
 - `EARTHENGINE_PROJECT`: projeto do Google Cloud.
 - `ANTHROPIC_API_KEY`: dúvidas dos motores 5 e 6, só com o Haiku. Use uma chave só do executor.
 - `SISGEO_JOB_MAX_HA` (padrão 4500) e `SISGEO_JOBS_TIMEOUT_MIN` (padrão 20): opcionais, iguais às do Web.
+- `SISGEO_ESRI_MAX_TILES` (padrão 640): opcional. Partes da foto Esri por análise nos motores 7 e 8; com 144 a foto volta a perder definição acima de ~1.200 ha.
 
 Nunca coloque `DATABASE_URL`, `SECRET_KEY` ou `RENDER_API_KEY` no Workflow: ele se recusa a iniciar.

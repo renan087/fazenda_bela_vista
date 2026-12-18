@@ -10,13 +10,16 @@ import gc
 import io
 import logging
 import math
+import os
 import threading
 import time
 from collections import OrderedDict
+from contextvars import ContextVar
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+import cv2
 import httpx
 import numpy as np
 from PIL import Image
@@ -35,7 +38,28 @@ NOTE_V7 = (
 )
 
 # Limites operacionais (roda no Render Workflows `sisgeo-worker` em 3–7 s com streaming de baixa memória)
-MAX_TILES = 144
+MAX_TILES = 144  # fora do executor (servidor Web e scripts), para preservar a memória
+# No executor a foto é lida em zoom 17 sempre que couber: 640 partes cobrem qualquer imóvel compacto até o limite de
+# 4.500 ha por análise (4.000 ha medidos: 552 partes, 8 s e 0,8 GB em um Mac). Acima disso o zoom cai e fica registrado.
+EXECUTOR_MAX_TILES = 640
+tile_budget: ContextVar[int | None] = ContextVar("sisgeo_esri_tiles", default=None)
+
+
+def executor_tile_budget() -> int:
+    """Partes da foto Esri por análise no executor (SISGEO_ESRI_MAX_TILES). Valor inválido: aviso no log e o padrão.
+
+    Para voltar ao comportamento anterior sem novo deploy do código, defina 144 no Workflow."""
+    raw = os.getenv("SISGEO_ESRI_MAX_TILES", "").strip()
+    if not raw:
+        return EXECUTOR_MAX_TILES
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if 16 <= value <= 2048:
+        return value
+    logger.warning("SISGEO_ESRI_MAX_TILES inválida (%r); usando %s", raw[:20], EXECUTOR_MAX_TILES)
+    return EXECUTOR_MAX_TILES
 TILE_WORKERS = 16
 TILE_CACHE_MAX = 256
 V7_MAX_FINE_PX = 500_000
@@ -401,18 +425,10 @@ def compute_hi_feature_maps(
     def mean_at(plane: np.ndarray, radius: int) -> np.ndarray:
         if idx_2d is None:
             return _box_mean(plane, radius)
-        # Soma horizontal na foto original. A soma vertical só precisa das colunas da grade de saída.
-        rows, cols = (axis.ravel() for axis in idx_2d)
+        # Média de caixa separável do OpenCV (soma em precisão dupla, borda repetida), lida só nos pontos da grade.
+        # Em zoom 17 a foto tem dezenas de milhões de pixels: é o que mantém a melhor definição dentro do tempo.
         side = 2 * radius + 1
-        padded = np.pad(plane, ((0, 0), (radius, radius)), mode="edge")
-        prefix = np.empty((len(plane), padded.shape[1] + 1), dtype=np.float64)
-        prefix[:, 0] = 0
-        np.cumsum(padded, axis=1, dtype=np.float64, out=prefix[:, 1:])
-        horizontal = prefix[:, cols + side] - prefix[:, cols]
-        vertical = np.pad(horizontal, ((radius + 1, radius), (0, 0)), mode="edge")
-        vertical[0] = 0
-        np.cumsum(vertical, axis=0, out=vertical)
-        return ((vertical[rows + side] - vertical[rows]) / (side * side)).astype(np.float32)
+        return cv2.blur(np.ascontiguousarray(plane, dtype=np.float32), (side, side), borderType=cv2.BORDER_REPLICATE)[idx_2d]
 
     def std_at(plane: np.ndarray, radius: int, mean: np.ndarray | None = None) -> np.ndarray:
         first = mean_at(plane, radius) if mean is None else mean
@@ -457,7 +473,7 @@ def compute_hi_feature_maps(
     out_std_3 = std_at(lum, r3)
     out_std_9 = std_at(lum, r9, mean=out_lum if r9 == r10 else None)
 
-    lum_m21 = _box_mean(lum, r21)
+    lum_m21 = cv2.blur(lum, (2 * r21 + 1, 2 * r21 + 1), borderType=cv2.BORDER_REPLICATE)
     out_std_21 = std_at(lum, r21, mean=lum_m21[idx_2d] if idx_2d is not None else lum_m21)
     shadow_px = (lum < (lum_m21 - np.float32(0.065))).astype(np.float32)
     del lum_m21
@@ -1358,9 +1374,10 @@ def _check_esri(geometry, options, version):
     fw_est, fh_est, fstep_est = w_est * factor_est, h_est * factor_est, step_est / factor_est
 
     # Etapa 1: baixa em paralelo mapa base + mosaico Esri + Dossel 10 m + ESA WorldCover 10 m (~1,2–2,5 s total!)
+    budget = tile_budget.get() or MAX_TILES  # lido aqui: a variável de contexto não acompanha as threads do pool
     with ThreadPoolExecutor(max_workers=4) as pool:
         f_base = pool.submit(ac._v6_base, (west, south, east, north), cached_mapbiomas_only=True)
-        f_esri = pool.submit(fetch_esri_mosaic, west, south, east, north)
+        f_esri = pool.submit(fetch_esri_mosaic, west, south, east, north, max_tiles=budget)
         f_chm = pool.submit(area_canopy.fetch_canopy_10m, left_est, top_est, fstep_est, fw_est, fh_est) if can_fetch_chm else None
         f_wc = (
             pool.submit(fetch_worldcover_10m, west, south, east, north, left_est, top_est, fstep_est, fw_est, fh_est)
@@ -1393,6 +1410,7 @@ def _check_esri(geometry, options, version):
         "esri_retried_tiles": mosaic.get("retried_tiles", 0),
         # Zoom 17 é a melhor definição usada pelo motor. Abaixo disso, a análise viu menos detalhe.
         "esri_full_detail": mosaic["zoom"] >= 17,
+        "esri_tile_budget": budget,
         "esri_elapsed_s": mosaic["elapsed_s"],
     }
     features, aux = extract_esri_features_10m(mosaic, left, top, fstep, fw, fh, canopy=canopy, worldcover=worldcover)
