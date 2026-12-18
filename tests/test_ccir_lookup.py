@@ -112,3 +112,6 @@ def test_ccir_paid_by_the_pdf_itself_and_wrong_property_is_not_saved(area_app, c
     monkeypatch.setattr(ccir_lookup, "read_document", lambda pdf, kind: SimpleNamespace(number="111.222.333.444-5"))
     d2 = _emit(area_app, ccir).json()["data"]
     assert d2["pago"] is False and not d2.get("ccir_doc")
+    assert d2["has_ccir"] and d2["codigo_lido"] == "111.222.333.444-5"
+    got = area_app.get("/sisgeo/imoveis/1/ccir/recebido")  # a consulta foi cobrada: o PDF recebido fica para baixar
+    assert got.status_code == 200 and got.content == PDF and "ccir_recebido_9501234567890.pdf" in got.headers["content-disposition"]

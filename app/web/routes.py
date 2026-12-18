@@ -27634,6 +27634,21 @@ async def area_records_property_ccir_emit(
     return JSONResponse({"ok": True, "data": result})
 
 
+@router.get("/sisgeo/imoveis/{property_id}/ccir/recebido")
+async def area_records_property_ccir_received(property_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """PDF do CCIR devolvido pelo INCRA na última emissão, mesmo quando não entrou nos documentos (outro código ou taxa em aberto)."""
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import ccir_lookup
+
+    found = ccir_lookup.received_pdf(db, _area_scope(user), property_id)
+    if found is None:
+        return JSONResponse({"ok": False, "message": "Não há CCIR recebido guardado para este imóvel."}, status_code=404)
+    content, name = found
+    return Response(content=content, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 @router.get("/sisgeo/imoveis/{property_id}/ccir/boleto")
 async def area_records_property_ccir_boleto(property_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     """Boleto da taxa do CCIR guardado na última emissão (taxa em aberto)."""

@@ -164,6 +164,7 @@ def emission_dict(row: CcirEmission | None, *, balance: int | None = None, doc: 
         "codigo_imovel": row.codigo_imovel, "pago": bool(row.pago), "numero_ccir": row.numero_ccir, "situacao_ccir": row.situacao_ccir, "valor_total": row.valor_total,
         "valor_total_num": row.valor_total_num, "vencimento": row.vencimento, "has_boleto": bool(row.has_boleto), "has_ccir": bool(row.has_ccir),
         "consulted_at": row.consulted_at.strftime("%d/%m/%Y %H:%M") if row.consulted_at else "", "credits_charged": int(row.credits_charged or 0),
+        "codigo_lido": str((row.payload or {}).get("codigo_lido") or ""),
     }
     if balance is not None:
         out["credits_balance"] = balance
@@ -200,6 +201,20 @@ def boleto_pdf(db: Session, scope: Any, property_id: Any) -> tuple[bytes, str] |
         return None
     slug = re.sub(r"\D", "", row.codigo_imovel) or str(prop.id)
     return row.boleto_bytes, f"boleto_ccir_{slug}.pdf"
+
+
+def received_pdf(db: Session, scope: Any, property_id: Any) -> tuple[bytes, str] | None:
+    """O CCIR que o INCRA devolveu na última emissão (cobrada), mesmo quando não entrou nos documentos do imóvel."""
+    from app.services.area_records import _org, get_property
+
+    prop = get_property(db, scope, property_id)
+    if prop is None:
+        return None
+    row = _row(db, _org(scope), prop.id, files=True)
+    if row is None or not row.ccir_bytes:
+        return None
+    slug = re.sub(r"\D", "", row.codigo_imovel) or str(prop.id)
+    return row.ccir_bytes, f"ccir_recebido_{slug}.pdf"
 
 
 def _titular(db: Session, scope: Any, prop: Any) -> str:
@@ -298,8 +313,9 @@ def emit(
         # O próprio certificado diz se a taxa foi paga ("*** QUITADO ***"); o JSON da consulta pode vir sem esse campo.
         pago = is_paid(taxa) or "QUITADO" in ccir_txt.upper()
         lido = re.sub(r"\D", "", (read_document(ccir_pdf, "ccir").number if ccir_pdf else "") or "")
-        if ccir_pdf and lido and lido != re.sub(r"\D", "", codigo):
-            ccir_pdf, pago = None, False  # o INCRA devolveu o certificado de outro imóvel: não guarda
+        outro = bool(ccir_pdf and lido and lido != re.sub(r"\D", "", codigo))
+        if outro:
+            pago = False  # o INCRA devolveu o certificado de outro imóvel: fica só para baixar, não entra nos documentos
         now = datetime.now(timezone.utc).replace(tzinfo=None)
         row = _row(db, org, prop.id)
         if row is None:
@@ -316,7 +332,7 @@ def emit(
         row.data_geracao = str(ctrl.get("data_geracao_ccir") or "")[:20]
         row.numero_autenticidade = str(first.get("numero_autenticidade") or "")[:60]
         row.payload = {"taxa": {k: taxa.get(k) for k in ("taxa_servicos_cadastrais", "debitos_anteriores", "multa", "juros", "valor_cobrado", "valor_total")},
-                       "situacao_pagamento": row.situacao_pagamento}
+                       "situacao_pagamento": row.situacao_pagamento, "codigo_lido": format_codigo(lido) if outro else ""}
         row.ccir_bytes, row.has_ccir = ccir_pdf, bool(ccir_pdf)
         row.boleto_bytes, row.has_boleto = (boleto, bool(boleto)) if not pago else (None, False)
         row.credits_charged = cost
@@ -327,7 +343,7 @@ def emit(
         db.flush()
 
         saved = None
-        if pago and ccir_pdf:
+        if pago and ccir_pdf and not outro:
             # mesmo caminho do PDF anexado à mão: vai para os documentos do imóvel e passa pela leitura
             saved = area_records.save_property_ccir_pdf(db, scope, prop.id, pdf_bytes=ccir_pdf, filename=f"ccir_{re.sub(r'[^0-9]', '', codigo)}.pdf",
                                                         user_email=requested_by)

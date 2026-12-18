@@ -79,13 +79,18 @@
   // PDF do CCIR guardado é de outro código que não o do cadastro agora?
   const outroCcir = (item) => { const d = item.ccir_doc; return !!(d && num(d.doc_number) && num(item.ccir_number) && num(d.doc_number) !== num(item.ccir_number)); };
   // Emissão em aberto que deve aparecer: sem PDF guardado, PDF de outro código ou emissão mais nova que o PDF
-  const ccirAberta = (item) => { const e = emCcir(item); const d = item.ccir_doc; return e && !e.pago && (!d || outroCcir(item) || quando(e.consulted_at) > quando(d.uploaded_at)) ? e : null; };
+  const ccirNova = (item, e) => { const d = item.ccir_doc; return !d || outroCcir(item) || quando(e.consulted_at) > quando(d.uploaded_at); };
+  const ccirAberta = (item) => { const e = emCcir(item); return e && !e.pago && !e.codigo_lido && ccirNova(item, e) ? e : null; };
+  // O INCRA devolveu o CCIR de outro imóvel na última emissão (foi cobrada; o PDF fica para baixar)
+  const ccirErrado = (item) => { const e = emCcir(item); return e && e.codigo_lido && ccirNova(item, e) ? e : null; };
 
   // Linha da ficha: { texto, selo, cor, parada }
   const resumo = (k, item, dados) => {
     const doc = num(item.document);
     if (k === 'ccir') {
       const d = item.ccir_doc;
+      const er = ccirErrado(item);
+      if (er) return { texto: `O INCRA devolveu o CCIR do código ${er.codigo_lido}`, selo: 'Outro imóvel', cor: 'is-warn' };
       const em = ccirAberta(item);
       if (em) return { texto: em.vencimento ? `Boleto vence em ${em.vencimento}` : 'Pague o boleto e emita de novo', selo: 'Taxa em aberto', cor: 'is-warn' };
       if (d && outroCcir(item)) return { texto: `O PDF é do código ${fc(d.doc_number)}`, selo: 'Outro código', cor: 'is-warn' };
@@ -202,6 +207,9 @@
         const daqui = !!dados.ccir_configured;
         const aberta = !st.refaz ? ccirAberta(item) : null; // taxa do INCRA em aberto: mostra o boleto
         const outro = !!d && outroCcir(item);
+        const ult = emCcir(item); // última emissão feita com o código do cadastro
+        const recebido = ult && ult.has_ccir && (!d || outro || ult.codigo_lido || !ult.pago)
+          ? `<a class="ct-lk" href="/sisgeo/imoveis/${item.id}/ccir/recebido" download><span>${ult.codigo_lido ? `O INCRA devolveu o CCIR do código <b>${esc(ult.codigo_lido)}</b>. Baixar mesmo assim` : 'Baixar o <b>CCIR recebido</b> na emissão'}</span>${ic('desce', 17, 2)}</a>` : '';
         const cart = (v, i, t, dd, p) => `<button type="button" class="ct-ec${st.via === v ? ' is-on' : ''}" aria-pressed="${st.via === v}" data-ct-via="${v}"${st.carr ? ' disabled' : ''}>${ic(i, 22, 1.7)}<b>${t}</b><small>${dd}</small><span>${p}</span></button>`;
         const cred = (n) => `${n} ${n === 1 ? 'crédito' : 'créditos'}`;
         const falta = !ccirCod ? 'Preencha o código do imóvel no INCRA no cadastro do imóvel.' : '';
@@ -209,6 +217,17 @@
         const corpo = () => (daqui ? `<div class="ct-es">${cart('s', 'fora', 'Emitir pelo site', 'Você emite e guarda o PDF aqui', 'Grátis')}${cart('a', 'raio', 'Emitir por aqui', 'O SiSGeo busca o CCIR para você', cred(custo))}</div>` : '')
           + (st.via === 's' || !daqui ? site
             : `<div class="ct-tr">${st.erro ? aviso(...st.erro) : falta ? aviso('Falta o código do imóvel', falta) : saldo < custo ? aviso('Faltam créditos para emitir por aqui', 'Pelo site do INCRA a emissão é gratuita.') : ''}<p class="ct-ex">Se a taxa do INCRA estiver em aberto, trazemos o boleto para pagar.</p><div class="ct-fa">${linha('Código do imóvel', ccirCod)}${linha('Seus créditos', String(saldo))}${saldo >= custo ? linha('Depois desta emissão', String(saldo - custo)) : ''}</div>${autoriza('O proprietário autorizou esta emissão')}</div>`);
+        const errado = !st.refaz ? ccirErrado(item) : null;
+        if (errado) {
+          return {
+            t: 'Certificado do INCRA', d: `CCIR do imóvel ${item.name}`,
+            papel: ['CCIR', 'Cadastro do imóvel rural', campo('Imóvel', item.name) + campo('Código do imóvel', fc(ccirCod)), vazio('Ano', 54), campo('Recebido', 'Outro imóvel'), true],
+            leg: `<b>CCIR de outro imóvel</b>Consultado em ${dia(errado.consulted_at)}`,
+            corpo: certo('O INCRA devolveu o CCIR de outro imóvel', 'O certificado recebido não é do código do cadastro, por isso não entrou nos documentos. Confira o código e o município do imóvel.',
+              bloco(linha('Código consultado', fc(errado.codigo_imovel), true) + linha('Código no CCIR recebido', errado.codigo_lido, true) + linha('Consultado em', dia(errado.consulted_at))), true) + recebido,
+            pe: denovo('Emitir de novo') + fechar,
+          };
+        }
         if (aberta) {
           return {
             t: 'Certificado do INCRA', d: `CCIR do imóvel ${item.name}`,
@@ -216,7 +235,7 @@
             leg: `<b>Taxa em aberto</b>${aberta.vencimento ? `Vence em ${esc(aberta.vencimento)}` : `Consultado em ${dia(aberta.consulted_at)}`}`,
             corpo: certo('Taxa do INCRA em aberto', 'O CCIR só sai depois de pagar a taxa. Pague o boleto e emita de novo.',
               bloco(linha('Código do imóvel', aberta.codigo_imovel, true) + linha('Valor a pagar', aberta.valor_total) + linha('Vence em', aberta.vencimento) + linha('Número do CCIR', aberta.numero_ccir, !!aberta.numero_ccir) + linha('Consultado em', dia(aberta.consulted_at))), true)
-              + (aberta.has_boleto ? '' : '<div class="ct-tr"><p class="ct-ex">O INCRA não mandou o boleto desta vez. Emita pelo site do INCRA para pagar.</p></div>'),
+              + (aberta.has_boleto ? '' : '<div class="ct-tr"><p class="ct-ex">O INCRA não mandou o boleto desta vez. Emita pelo site do INCRA para pagar.</p></div>') + recebido,
             pe: denovo('Já paguei, emitir de novo') + (aberta.has_boleto ? baixar(`/sisgeo/imoveis/${item.id}/ccir/boleto`, 'Baixar boleto') : fechar),
           };
         }
@@ -225,7 +244,7 @@
           papel: ['CCIR', 'Cadastro do imóvel rural', campo('Imóvel', item.name) + campo('Código do imóvel', fc((d && d.doc_number) || ccirCod)) + campo('Área', item.has_geometry ? item.area_label : ''), vazio('Ano', 54), d && campo('Ano', d.year_ref || 'Veja no PDF'), outro],
           leg: d ? `<b>${outro ? 'PDF de outro código' : 'Guardado no cadastro'}</b>${dia(d.uploaded_at)}` : daqui ? 'Emissão no site do INCRA ou por aqui.' : 'Emissão gratuita no site do INCRA.',
           corpo: d ? certo(outro ? 'Este CCIR é de outro código' : 'CCIR guardado', outro ? `O PDF guardado é do código ${fc(d.doc_number)}, e o cadastro do imóvel está com ${fc(ccirCod)}. Emita de novo ou troque o PDF.` : 'O certificado está junto do cadastro do imóvel.',
-              bloco(linha('Código no PDF', fc(d.doc_number || ccirCod), true) + (outro ? linha('Código no cadastro', fc(ccirCod), true) : '') + linha('Ano', d.year_ref) + linha('Guardado em', dia(d.uploaded_at))), outro)
+              bloco(linha('Código no PDF', fc(d.doc_number || ccirCod), true) + (outro ? linha('Código no cadastro', fc(ccirCod), true) : '') + linha('Ano', d.year_ref) + linha('Guardado em', dia(d.uploaded_at))), outro) + recebido
             : corpo(),
           pe: d ? denovo(daqui ? 'Trocar / Emitir' : 'Trocar o PDF') + baixar(`/sisgeo/imoveis/${item.id}/ccir/pdf`, 'Baixar PDF') : fechar + (daqui && st.via === 'a' ? acao('Emitir CCIR', st.carr || !st.aut || !ccirCod || saldo < custo) : ''),
         };
