@@ -634,7 +634,7 @@
 
   // menu de três pontinhos: fecha ao clicar fora, com Esc e ao escolher
   const fechaMenu = (foco) => {
-    const b = sideIn.querySelector('[data-menu-b][aria-expanded="true"]');
+    const b = document.querySelector('[data-menu-b][aria-expanded="true"]'); // na ficha do imóvel e na página Documentos do cliente
     if (!b) return false;
     const p = b.nextElementSibling;
     b.setAttribute('aria-expanded', 'false');
