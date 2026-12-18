@@ -10,8 +10,11 @@ from __future__ import annotations
 import base64
 import io
 import math
+import os
 import re
 import secrets
+import tempfile
+import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -33,6 +36,9 @@ from app.services.property_names import format_name
 ESRI_TILE = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
 IMAGERY_CREDIT = "Imagem Esri World Imagery (Esri, Maxar, Earthstar Geographics)"
 MAX_TILES = 72
+# Imagens de satélite guardadas em disco: o laudo seguinte da mesma região não baixa de novo, e o PDF embute o JPEG como veio.
+TILE_CACHE_DIR = Path(os.getenv("SISGEO_TILE_CACHE") or Path(tempfile.gettempdir()) / "sisfarm-tiles")
+TILE_CACHE_DAYS = 7
 MAX_LOGO_BYTES = 1_500_000
 
 # Página em "pixels de desenho" (794 × 1123, como no canvas aprovado) convertida para pontos do A4.
@@ -509,25 +515,88 @@ def _merc(lon: float, lat: float) -> tuple[float, float]:
     return x, y
 
 
-def _fetch_tile(client: httpx.Client, z: int, x: int, y: int) -> Image.Image | None:
-    n = 2 ** z
+def _tile_path(z: int, x: int, y: int) -> Path:
+    return TILE_CACHE_DIR / str(z) / str(x) / f"{y}.jpg"
+
+
+def _fetch_tile(client: httpx.Client, z: int, x: int, y: int) -> Path | None:
+    """Arquivo JPEG da imagem: do disco se for recente, senão baixa da Esri e guarda."""
+    path = _tile_path(z, x % 2 ** z, y)
     try:
-        response = client.get(ESRI_TILE.format(z=z, x=x % n, y=y))
+        if path.stat().st_mtime > time.time() - TILE_CACHE_DAYS * 86400:
+            return path
+    except OSError:
+        pass
+    try:
+        response = client.get(ESRI_TILE.format(z=z, x=x % 2 ** z, y=y))
         if response.status_code != 200 or not response.content:
             return None
-        return Image.open(io.BytesIO(response.content)).convert("RGB")
+        data = response.content
+        if not data.startswith(b"\xff\xd8"):  # não é JPEG: converte uma vez, para o PDF poder embutir sem reabrir
+            buffer = io.BytesIO()
+            Image.open(io.BytesIO(data)).convert("RGB").save(buffer, format="JPEG", quality=85)
+            data = buffer.getvalue()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_name(f"{path.name}.{secrets.token_hex(4)}.tmp")
+        temp.write_bytes(data)
+        os.replace(temp, path)
+        return path
     except Exception:
         return None
 
 
-TileFetcher = Callable[[int, list[tuple[int, int]]], dict[tuple[int, int], Image.Image]]
+_last_prune = 0.0
 
 
-def esri_fetcher(z: int, tiles: list[tuple[int, int]]) -> dict[tuple[int, int], Image.Image]:
+def _prune_tile_cache() -> None:
+    """Apaga do disco as imagens vencidas; roda no máximo a cada 6 horas."""
+    global _last_prune
+    now = time.time()
+    if now - _last_prune < 6 * 3600:
+        return
+    _last_prune = now
+    limit = now - TILE_CACHE_DAYS * 86400
+    for root, _, files in os.walk(TILE_CACHE_DIR):
+        for name in files:
+            try:
+                path = os.path.join(root, name)
+                if os.stat(path).st_mtime < limit:
+                    os.remove(path)
+            except OSError:
+                pass
+
+
+TileFetcher = Callable[[int, list[tuple[int, int]]], dict[tuple[int, int], Any]]  # valor: arquivo JPEG (Path) ou imagem PIL
+
+
+def esri_fetcher(z: int, tiles: list[tuple[int, int]]) -> dict[tuple[int, int], Path]:
+    _prune_tile_cache()
     with httpx.Client(timeout=httpx.Timeout(8.0, connect=4.0), headers={"User-Agent": "SiSFarm-laudo"}) as client:
         with ThreadPoolExecutor(max_workers=8) as pool:
-            images = list(pool.map(lambda t: _fetch_tile(client, z, t[0], t[1]), tiles))
-    return {t: img for t, img in zip(tiles, images) if img is not None}
+            files = list(pool.map(lambda t: _fetch_tile(client, z, t[0], t[1]), tiles))
+    return {t: f for t, f in zip(tiles, files) if f is not None}
+
+
+def _tile_image(tile: Any) -> Image.Image | None:
+    if isinstance(tile, Image.Image):
+        return tile
+    try:
+        return Image.open(tile).convert("RGB")
+    except Exception:
+        return None
+
+
+def _tile_grid(ox: float, oy: float, span_w: float, span_h: float, px_per_unit: float) -> tuple[int, int, int, int, int, list[tuple[int, int]]]:
+    """Zoom e imagens que cobrem a janela (em px do zoom 0), com no máximo MAX_TILES imagens."""
+    z = max(0, min(18, int(math.ceil(math.log2(max(px_per_unit, 1e-9))))))
+    while True:
+        tx0, tx1 = int(math.floor(ox * 2 ** z / 256)), int(math.floor((ox + span_w) * 2 ** z / 256))
+        ty0, ty1 = int(math.floor(oy * 2 ** z / 256)), int(math.floor((oy + span_h) * 2 ** z / 256))
+        if z == 0 or (tx1 - tx0 + 1) * (ty1 - ty0 + 1) <= MAX_TILES:
+            break
+        z -= 1
+    tiles = [(tx, ty) for ty in range(max(ty0, 0), min(ty1, 2 ** z - 1) + 1) for tx in range(tx0, tx1 + 1)]
+    return z, tx0, ty0, tx1, ty1, tiles
 
 
 def render_map(
@@ -563,22 +632,17 @@ def render_map(
 
     base = Image.new("RGB", (width, height), (226, 230, 223))
     has_imagery = False
-    z = max(0, min(18, int(math.ceil(math.log2(max(scale, 1e-9))))))
-    while z > 0:
-        tx0, tx1 = int(math.floor(ox * 2 ** z / 256)), int(math.floor((ox + width / scale) * 2 ** z / 256))
-        ty0, ty1 = int(math.floor(oy * 2 ** z / 256)), int(math.floor((oy + height / scale) * 2 ** z / 256))
-        if (tx1 - tx0 + 1) * (ty1 - ty0 + 1) <= MAX_TILES:
-            break
-        z -= 1
-    tiles = [(tx, ty) for ty in range(max(ty0, 0), min(ty1, 2 ** z - 1) + 1) for tx in range(tx0, tx1 + 1)]
+    z, tx0, ty0, tx1, ty1, tiles = _tile_grid(ox, oy, width / scale, height / scale, scale)
     try:
         got = (fetcher or esri_fetcher)(z, tiles) if tiles else {}
     except Exception:
         got = {}
     if got and len(got) >= len(tiles) * 0.6:
         mosaic = Image.new("RGB", ((tx1 - tx0 + 1) * 256, (ty1 - ty0 + 1) * 256), (226, 230, 223))
-        for (tx, ty), img in got.items():
-            mosaic.paste(img.resize((256, 256)), ((tx - tx0) * 256, (ty - ty0) * 256))
+        for (tx, ty), tile in got.items():
+            img = _tile_image(tile)
+            if img is not None:
+                mosaic.paste(img.resize((256, 256)), ((tx - tx0) * 256, (ty - ty0) * 256))
         f = 2 ** z / 256 * 256  # px do mosaico por px do zoom 0
         left = ox * f - tx0 * 256
         top = oy * f - ty0 * 256
@@ -634,6 +698,123 @@ def render_map(
     return canvas.convert("RGB"), meters_per_px, has_imagery
 
 
+def draw_map(
+    p: "_Page",
+    geometry: dict[str, Any],
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    *,
+    overlays: list[dict[str, Any]] | None = None,
+    overlay_bounds: Any = None,
+    extra: list[tuple[Any, Any]] | None = None,
+    fit: tuple[float, float, float, float] = (0.08, 0.08, 0.92, 0.92),
+    fetcher: TileFetcher | None = None,
+    overlay_alpha: float = 0.78,
+    line: float = 1.5,
+    halo: float = 1.0,
+    res: float = 2.4,
+) -> tuple[float, bool]:
+    """Desenha o mapa direto no PDF, sem montar a imagem inteira na memória: satélite (JPEG embutido como veio),
+    camadas por cima com transparência e perímetro em linha. Medidas em px de desenho; res = px de imagem por px de
+    desenho, só para escolher o zoom do satélite. Devolve metros por px de desenho e se teve satélite."""
+    west, south, east, north = area_analysis.geometry_bounds(geometry)
+    x0, y1 = _merc(west, south)
+    x1, y0 = _merc(east, north)
+    bw, bh = max(x1 - x0, 1e-9), max(y1 - y0, 1e-9)
+    fx0, fy0, fx1, fy1 = fit
+    scale = min(w * (fx1 - fx0) / bw, h * (fy1 - fy0) / bh)  # px de desenho por px do zoom 0
+    ox = (x0 + x1) / 2 - (w * (fx0 + fx1) / 2) / scale
+    oy = (y0 + y1) / 2 - (h * (fy0 + fy1) / 2) / scale
+
+    def to_px(lon: float, lat: float) -> tuple[float, float]:
+        mx, my = _merc(lon, lat)
+        return x + (mx - ox) * scale, y + (my - oy) * scale
+
+    meters_per_px = (40075016.686 * math.cos(math.radians((south + north) / 2)) / 256.0) / scale
+    c = p.c
+    c.saveState()
+    clip = c.beginPath()
+    clip.rect(x * K, (PAGE_H - y - h) * K, w * K, h * K)
+    c.clipPath(clip, stroke=0, fill=0)
+    p.rect(x, y, w, h, "#E2E6DF")
+
+    z, _, _, _, _, tiles = _tile_grid(ox, oy, w / scale, h / scale, scale * res)
+    try:
+        got = (fetcher or esri_fetcher)(z, tiles) if tiles else {}
+    except Exception:
+        got = {}
+    has_imagery = bool(got) and len(got) >= len(tiles) * 0.6
+    if has_imagery:
+        span = 256 / 2 ** z * scale
+        for (tx, ty), tile in got.items():
+            tx_px, ty_px = x + (tx * 256 / 2 ** z - ox) * scale, y + (ty * 256 / 2 ** z - oy) * scale
+            size = span + 0.3  # sobra mínima para não aparecer fresta entre as imagens
+            source = str(tile) if isinstance(tile, (str, Path)) else ImageReader(tile)
+            try:
+                c.drawImage(source, tx_px * K, (PAGE_H - ty_px - size) * K, size * K, size * K)
+            except Exception:
+                pass
+
+    def paint(data: Any, bounds: Any, alpha: float) -> None:
+        try:
+            (o_south, o_west), (o_north, o_east) = bounds
+            ax, ay = to_px(float(o_west), float(o_north))
+            bx, by = to_px(float(o_east), float(o_south))
+        except (TypeError, ValueError):
+            return
+        layer = _decode_png(data)
+        if layer is None:
+            return
+        c.saveState()
+        c.setFillAlpha(alpha)
+        c.drawImage(ImageReader(layer), ax * K, (PAGE_H - by) * K, (bx - ax) * K, (by - ay) * K, mask="auto")
+        c.restoreState()
+
+    if overlays and overlay_bounds:
+        for item in overlays:
+            if isinstance(item, dict):
+                paint(item.get("image"), overlay_bounds, overlay_alpha)
+    for image, bounds in extra or []:
+        if image and bounds:
+            paint(image, bounds, 1.0)
+
+    outline = c.beginPath()
+    for polygon in geometry["coordinates"]:
+        for ring in polygon:
+            pts = [to_px(pt[0], pt[1]) for pt in ring]
+            if len(pts) > 1:
+                outline.moveTo(pts[0][0] * K, (PAGE_H - pts[0][1]) * K)
+                for px, py in pts[1:]:
+                    outline.lineTo(px * K, (PAGE_H - py) * K)
+                outline.close()
+    c.setLineJoin(1)
+    c.setLineCap(1)
+    c.setStrokeColorRGB(1, 1, 1)
+    c.setStrokeAlpha(230 / 255)
+    c.setLineWidth((line + halo) * K)
+    c.drawPath(outline, stroke=1, fill=0)
+    c.setStrokeColorRGB(*(v / 255 for v in PERIMETER))
+    c.setStrokeAlpha(1)
+    c.setLineWidth(line * K)
+    c.drawPath(outline, stroke=1, fill=0)
+    c.restoreState()
+    return meters_per_px, has_imagery
+
+
+def release_memory() -> None:
+    """Devolve ao sistema a memória que o laudo já soltou; sem isso, no Linux, o processo fica com o pico para sempre."""
+    import ctypes
+    import gc
+
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass  # fora do Linux (glibc) não há o que fazer
+
+
 def _decode_png(data: Any) -> Image.Image | None:
     text = str(data or "")
     if not text.startswith("data:image/png;base64,"):
@@ -670,20 +851,19 @@ def _dark_cutout(logo: Image.Image) -> bool:
     return bool(mask.getbbox()) and ImageStat.Stat(logo.convert("L"), mask).mean[0] < 150
 
 
-def _cover_shade(image: Image.Image) -> Image.Image:
-    w, h = image.size
+def _draw_cover_shade(p: "_Page") -> None:
+    """Escurece a capa de cima para baixo com uma faixa fina esticada na página, em vez de reprocessar a foto."""
+    h = 512
     stops = [(0.0, 0.82), (0.34, 0.18), (0.55, 0.12), (0.80, 0.93), (1.0, 0.96)]
-    column = Image.new("L", (1, h))
-    for y in range(h):
-        t = y / max(h - 1, 1)
+    column = Image.new("RGBA", (1, h))
+    for row in range(h):
+        t = row / (h - 1)
         for (a, va), (b, vb) in zip(stops, stops[1:]):
             if a <= t <= b:
                 v = va + (vb - va) * (t - a) / (b - a)
                 break
-        column.putpixel((0, y), int(255 * v))
-    mask = column.resize((w, h))
-    dark = Image.new("RGB", (w, h), (9, 14, 11))
-    return Image.composite(dark, image, mask)
+        column.putpixel((0, row), (9, 14, 11, int(255 * v)))
+    p.c.drawImage(ImageReader(column), 0, 0, PAGE_W * K, PAGE_H * K, mask="auto")
 
 
 def _scale_bar(meters_per_px: float, max_px: float) -> tuple[float, str]:
@@ -915,9 +1095,8 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
     dpi = 2.4  # px de imagem por px de desenho
 
     # ------------------------------------------------------------- 01 capa
-    cover, _, _ = render_map(geometry, int(PAGE_W * 1.6), int(PAGE_H * 1.6), fit=(0.14, 0.09, 0.86, 0.52),
-                             fetcher=fetcher, perimeter_width=3.4)
-    p.image(_cover_shade(cover), 0, 0, PAGE_W, PAGE_H, quality=84)
+    draw_map(p, geometry, 0, 0, PAGE_W, PAGE_H, fit=(0.14, 0.09, 0.86, 0.52), fetcher=fetcher, line=3.4 / 1.6, halo=2.4 / 1.6, res=1.6)
+    _draw_cover_shade(p)
     if logo is not None:
         lw, lh = logo.size
         box_w, box_h = 150.0, 48.0
@@ -974,9 +1153,8 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
         cy = _check(p, MARGIN, cy, state, title, detail, left_w)
     cy = _callout(p, MARGIN, cy + 12, synthesis(s), left_w, 12.5)
     bf_extra = [((benfeitorias or {}).get("overlay"), (benfeitorias or {}).get("overlay_bounds"))] if s.get("benfeitorias") else None
-    mini, _, _ = render_map(geometry, int(250 * dpi), int(330 * dpi), overlays=uso.get("overlays"), overlay_bounds=uso.get("overlay_bounds"), extra=bf_extra,
-                            fetcher=fetcher, perimeter_width=2.4 * dpi / 2)
-    p.image(mini, PAGE_W - MARGIN - 250, y - 8, 250, 330)
+    draw_map(p, geometry, PAGE_W - MARGIN - 250, y - 8, 250, 330, overlays=uso.get("overlays"), overlay_bounds=uso.get("overlay_bounds"), extra=bf_extra,
+             fetcher=fetcher, line=1.2, res=dpi)
     p.para(PAGE_W - MARGIN - 250, y + 336, "Perímetro sobre imagem de satélite e classificação do uso do solo.", 250, 8.5, 400, FAINT, leading=12)
     gy = max(cy + 20, y + 380)
     _eyebrow(p, MARGIN, gy, "Identificação do imóvel")
@@ -1011,11 +1189,10 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
             f"Classificação do ESA WorldCover{year}, recortada no perímetro. Cada pixel corresponde a 10 × 10 m.")
     p.para(MARGIN, 140, lead, 560, 11.5, 400, MUTED, leading=17)
     mw, mh = PAGE_W - 2 * MARGIN, 410.0
-    big, mpp, imagery = render_map(geometry, int(mw * dpi), int(mh * dpi), overlays=uso.get("overlays"), overlay_bounds=uso.get("overlay_bounds"), extra=bf_extra,
-                                   fetcher=fetcher, perimeter_width=3 * dpi / 2)
     my = 172
-    p.image(big, MARGIN, my, mw, mh)
-    _map_chrome(p, MARGIN, my, mw, mh, mpp * dpi, 70)
+    mpp, imagery = draw_map(p, geometry, MARGIN, my, mw, mh, overlays=uso.get("overlays"), overlay_bounds=uso.get("overlay_bounds"), extra=bf_extra,
+                            fetcher=fetcher, line=1.5, res=dpi)
+    _map_chrome(p, MARGIN, my, mw, mh, mpp, 70)
     legend = [(cl["name"], cl["color"]) for cl in s["classes"]]
     if s.get("benfeitorias") and s["benfeitorias"]["count"]:
         legend.append(("Benfeitorias (construções)", BF_COLOR))
@@ -1094,11 +1271,10 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
         p.para(MARGIN, 140, "Declividade calculada do modelo de terreno NASADEM (30 m) pelo método de Horn e agrupada nas classes de relevo da Embrapa.",
                560, 11.5, 400, MUTED, leading=17)
         rw, rh = 300.0, 380.0
-        rel_map, mpp, _ = render_map(geometry, int(rw * dpi), int(rh * dpi), overlays=(relevo or {}).get("overlays"),
-                                     overlay_bounds=(relevo or {}).get("overlay_bounds"), fetcher=fetcher, perimeter_width=2.6 * dpi / 2)
         my = 180
-        p.image(rel_map, MARGIN, my, rw, rh)
-        _map_chrome(p, MARGIN, my, rw, rh, mpp * dpi, 50)
+        mpp, _ = draw_map(p, geometry, MARGIN, my, rw, rh, overlays=(relevo or {}).get("overlays"),
+                          overlay_bounds=(relevo or {}).get("overlay_bounds"), fetcher=fetcher, line=1.3, res=dpi)
+        _map_chrome(p, MARGIN, my, rw, rh, mpp, 50)
         ky = my + rh + 14
         p.rect(MARGIN, ky, rw, 2, INK)
         third = rw / 3
@@ -1169,11 +1345,10 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
         p.para(MARGIN, 140, "Cruzamento do perímetro com as bases públicas oficiais de embargos, áreas protegidas, terras indígenas, assentamentos, "
                "florestas públicas e desmatamento (PRODES). Consulta indicativa: não substitui certidão dos órgãos.", 600, 11.5, 400, MUTED, leading=17)
         mw, mh = PAGE_W - 2 * MARGIN, 250.0
-        rmap, mpp, _ = render_map(geometry, int(mw * dpi), int(mh * dpi), overlays=(restricoes or {}).get("overlays"),
-                                  overlay_bounds=(restricoes or {}).get("overlay_bounds"), fetcher=fetcher, perimeter_width=3 * dpi / 2, overlay_alpha=0.62)
         my = 188
-        p.image(rmap, MARGIN, my, mw, mh)
-        _map_chrome(p, MARGIN, my, mw, mh, mpp * dpi, 70)
+        mpp, _ = draw_map(p, geometry, MARGIN, my, mw, mh, overlays=(restricoes or {}).get("overlays"),
+                          overlay_bounds=(restricoes or {}).get("overlay_bounds"), fetcher=fetcher, line=1.5, overlay_alpha=0.62, res=dpi)
+        _map_chrome(p, MARGIN, my, mw, mh, mpp, 70)
         legend = restr_legend(restricoes or {})
         if legend:
             lw = max(_width(name, 9, 400) for name, _ in legend + [("Perímetro", "")]) + 34
@@ -1323,7 +1498,10 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
     _bottom(p, meta, n, total)
     c.showPage()
     c.save()
-    return buffer.getvalue()
+    pdf = buffer.getvalue()
+    del c, p, buffer
+    release_memory()
+    return pdf
 
 
 def _fit_para(text: str, limit: int) -> str:
@@ -1483,10 +1661,9 @@ def _credit_page(p: _Page, s: dict[str, Any], rs: dict[str, Any], meta: dict[str
     mw, mh, my = PAGE_W - 2 * MARGIN, 250.0, 180.0
     overlays = [o for o in restricoes.get("overlays") or [] if isinstance(o, dict) and str(o.get("key", "")).startswith(("prodes:", "mapbiomas:"))
                 and o.get("key") != "prodes:antigo"]
-    image, mpp, _ = render_map(geometry, int(mw * dpi), int(mh * dpi), overlays=overlays, overlay_bounds=restricoes.get("overlay_bounds"),
-                               fetcher=fetcher, perimeter_width=3 * dpi / 2, overlay_alpha=0.8)
-    p.image(image, MARGIN, my, mw, mh)
-    _map_chrome(p, MARGIN, my, mw, mh, mpp * dpi, 70)
+    mpp, _ = draw_map(p, geometry, MARGIN, my, mw, mh, overlays=overlays, overlay_bounds=restricoes.get("overlay_bounds"),
+                      fetcher=fetcher, line=1.5, overlay_alpha=0.8, res=dpi)
+    _map_chrome(p, MARGIN, my, mw, mh, mpp, 70)
     y = my + mh + 16
     years = cr["years"]
     new, mid = [i for i in years if i["year"] >= cut], [i for i in years if i["year"] < cut]

@@ -4,7 +4,9 @@ import base64
 import io
 import json
 import math
+import os
 import struct
+import time
 import zipfile
 from pathlib import Path
 
@@ -671,6 +673,53 @@ def test_report_route_accepts_big_multipart_payload_like_the_browser(area_app, m
     payload["uso"]["revisao_source"] = "x" * 1_500_000  # imagens grandes de uma área maior
     res = area_app.post("/sisgeo/laudo", files={"csrf_token": (None, csrf), "dados": (None, json.dumps(payload))})
     assert res.status_code == 200 and res.content.startswith(b"%PDF")
+
+
+def test_report_embeds_satellite_jpeg_as_is_and_only_once(tmp_path):
+    """O satélite entra no PDF como veio da Esri (sem reabrir a imagem) e cada imagem é guardada uma vez só."""
+    from PIL import Image
+
+    tile = tmp_path / "tile.jpg"
+    Image.new("RGB", (256, 256), (40, 90, 50)).save(tile, format="JPEG", quality=70)
+    raw = tile.read_bytes()
+    calls = []
+
+    def fetcher(z, tiles):
+        calls.append(len(tiles))
+        return {t: tile for t in tiles}
+
+    meta = {"number": "2026-0001", "code": "ABCD-2345", "issued": "x", "issued_long": "x", "month_label": "x", "verify_url": "https://x/laudo/ABCD-2345"}
+    payload = _laudo_payload()
+    summary = ar.build_summary(payload)
+    pdf = ar.build_pdf(summary, meta, uso=payload["uso"], relevo=payload["relevo"], geometry=payload["perimeter"]["geometry"], fetcher=fetcher)
+    from reportlab import rl_config
+    from reportlab.pdfbase.pdfutils import asciiBase85Encode
+
+    stored = asciiBase85Encode(raw)[:-2].encode() if rl_config.useA85 else raw  # sem o fim "~>", que pode vir colado
+    assert len(calls) == 4 and pdf.count(stored) == 1  # capa, resumo, uso e relevo: o mesmo arquivo, embutido uma vez
+    assert "Esri World Imagery" in _pages(pdf)[2]
+
+
+def test_satellite_tiles_are_kept_on_disk(tmp_path, monkeypatch):
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (256, 256), (10, 20, 30)).save(buffer, format="PNG")
+    asked = []
+
+    class Client:
+        def get(self, url):
+            asked.append(url)
+            return type("R", (), {"status_code": 200, "content": buffer.getvalue()})()
+
+    monkeypatch.setattr(ar, "TILE_CACHE_DIR", tmp_path)
+    first = ar._fetch_tile(Client(), 3, 9, 4)  # x fora da volta do mundo: 9 % 8 = 1
+    assert first == tmp_path / "3" / "1" / "4.jpg" and first.read_bytes().startswith(b"\xff\xd8")  # PNG guardado como JPEG
+    assert ar._fetch_tile(Client(), 3, 1, 4) == first and len(asked) == 1  # a segunda vez vem do disco
+    old = time.time() - (ar.TILE_CACHE_DAYS + 1) * 86400
+    os.utime(first, (old, old))
+    ar._fetch_tile(Client(), 3, 1, 4)
+    assert len(asked) == 2  # vencida: baixa de novo
 
 
 # --------------------------------------------------------------------------- restrições ambientais
