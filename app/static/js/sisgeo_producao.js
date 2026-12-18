@@ -373,7 +373,7 @@
       const k = deduz(S.atv, S.fs, S.sx, S.lc);
       if (k !== S.forma) {
         S.forma = k;
-        if (k && !S.nTocado) { const f = formOf(k); S.n = f ? f.qtd : S.n; }
+        if (k && !S.nTocado) S.n = 1; // nova produção começa com 1 cabeça até a pessoa informar
       }
     };
     // um ouvinte só para a janela toda: os elementos ficam entre um desenho e outro e não acumulam cliques
@@ -451,10 +451,10 @@
         S = { id: prod.id, ano: prod.ano, ini: prod.inicio, fim: prod.fim, forma: prod.forma, n: prod.quantidade, nTocado: true, imoveis: prod.imoveis, digitado: {}, passo: 1, nv: prod.nivel || 'm', mo: prod.mao_obra || 'fam', sis: prod.sistema || 'ext', trad: !!prod.tradicional, ...fromForm(prod.forma) };
         (prod.imoveis || []).forEach((v) => { if (v.ha != null) S.digitado[v.id] = v.ha; });
       } else {
-        S = { id: null, ano: atual, ini: `01/01/${atual}`, fim: `31/12/${atual}`, atv: 'corte', fs: 'cre', sx: 'm', lc: 'pasto', forma: 'cc', n: formOf('cc').qtd, nTocado: false, imoveis: null, digitado: {}, passo: 1, nv: 'm', mo: 'fam', sis: 'ext', trad: false };
+        S = { id: null, ano: atual, ini: `01/01/${atual}`, fim: `31/12/${atual}`, atv: 'corte', fs: 'cre', sx: 'm', lc: 'pasto', forma: 'cc', n: 1, nTocado: false, imoveis: null, digitado: {}, passo: 1, nv: 'm', mo: 'fam', sis: 'ext', trad: false };
         // vindo de "Quanto ainda cabe" na Capacidade dos pastos: forma, quantidade, ano e imóvel já escolhidos
         if (pre && pre.forma && formOf(pre.forma)) {
-          Object.assign(S, fromForm(pre.forma), { forma: pre.forma, n: formOf(pre.forma).qtd });
+          Object.assign(S, fromForm(pre.forma), { forma: pre.forma, n: 1 });
           if (pre.n > 0) Object.assign(S, { n: pre.n, nTocado: true });
           if (pre.ano && D.wizard.anos.includes(pre.ano)) Object.assign(S, { ano: pre.ano, ini: `01/01/${pre.ano}`, fim: `31/12/${pre.ano}` });
           if (pre.imovel) S.imoveis = [{ id: pre.imovel, ha: null }];
