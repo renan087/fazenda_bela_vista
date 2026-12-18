@@ -31,8 +31,9 @@ def geometry(x, y):
     return dict(type="Polygon", coordinates=[[[a,b], [c,b], [c,d], [a,d], [a,b]]])
 
 
-def path(x, y):
-    return s._path(x, y, s.year()).with_name(f"crop-v2-{s.year()}-{x}-{y}.bin")
+def path(x, y, period=None):
+    period = period or s.year()
+    return s._path(x, y, period).with_name(f"crop-v2-{period}-{x}-{y}.bin")
 
 
 def store(x, y, result):
@@ -77,13 +78,16 @@ def prepare(bounds):
         building.reset(token)
 
 
-def cached(col, row, w, h):
+def cached(col, row, w, h, period=None):
+    """Blocos da safra pedida. Sem safra informada, a mais recente que tiver dados."""
     if building.get() or w*h*K*K > 500_000:
         return None
+    if period is None:
+        return next((g for g in (cached(col, row, w, h, p) for p in s.periods()) if g is not None), None)
     out = np.zeros((h*K, w*K), np.uint8)
     for x, y in blocks(col, row, w, h):
         try:
-            data = path(x, y).read_bytes()
+            data = path(x, y, period).read_bytes()
         except OSError:
             continue
         if len(data) != (SIDE*K)**2 or max(data) > 2:
@@ -95,20 +99,20 @@ def cached(col, row, w, h):
     return out if out.any() else None
 
 
-def pack(col, row, w, h):
-    grid = cached(col, row, w, h)
+def pack(col, row, w, h, period=None):
+    grid = cached(col, row, w, h, period)
     if grid is None:
         return None
     raw = grid.tobytes()
     return [hashlib.sha256(raw).hexdigest(), base64.b64encode(zlib.compress(raw)).decode()]
 
 
-def read(left, top, step, w, h, k):
+def read(left, top, step, w, h, k, period=None):
     if k != K or abs(step-s.STEP) > 1e-10 or w*h*K*K > 500_000:
         return None
     payload = s.incoming.get()
     if payload is None:
-        return cached(round(left/step), round(-top/step), w, h)
+        return cached(round(left/step), round(-top/step), w, h, period)
     # A origem e o ano do pacote já foram validados por area_seasons.read.
     if "crops" not in payload:
         return None

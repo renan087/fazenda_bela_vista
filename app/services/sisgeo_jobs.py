@@ -302,6 +302,8 @@ def _finished(sessions, executor: Executor, job_id: str, attempt: int, raw: Any,
     data = output["data"]
     base = data.pop("confirm_base", None)
     _keep_confirm_base(sessions, job_id, base)
+    # O resultado completo fica em sisgeo_jobs.result. Esta linha permite conferir as fontes direto no log.
+    logger.info("SiSGeo: análise %s concluída: %s %ss", job_id, contract.summary(data), metrics.get("elapsed_s"))
     done = _change(sessions, job_id, attempt, cost=cost, status=DONE, finished_at=_now(),
             result=json.dumps(data, ensure_ascii=False, allow_nan=False),
             engine_used=data["engine_version"], error_code=None, error_message=None,

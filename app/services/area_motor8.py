@@ -51,7 +51,7 @@ def fetch(keys):
 
     with httpx.Client(timeout=2, headers={"User-Agent": "SiSFarm-SiSGeo"}) as client:
         def tile(key):
-            blob = _download_tile(client, ZOOM, key % N, key // N, attempts=1)
+            blob = _download_tile(client, ZOOM, key % N, key // N, attempts=2)
             if blob:
                 try:
                     return detail(blob, key)
@@ -66,10 +66,14 @@ class Fields:
     def __init__(self, aux, zoom, left, top, step, w, h, k, grid, inside, pool):
         from app.services.area_esri_engine import _MB_ANNUAL
 
-        self.period = area_seasons.read(left, top, step, w, h)
-        self.crops = area_crop_grid.read(left, top, step, w, h, k)
+        self.period, season, origin = area_seasons.read_period(left, top, step, w, h)
+        self.crops = area_crop_grid.read(left, top, step, w, h, k, season)
+        sent = area_seasons.incoming.get() is not None
         self.meta = dict(crop_cells=int(np.count_nonzero(self.crops)) if self.crops is not None else 0,
-                         s2_year=area_seasons.year(), s2_cells=int(np.count_nonzero(self.period)),
+                         s2_year=season or area_seasons.year(), s2_cells=int(np.count_nonzero(self.period)),
+                         # De onde veio cada dado complementar: da tarefa, do disco do executor ou de lugar nenhum.
+                         s2_source=origin if self.period.any() else "ausente",
+                         crop_source="ausente" if self.crops is None else "tarefa" if sent else "disco",
                          detail_zoom=ZOOM, detail_requested=0, detail_tiles=0, reinforced=0)
         self.future = None
         if zoom >= ZOOM or not aux["chm_avail"][0]:
@@ -92,6 +96,12 @@ class Fields:
         if self.future is None:
             return
         maps = self.future.result()
+        missing = sum(mask is None for mask in maps.values())
+        if missing:
+            from app.services import area_check as ac
+
+            # Sem todas as imagens de detalhe, o mesmo imóvel daria respostas diferentes a cada tentativa.
+            raise ac._EngineComputeError(f"O detalhe da imagem de satélite veio incompleto ({missing} de {len(maps)} partes).")
         rows = np.zeros(len(self.ids), bool)
         for key, mask in maps.items():
             if mask is None:

@@ -26653,6 +26653,7 @@ async def area_analysis_check(
                                        bool(cache.strip()) and admin)  # cache de blocos: experimental, só motor 4
         if version != wanted:
             data["engine"].update(reserva=True, reserva_de=wanted)
+            logger.warning("SiSGeo: conferência no servidor Web com o motor %s no lugar do %s (fila: %s)", version, wanted, reason or "fora do alcance")
         if not any(x.strip() for x in (motor, diag, fontes, cache)):  # teste do administrador não troca a análise guardada
             def store() -> None:
                 from app.services import sisgeo_saved

@@ -65,6 +65,35 @@ def test_fetch_esri_mosaic_downloads_and_caches_tiles():
     assert m1["mpp"] > 0 and len(calls) == m1["tiles"]
 
 
+def test_fetch_esri_mosaic_retries_then_refuses_incomplete(monkeypatch):
+    """Uma parte que falha ganha nova rodada. Se continuar faltando, a análise é recusada, nunca preenchida de cinza."""
+    from app.services import area_check as ac
+
+    v7.clear_tile_cache()
+    monkeypatch.setattr(v7.time, "sleep", lambda _s: None)
+    blob = _jpeg_tile((45, 110, 42))
+    calls: dict[str, int] = {}
+
+    class Resp:
+        def __init__(self, ok):
+            self.status_code, self.content = (200, blob) if ok else (503, b"")
+
+    def client(failures):
+        class FakeClient:
+            def get(self, url: str):
+                calls[url] = calls.get(url, 0) + 1
+                first = next(iter(calls))
+                return Resp(url != first or calls[url] > failures)
+        return FakeClient()
+
+    # Falha nas três tentativas da primeira rodada e responde na segunda.
+    ok = v7.fetch_esri_mosaic(-40.502, -18.902, -40.498, -18.898, margin_m=20.0, client=client(3))
+    assert ok["retried_tiles"] == 1 and ok["missing_tiles"] == 0
+    calls.clear()
+    with pytest.raises(ac._EngineComputeError):
+        v7.fetch_esri_mosaic(-40.502, -18.902, -40.498, -18.898, margin_m=20.0, client=client(99))
+
+
 def test_extract_features_and_slic_detect_rows_and_forest_vs_pasture():
     # Cria mosaico sintético 256x256 (1,5 m/px): metade esquerda pasto liso, metade direita fileiras de café
     h, w = 256, 256

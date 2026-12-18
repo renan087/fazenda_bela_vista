@@ -118,3 +118,74 @@ def test_crop_grid_reads_halo_before_clipping(tmp_path, monkeypatch):
     meta["esri_missing_tiles"] = 1
     with pytest.raises(ValueError):
         grid.store(0, 0, result)
+
+
+def test_cache_survives_new_year(monkeypatch, tmp_path):
+    """Em 1º de janeiro a safra nova ainda não existe: a anterior continua sendo lida e enviada."""
+    from app.services import area_crop_grid as grid
+    monkeypatch.setenv("SISGEO_SEASONS_DIR", str(tmp_path))
+    prepared = s.year()
+    s._path(0, 0, prepared).write_bytes(bytes([2]) * s.SIDE**2)
+    grid.path(0, 0, prepared).write_bytes(bytes([1]) * (grid.SIDE * 3)**2)
+    monkeypatch.setattr(s, "year", lambda: prepared + 1)
+    d = s.STEP
+    values, season, origin = s.read_period(0, 0, d, 2, 2)
+    assert (season, origin, values.tolist()) == (prepared, "disco", [[2, 2], [2, 2]])
+    assert grid.read(0, 0, d, 2, 2, 3, season).all()
+    payload = s.pack((0, -2*d, 2*d, 0))
+    assert payload["key"].endswith(f":{prepared}") and "crops" in payload
+    token = s.incoming.set(payload)
+    try:
+        # O executor pode já ter virado o ano, ou ainda não: o pacote diz de que safra é.
+        assert s.read_period(0, 0, d, 2, 2)[1:] == (prepared, "tarefa")
+        monkeypatch.setattr(s, "year", lambda: prepared)
+        assert s.read_period(0, 0, d, 2, 2)[1:] == (prepared, "tarefa")
+        monkeypatch.setattr(s, "year", lambda: prepared + 2)
+        with pytest.raises(aa.AreaAnalysisError):
+            s.read_period(0, 0, d, 2, 2)
+    finally:
+        s.incoming.reset(token)
+    # Com a safra nova preparada, ela passa na frente.
+    monkeypatch.setattr(s, "year", lambda: prepared + 1)
+    s._path(0, 0, prepared + 1).write_bytes(bytes([1]) * s.SIDE**2)
+    assert s.read_period(0, 0, d, 1, 1)[1] == prepared + 1
+
+
+def test_sources_are_recorded(monkeypatch, tmp_path):
+    from app.services import area_crop_grid as grid
+    monkeypatch.setenv("SISGEO_SEASONS_DIR", str(tmp_path))
+    args = ({"chm_avail": [True]}, 17, 0, 0, s.STEP, 2, 2, 3, None, None, None)
+    empty = m.Fields(*args).meta
+    assert (empty["s2_source"], empty["crop_source"]) == ("ausente", "ausente")
+    s._path(0, 0, s.year()).write_bytes(bytes([1]) * s.SIDE**2)
+    grid.path(0, 0).write_bytes(bytes([2]) * (grid.SIDE * 3)**2)
+    disk = m.Fields(*args).meta
+    assert (disk["s2_source"], disk["crop_source"], disk["s2_year"]) == ("disco", "disco", s.year())
+    token = s.incoming.set(s.pack((0, -2*s.STEP, 2*s.STEP, 0)))
+    try:
+        sent = m.Fields(*args).meta
+    finally:
+        s.incoming.reset(token)
+    assert (sent["s2_source"], sent["crop_source"]) == ("tarefa", "tarefa")
+
+
+def test_missing_detail_image_refuses_analysis():
+    from concurrent.futures import Future
+    from app.services import area_check as ac
+    obj = object.__new__(m.Fields)
+    obj.future = Future()
+    obj.future.set_result({1: np.ones((256, 256), bool), 2: None})
+    obj.meta = {"detail_tiles": 0}
+    with pytest.raises(ac._EngineComputeError):
+        obj.refine({}, None, None, 10, None, 3)
+
+
+def test_summary_names_sources_and_reduced_detail():
+    engine = dict(esri_zoom=15, esri_mpp=4.63, esri_tiles=49, esri_retried_tiles=2, esri_full_detail=False,
+                  multiscale=dict(detail_tiles=18, detail_requested=18, s2_source="ausente", crop_source="tarefa"),
+                  fontes=["esri_world_imagery", "dossel_10m"], fontes_faltando=["mapbiomas", "sentinel_2_sr"], build="abc12345")
+    line = contract.summary({"engine_version": 8, "engine": engine})
+    for piece in ("motor=8", "esri=z15", "repetidas=2", "DEFINICAO_REDUZIDA", "detalhe=18/18", "s2=ausente", "grade=tarefa",
+                  "faltando=mapbiomas,sentinel_2_sr", "versao=abc12345"):
+        assert piece in line
+    assert contract.summary({"engine_version": 4, "engine": {"reserva": True, "reserva_de": 8}}).startswith("motor=4 reserva_de=8")

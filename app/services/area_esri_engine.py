@@ -246,30 +246,47 @@ def fetch_esri_mosaic(
         headers={"User-Agent": "SiSFarm-SiSGeo"},
         limits=httpx.Limits(max_connections=TILE_WORKERS, max_keepalive_connections=TILE_WORKERS),
     )
+    canvas = Image.new("RGB", (nx * 256, ny * 256), (120, 120, 110))
+
+    def paste(coord: tuple[int, int], blob: bytes | None) -> bool:
+        if blob is None:
+            return False
+        try:
+            with Image.open(io.BytesIO(blob)) as opened:
+                tile_im = opened.convert("RGB")
+            if tile_im.size != (256, 256):
+                tile_im = tile_im.resize((256, 256), Image.BILINEAR)
+            canvas.paste(tile_im, ((coord[0] - tx0) * 256, (coord[1] - ty0) * 256))
+            return True
+        except Exception:  # noqa: BLE001
+            with _TILE_LOCK:  # imagem corrompida não fica guardada para a próxima tentativa
+                _TILE_CACHE.pop((z, coord[0], coord[1]), None)
+            return False
+
+    def download(batch: list[tuple[int, int]]) -> list[tuple[int, int]]:
+        """Baixa e cola as imagens. Devolve as que continuam faltando."""
+        with ThreadPoolExecutor(max_workers=min(TILE_WORKERS, max(1, len(batch)))) as pool:
+            raws = list(pool.map(lambda c: _download_tile(http, z, c[0], c[1]), batch))
+        return [c for c, blob in zip(batch, raws) if not paste(c, blob)]
+
     try:
-        with ThreadPoolExecutor(max_workers=min(TILE_WORKERS, max(1, len(coords)))) as pool:
-            raws = list(pool.map(lambda c: _download_tile(http, z, c[0], c[1]), coords))
+        pending = download(coords)
+        retried = len(pending)
+        if pending:
+            # Segunda rodada só para as partes que falharam: uma oscilação da rede não reduz a foto analisada.
+            time.sleep(0.5)
+            pending = download(pending)
     finally:
         if own:
             http.close()
 
-    ok_count = sum(1 for b in raws if b is not None)
-    if ok_count < max(1, int(0.4 * len(coords))):
-        raise RuntimeError(f"Mosaico Esri incompleto ({ok_count}/{len(coords)} tiles, zoom {z}).")
+    if pending:
+        from app.services import area_check as ac
 
-    canvas = Image.new("RGB", (nx * 256, ny * 256), (120, 120, 110))
-    decoded = 0
-    for (tx, ty), blob in zip(coords, raws):
-        if blob is None:
-            continue
-        try:
-            tile_im = Image.open(io.BytesIO(blob)).convert("RGB")
-            if tile_im.size != (256, 256):
-                tile_im = tile_im.resize((256, 256), Image.BILINEAR)
-            canvas.paste(tile_im, ((tx - tx0) * 256, (ty - ty0) * 256))
-            decoded += 1
-        except Exception:  # noqa: BLE001
-            continue
+        # Um trecho sem foto seria classificado como se fosse terreno. Recusa e deixa a fila tentar de novo.
+        raise ac._EngineComputeError(
+            f"A imagem de satélite veio incompleta ({len(pending)} de {len(coords)} partes, zoom {z})."
+        )
 
     # Recorta exatamente na caixa com margem para economizar pixels fora da fazenda
     px0 = max(0, int(math.floor((fx0 - tx0) * 256)))
@@ -285,7 +302,7 @@ def fetch_esri_mosaic(
     if scale < 1.0:
         cropped = cropped.resize((max(32, int(round(cw * scale))), max(32, int(round(ch * scale)))), Image.BILINEAR)
 
-    del canvas, raws
+    del canvas
     mx0, my0 = _tile_xy_to_mercator(tx0 + px0 / 256.0, ty0 + py0 / 256.0, z)
     mx1, my1 = _tile_xy_to_mercator(tx0 + px1 / 256.0, ty0 + py1 / 256.0, z)
     rgb = np.asarray(cropped, dtype=np.uint8).copy()
@@ -296,7 +313,8 @@ def fetch_esri_mosaic(
         "rgb": rgb,
         "zoom": z,
         "tiles": len(coords),
-        "missing_tiles": len(coords) - decoded,
+        "missing_tiles": 0,  # mosaico incompleto é recusado acima
+        "retried_tiles": retried,
         "mx0": mx0,
         "my0": my0,
         "mx1": mx1,
@@ -1372,6 +1390,9 @@ def _check_esri(geometry, options, version):
         "esri_mpp": round(float(mosaic["mpp"]), 2),
         "esri_tiles": mosaic["tiles"],
         "esri_missing_tiles": mosaic.get("missing_tiles", 0),
+        "esri_retried_tiles": mosaic.get("retried_tiles", 0),
+        # Zoom 17 é a melhor definição usada pelo motor. Abaixo disso, a análise viu menos detalhe.
+        "esri_full_detail": mosaic["zoom"] >= 17,
         "esri_elapsed_s": mosaic["elapsed_s"],
     }
     features, aux = extract_esri_features_10m(mosaic, left, top, fstep, fw, fh, canopy=canopy, worldcover=worldcover)
@@ -1426,13 +1447,19 @@ def _check_esri(geometry, options, version):
         source += f" · {area_canopy.CHM_ATTRIBUTION}"
     if worldcover is not None:
         fontes.append("esa_worldcover_10m")
+    # Tudo o que o motor sabe usar e não participou desta análise.
+    faltando = [] if base["key"] == "mapbiomas" else ["mapbiomas"]
+    faltando += [name for name in ("dossel_10m", "esa_worldcover_10m") if name not in fontes]
+    if version == 8:
+        faltando += [name for name, key in (("sentinel_2_sr", "s2_source"), ("grade_agricola", "crop_source"))
+                     if fields.meta[key] == "ausente"]
 
     result["engine"].update({
         "overlay": ac.engine_overlay(engine, fw, fh, shape, left, top, fstep),
         "overlay_bounds": [[top - height * step, left], [top, left + width * step]],
         "radar": False,
         "fontes": fontes,
-        "fontes_faltando": [] if base["key"] == "mapbiomas" else ["mapbiomas"],
+        "fontes_faltando": faltando,
         "classifier": "motor_esri_local_slic",
         **esri_meta,
         "superpixels": clf_meta["superpixels"],

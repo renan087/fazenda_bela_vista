@@ -23,6 +23,24 @@ def year():
     return datetime.date.today().year - 1
 
 
+def periods():
+    """Safras aceitas, da mais recente para a anterior.
+
+    Na virada do ano a safra nova ainda não foi preparada. A anterior continua
+    valendo até lá, em vez de todo o cache deixar de ser lido em 1º de janeiro.
+    """
+    return year(), year() - 1
+
+
+def latest(col, row, w, h):
+    """Grade e ano da safra mais recente com dados na janela. Sem dados, o ano é None."""
+    for period in periods():
+        grid = cached(col, row, w, h, period)
+        if grid.any():
+            return grid, period
+    return grid, None
+
+
 def _blocks(col, row, width, height):
     for y in range(row // SIDE * SIDE, row + height, SIDE):
         for x in range(col // SIDE * SIDE, col + width, SIDE):
@@ -85,29 +103,36 @@ def pack(bounds):
     w, h = math.ceil(east / STEP) - col, math.ceil(-south / STEP) - row
     if w <= 0 or h <= 0 or w * h > 1_000_000:
         return None
-    period = year()
-    grid = cached(col, row, w, h, period)
-    if not grid.any():
+    grid, period = latest(col, row, w, h)
+    if period is None:
         return None
     key = _key(col, row, w, h, period)
     raw = grid.tobytes()
     from app.services import area_crop_grid
     payload = dict(key=key, digest=hashlib.sha256(raw).hexdigest(),
                    data=base64.b64encode(zlib.compress(raw, 9)).decode())
-    crops = area_crop_grid.pack(col, row, w, h)
+    crops = area_crop_grid.pack(col, row, w, h, period)
     if crops is not None:
         payload["crops"] = crops
     return payload
 
 
 def read(left, top, step, w, h):
+    return read_period(left, top, step, w, h)[0]
+
+
+def read_period(left, top, step, w, h):
+    """Grade, ano da safra e origem dos dados: "tarefa", "disco" ou "ausente"."""
     if abs(step - STEP) > 1e-10:
-        return np.zeros((h, w), np.uint8)
-    col, row, period = round(left / STEP), round(-top / STEP), year()
+        return np.zeros((h, w), np.uint8), None, "ausente"
+    col, row = round(left / STEP), round(-top / STEP)
     payload = incoming.get()
     if payload is None:
-        return cached(col, row, w, h, period)
-    if not isinstance(payload, dict) or payload.get("key") != _key(col, row, w, h, period):
+        grid, period = latest(col, row, w, h)
+        return grid, period, "ausente" if period is None else "disco"
+    # O ano vem na chave do pacote: o relógio do Web e o do executor podem divergir na virada.
+    period = next((p for p in periods() if isinstance(payload, dict) and payload.get("key") == _key(col, row, w, h, p)), None)
+    if period is None:
         raise aa.AreaAnalysisError("Grade temporal incompatível.")
     try:
         stream = zlib.decompressobj()
@@ -117,4 +142,4 @@ def read(left, top, step, w, h):
             raise ValueError
     except (KeyError, ValueError, TypeError, zlib.error) as exc:
         raise aa.AreaAnalysisError("Dados temporais inválidos.") from exc
-    return np.frombuffer(raw, np.uint8).reshape(h, w)
+    return np.frombuffer(raw, np.uint8).reshape(h, w), period, "tarefa"

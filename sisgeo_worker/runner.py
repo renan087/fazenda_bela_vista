@@ -75,6 +75,9 @@ def run(raw: Any) -> dict[str, Any]:
                 area_seasons.incoming.reset(token)
         else:
             data = area_check.check_land_use(job.geometry, job.engine, False, sources, job.profile)
+        if isinstance(data.get("engine"), dict) and (build := os.getenv("RENDER_GIT_COMMIT", "").strip()):
+            data["engine"]["build"] = build[:8]  # versão do código que fez a análise
+        logger.info("Tarefa %s: %.0f ha %s", job_id, area_ha, contract.summary(data))
         if job.engine >= 5 and (base := area_check.export_confirm_base(perimeter["geometry"])):
             data["confirm_base"] = base  # o Web precisa dela para confirmar as sugestões na mesma grade da prévia
         if len(json.dumps(data, allow_nan=False)) > contract.MAX_OUTPUT_BYTES:

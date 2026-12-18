@@ -76,6 +76,26 @@ def parse_input(raw: Any) -> JobInput:
     return JobInput(job_id, geometry, engine, None if sources is None else tuple(sources), profile, seasons)
 
 
+def summary(data: dict[str, Any]) -> str:
+    """Uma linha para o log com o que participou da análise: motor, definição da foto, fontes presentes e ausentes."""
+    engine = data.get("engine") if isinstance(data.get("engine"), dict) else {}
+    parts = [f"motor={data.get('engine_version')}"]
+    if engine.get("reserva"):
+        parts.append(f"reserva_de={engine.get('reserva_de')}")
+    if "esri_zoom" in engine:
+        parts.append(f"esri=z{engine['esri_zoom']} {engine.get('esri_mpp')}m/px partes={engine.get('esri_tiles')} "
+                     f"repetidas={engine.get('esri_retried_tiles', 0)}{'' if engine.get('esri_full_detail', True) else ' DEFINICAO_REDUZIDA'}")
+    scales = engine.get("multiscale")
+    if isinstance(scales, dict):
+        parts.append(f"detalhe={scales.get('detail_tiles')}/{scales.get('detail_requested')} "
+                     f"s2={scales.get('s2_source')} grade={scales.get('crop_source')}")
+    parts.append(f"fontes={','.join(engine.get('fontes') or []) or '-'}")
+    parts.append(f"faltando={','.join(engine.get('fontes_faltando') or []) or '-'}")
+    if engine.get("build"):
+        parts.append(f"versao={engine['build']}")
+    return " ".join(parts)
+
+
 def success(job_id: str, data: dict[str, Any], metrics: dict[str, Any]) -> dict[str, Any]:
     return {"contract": CONTRACT_VERSION, "job_id": job_id, "status": "ok", "data": data, "error": None, "metrics": metrics}
 
