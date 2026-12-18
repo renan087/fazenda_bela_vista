@@ -199,7 +199,7 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
         if calc["missing"]:
             d.note("Sem preço na planilha: " + ", ".join(calc["missing"]) + ". Esses itens ficaram fora da conta.")
     if sec.get("mapa", True) or sec.get("capacidade", True):
-        d.heading(k, "Imóveis e capacidade dos pastos" if sec.get("capacidade", True) else "Mapa dos imóveis")
+        d.heading(k, "Imóveis e capacidade de apascentamento" if sec.get("capacidade", True) else "Mapa dos imóveis")
         k += 1
         if sec.get("mapa", True):
             d.note("Perímetros e pastos da análise de uso do solo (imagens de satélite)." if _maps(d, data["props"])

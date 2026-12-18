@@ -1,4 +1,4 @@
-"""Capacidade dos pastos (capacidade de apascentamento) no SiSGeo: quantas UA o pasto de cada imóvel sustenta no ano.
+"""Capacidade de apascentamento no SiSGeo: quantas UA o pasto (e a forragem de apoio da avaliação) de cada imóvel sustenta no ano.
 
 Método da forragem (Embrapa): CS = P × EP ÷ (consumo de 1 UA no ano). P é a produção do capim em matéria seca,
 ajustada à chuva do imóvel, ao estado do pasto e à adubação; EP é a parte que o gado aproveita. O teto por sistema de
@@ -48,6 +48,14 @@ SCENARIOS = {"emb": {"t": "Embrapa conservador", "ep": 0.5, "pc": 0.025, "pa": 0
 SYSTEMS = {"ext": ("Extensivo", 0.0, 0.0), "semi": ("Semi-intensivo", 0.002, 0.005), "int": ("Intensivo", 0.002, 0.005)}
 DEFAULT_CEILING = {"ext": 1.5, "semi": 2.0, "int": 3.0}
 PASTURE_CLASSES = {"pastagem": "Pastagem", "campo_nativo": "Campo nativo"}
+# Usos do solo da avaliação do imóvel que também alimentam o gado (aba Áreas de alimento).
+# Forragem de apoio: toneladas de matéria seca por hectare no ano; entra na seca, quando falta capim.
+FORRAGENS = {"cana": ("Cana-de-açúcar", 25.0), "milho": ("Milho para silagem", 15.0), "sorgo": ("Sorgo para silagem", 12.0),
+             "palma": ("Palma forrageira", 8.0), "capineira": ("Capineira", 25.0)}
+FORAGE_USE = 0.8  # parte da forragem de apoio que o gado aproveita (perdas no corte, silo e cocho)
+FOOD_MODES = {"pasto": "O gado pasta no lugar", "apoio": "Forragem de apoio"}
+NOT_FOOD = {"reserva": "Não alimenta o gado", "app": "Não alimenta o gado", "sede": "Sede, estradas e outras: não alimenta o gado"}
+AV_PREFIX = "av_"  # pasto que veio da avaliação do imóvel
 # peso médio de referência de cada categoria do cadastro (kg). UA da categoria = peso ÷ 450, cortando nas duas casas.
 REF_KG = {
     ("bovino", "matrizes"): 330, ("bovino", "novilhas"): 240, ("bovino", "garrotas"): 240, ("bovino", "bezerras"): 195,
@@ -321,6 +329,46 @@ def _production_years(db: Session, scope: Any, client: AreaClient) -> list[int]:
     return sorted(years, reverse=True)
 
 
+def valuation_uses(db: Session, scope: Any, prop: AreaProperty, has_pasture: bool = True) -> list[dict] | None:
+    """Usos do solo da avaliação do imóvel (terra nua), com o que pode alimentar o gado. Sem avaliação: None."""
+    from app.services import area_valuation
+
+    try:
+        v = area_valuation.current(db, scope, prop)
+    except Exception:
+        return None
+    if v is None:
+        return None
+    out = []
+    for c in (v.data or {}).get("classes") or []:
+        key, ha = str(c.get("key") or ""), float(c.get("area") or 0)
+        if not key or ha <= 0:
+            continue
+        motivo = NOT_FOOD.get(key, "")
+        if key == "pastagem" and has_pasture:
+            motivo = "Já está na capacidade, pela análise de uso do solo"
+        out.append({"key": key, "nome": str(c.get("name") or "Uso do solo")[:80], "ha": round(ha, 4), "classe": str(c.get("classe") or ""), "pode": not motivo, "motivo": motivo})
+    return out
+
+
+def _food(setup: dict, uses: list[dict] | None) -> list[dict]:
+    """Usos da avaliação escolhidos para alimentar o gado. Uso que saiu da avaliação sai daqui; a área não passa da avaliação."""
+    if not uses:
+        return []
+    by_key = {u["key"]: u for u in uses if u["pode"]}
+    out = []
+    for key, raw in (setup.get("alimento") or {}).items():
+        u = by_key.get(key)
+        if u is None or not isinstance(raw, dict) or raw.get("modo") not in FOOD_MODES:
+            continue
+        forr = raw.get("forr") if raw.get("forr") in FORRAGENS else "cana"
+        ha = min(float(raw.get("ha") or 0), u["ha"])
+        if ha <= 0:
+            continue
+        out.append({"key": key, "nome": u["nome"], "ha": round(ha, 4), "ha_uso": u["ha"], "classe": u["classe"], "modo": raw["modo"], "forr": forr})
+    return out
+
+
 def compute(db: Session, scope: Any, prop: AreaProperty, client: AreaClient | None = None, year: int | None = None) -> dict:
     """Tudo da capacidade de um imóvel: pastos, totais, rebanho declarado e quanto ainda cabe."""
     row = _row(db, scope, prop.id)
@@ -329,17 +377,29 @@ def compute(db: Session, scope: Any, prop: AreaProperty, client: AreaClient | No
     climate = _climate(db, scope, prop)
     ctx = context(setup, ceil, climate)
     areas, summary = _pastures(db, scope, prop)
+    uses = valuation_uses(db, scope, prop, bool(areas))
+    food = _food(setup, uses)
+    areas = areas + [{"key": AV_PREFIX + f["key"], "ha": f["ha"], "padrao": f["nome"], "av": True} for f in food if f["modo"] == "pasto"]
     stored = setup.get("pastos") or {}
     pastos = []
     for a in areas:
         p = _pasture_settings(stored.get(a["key"]) or {}, a, ctx)
         r = calc(p, ctx)
-        pastos.append({**p, **{f"r_{k}": v for k, v in r.items()}, "est_nome": STATES[p["est"]][0], "est_desc": STATES[p["est"]][1],
+        pastos.append({**p, "av": bool(a.get("av")), **{f"r_{k}": v for k, v in r.items()}, "est_nome": STATES[p["est"]][0], "est_desc": STATES[p["est"]][1],
                        "ad_nome": FERT[p["ad"]][0], "ad_desc": FERT[p["ad"]][1]})
     area = sum(p["ha"] for p in pastos)
-    ua_year = sum(p["r_ua"] for p in pastos)
+    ua_pasto = sum(p["r_ua"] for p in pastos)
+    apoio = []
+    for f in food:
+        if f["modo"] != "apoio":
+            continue
+        dm = f["ha"] * FORRAGENS[f["forr"]][1] * 1000 * FORAGE_USE  # kg de matéria seca aproveitada no ano
+        apoio.append({**f, "forr_nome": FORRAGENS[f["forr"]][0], "t_ha": FORRAGENS[f["forr"]][1], "dm": dm,
+                      "ua_se": dm / (ctx["c_se"] * ctx["seca"]), "ua": dm / (ctx["c_ag"] * ctx["aguas"] + ctx["c_se"] * ctx["seca"])})
+    ua_apoio = sum(a["ua"] for a in apoio)
+    ua_year = ua_pasto + ua_apoio
     ua_wet = sum(p["r_ua_ag"] for p in pastos)
-    ua_dry = sum(p["r_ua_se"] for p in pastos)
+    ua_dry = sum(p["r_ua_se"] for p in pastos) + sum(a["ua_se"] for a in apoio)
     herd = _herd(db, scope, client, prop)
     herd_ua = round(sum(h["tot"] for h in herd), 2)
     heads = sum(h["q"] for h in herd)
@@ -353,12 +413,13 @@ def compute(db: Session, scope: Any, prop: AreaProperty, client: AreaClient | No
     silage = round(max(0.0, short) * ctx["seca"] * UA_KG * ctx["pc"] / SILAGE_DM / 1000 / 10) * 10
     met = setup.get("met") if setup.get("met") in METHODS else "for"
     return {
-        "metodo": met, "tabela": _table_view(db, scope, prods, area),
+        "metodo": met, "tabela": _table_view(db, scope, prods, area, (ua_apoio / (ua_pasto / area)) if ua_apoio and area and ua_pasto else 0.0),
         "imovel": {"id": prop.id, "nome": prop.name, "mun": prop.location or "", "cliente_id": prop.client_id},
-        "tem": bool(pastos), "analise": {"tem": bool(summary.get("tem")), "data": summary.get("data") or "", "perimetro": bool(summary.get("perimetro", prop.geometry)),
+        "tem": bool(pastos or apoio), "analise": {"tem": bool(summary.get("tem")), "data": summary.get("data") or "", "perimetro": bool(summary.get("perimetro", prop.geometry)),
                                           "vencida": bool(summary.get("vencida"))},
-        "clima": climate, "ctx": ctx, "tetos": ceil, "pastos": pastos,
-        "total": {"area": area, "ano": ua_year, "ag": ua_wet, "se": ua_dry, "uaha": (ua_year / area) if area else 0.0},
+        "clima": climate, "ctx": ctx, "tetos": ceil, "pastos": pastos, "apoio": apoio, "usos": uses, "tem_avaliacao": uses is not None,
+        "total": {"area": area, "ano": ua_year, "ag": ua_wet, "se": ua_dry, "uaha": (ua_pasto / area) if area else 0.0, "pasto": ua_pasto,
+                  "apoio": ua_apoio, "apoio_se": sum(a["ua_se"] for a in apoio), "apoio_ha": sum(a["ha"] for a in apoio)},
         "rebanho": {"linhas": herd, "ua": herd_ua, "cabecas": heads}, "folga": spare,
         "producoes": {"ano": year, "linhas": prods, "ua": prod_ua, "cabecas": sum(p["cab"] for p in prods), "ha": sum(p["ha"] for p in prods)},
         "ocupa": "producoes" if prods else "cadastro", "ocupado": used, "falta_seca": short, "silagem_t": silage,
@@ -375,11 +436,13 @@ def property_method(db: Session, scope: Any, prop_id: int) -> str:
     return met if met in METHODS else "for"
 
 
-def _table_view(db: Session, scope: Any, prods: list[dict], area: float) -> dict:
+def _table_view(db: Session, scope: Any, prods: list[dict], pasture: float, extra: float = 0.0) -> dict:
     """Método Tabela da empresa: quanto pasto cada produção do ano ocupa (n × ha por cabeça) e quanto ainda está livre."""
     from app.services import area_herd_tables as ht
 
     table = ht.apasc(db, scope)
+    # forragem de apoio da avaliação: entra como os hectares de pasto que ela substitui (UA no ano ÷ UA/ha do pasto do imóvel)
+    area = pasture + extra
     rows = []
     for p in prods:
         lk = ht.lookup(db, scope, p["forma"], p["sis"], table)
@@ -390,7 +453,7 @@ def _table_view(db: Session, scope: Any, prods: list[dict], area: float) -> dict
                      "uaha": lk["uaha"], "ha_cab": lk["ha"], "precisa": round(p["qtd"] * lk["ha"], 2), "ha": round(n_here * lk["ha"], 1), "outros": p["outros"]})
     used = sum(r["ha"] for r in rows)
     cria = ht.lookup(db, scope, "cria", "ext", table) or {}
-    return {"linhas": rows, "ha": used, "area": area, "livre": max(0.0, area - used), "falta": max(0.0, used - area),
+    return {"linhas": rows, "ha": used, "area": area, "pasto": pasture, "apoio_ha": extra, "livre": max(0.0, area - used), "falta": max(0.0, used - area),
             "pct": (used / area * 100) if area else 0.0, "cria_ha": cria.get("ha") or 0.0}
 
 
@@ -459,12 +522,15 @@ def save_pasture(db: Session, scope: Any, client_id: Any, prop_id: Any, data: di
     if not isinstance(data, dict):
         raise AreaRecordError("Não entendi o pasto. Atualize a página.")
     key = data.get("key")
-    if key not in PASTURE_CLASSES:
+    row0 = _row(db, scope, prop.id)
+    food = (((row0.data if row0 else None) or {}).get("alimento") or {})
+    av_key = str(key or "")[len(AV_PREFIX):] if str(key or "").startswith(AV_PREFIX) else None
+    if key not in PASTURE_CLASSES and not (av_key and (food.get(av_key) or {}).get("modo") == "pasto"):
         raise AreaRecordError("Não achei esse pasto. Atualize a página.")
     cap, est, ad = data.get("cap"), data.get("est"), data.get("ad")
     if cap not in CAPINS or est not in STATES or ad not in FERT:
         raise AreaRecordError("Escolha o capim, o estado do pasto e a adubação.")
-    name = re.sub(r"\s+", " ", str(data.get("nome") or "")).strip()[:60] or PASTURE_CLASSES[key]
+    name = re.sub(r"\s+", " ", str(data.get("nome") or "")).strip()[:60] or PASTURE_CLASSES.get(key, "Pasto")
     tec = bool(data.get("tec"))
     tv = _num(data.get("tv")) if tec else 0.0
     if tec and (tv is None or tv <= 0 or tv > 20):
@@ -484,6 +550,44 @@ def confirm_pasture(db: Session, scope: Any, client_id: Any, prop_id: Any, key: 
     if p is None:
         raise AreaRecordError("Não achei esse pasto. Atualize a página.")
     save_pasture(db, scope, client_id, prop_id, {k: p[k] for k in ("key", "nome", "cap", "est", "ad", "tec", "tv")}, user_email)
+
+
+def save_food(db: Session, scope: Any, client_id: Any, prop_id: Any, items: Any, user_email: str = "") -> None:
+    """Grava quais usos da avaliação alimentam o gado (a lista inteira da janela Incluir uso do solo)."""
+    _, prop = _prop_of_client(db, scope, client_id, prop_id)
+    if not isinstance(items, list):
+        raise AreaRecordError("Não entendi os usos do solo. Atualize a página.")
+    areas, _ = _pastures(db, scope, prop)
+    uses = valuation_uses(db, scope, prop, bool(areas))
+    if uses is None:
+        raise AreaRecordError("Este imóvel ainda não tem avaliação. Informe os usos do solo na avaliação do imóvel.")
+    by_key = {u["key"]: u for u in uses}
+    out = {}
+    for it in items[:40]:
+        if not isinstance(it, dict):
+            continue
+        u = by_key.get(str(it.get("key") or ""))
+        if u is None:
+            raise AreaRecordError("Esse uso do solo não está mais na avaliação. Atualize a página.")
+        if not u["pode"]:
+            raise AreaRecordError(f"{u['nome']}: {u['motivo'].lower()}.")
+        modo, forr = it.get("modo"), it.get("forr")
+        if modo not in FOOD_MODES:
+            raise AreaRecordError(f"{u['nome']}: diga como o uso alimenta o gado.")
+        if modo == "apoio" and forr not in FORRAGENS:
+            raise AreaRecordError(f"{u['nome']}: escolha a forragem.")
+        ha = _num(it.get("ha"))
+        if ha is None or ha <= 0 or ha > u["ha"] + 1e-6:
+            raise AreaRecordError(f"{u['nome']}: a área usada para o gado vai de 0,0001 a {nf(u['ha'], 4)} ha.")
+        out[u["key"]] = {"modo": modo, "forr": forr if modo == "apoio" else "", "ha": round(ha, 4)}
+    row = _row(db, scope, prop.id)
+    setup = dict((row.data if row else None) or {})
+    setup["alimento"] = out
+    pastos = dict(setup.get("pastos") or {})
+    for k in [k for k in pastos if k.startswith(AV_PREFIX) and (out.get(k[len(AV_PREFIX):]) or {}).get("modo") != "pasto"]:
+        pastos.pop(k)  # pasto da avaliação que saiu: some o capim escolhido
+    setup["pastos"] = pastos
+    _put(db, scope, prop.id, setup, user_email)
 
 
 def save_settings(db: Session, scope: Any, client_id: Any, prop_id: Any, data: dict, user_email: str = "") -> None:
@@ -543,7 +647,8 @@ def page_data(db: Session, scope: Any, client_id: Any, prop_id: Any = None, year
             "adubos": [{"k": k, "t": v[0], "s": v[1]} for k, v in FERT.items()],
             "cenarios": [{"k": k, "t": v["t"]} for k, v in SCENARIOS.items()],
             "sistemas": [{"k": k, "t": v[0]} for k, v in SYSTEMS.items()],
-            "metodos": [{"k": k, "t": v} for k, v in METHODS.items()]}
+            "metodos": [{"k": k, "t": v} for k, v in METHODS.items()],
+            "forragens": [{"k": k, "t": v[0], "tms": v[1]} for k, v in FORRAGENS.items()], "aproveita": FORAGE_USE}
     if not props:
         return {**base, "imovel": None}
     pick = next((p for p in props if str(p.id) == str(prop_id)), None) or props[0]
@@ -554,7 +659,10 @@ def page_data(db: Session, scope: Any, client_id: Any, prop_id: Any = None, year
         pick_year = date.today().year
     if pick_year not in years:
         pick_year = date.today().year
-    return {**base, "imovel": pick.id, "anos": years, "ano": pick_year, "cap": compute(db, scope, pick, client, pick_year)}
+    from app.services import area_report_settings
+
+    return {**base, "imovel": pick.id, "anos": years, "ano": pick_year, "cap": compute(db, scope, pick, client, pick_year),
+            "modelo": area_report_settings.model(db, scope, "capacidade")["partes"]}
 
 
 # --------------------------------------------------------------------------- laudo em PDF (3 páginas)
@@ -586,9 +694,15 @@ def report_pdf(db: Session, scope: Any, client_id: Any, prop_id: Any, technician
         "geometry": prop.geometry, "uso": _uso_map(db, scope, prop),
         "producoes": productions and bool(c["producoes"]["linhas"]),
     }
+    from app.services import area_report_settings as ars
+
+    modelo = ars.model(db, scope, "capacidade")
+    data.update(number=ars.take_number(db, scope, "capacidade", f"{client.id}:{prop.id}:{year}"), contact=ars.footer_line(db, scope), partes=modelo["partes"],
+                texto_final=ars.fill(modelo["texto"], {"imóvel": prop.name, "município": prop.location or "", "cliente": client.name,
+                                                       "técnico": data["technician"]["name"], "data": date.today().strftime("%d/%m/%Y")}))
     pdf = area_pasture_pdf.build(data)
     slug = re.sub(r"[^a-z0-9]+", "_", name_key(prop.name or "imovel").lower()).strip("_")[:40] or "imovel"
-    return pdf, f"capacidade_pastos_{slug}.pdf"
+    return pdf, f"capacidade_apascentamento_{slug}.pdf"
 
 
 def _uso_map(db: Session, scope: Any, prop: AreaProperty) -> dict | None:

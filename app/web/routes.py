@@ -29009,7 +29009,7 @@ def area_pasture_page(
         return _redirect("/sisgeo/clientes")
     return templates.TemplateResponse(
         "sisgeo_capacidade.html",
-        _base_context(request, user, csrf_token, "area_analysis", title="Capacidade dos pastos", ax_active="clientes", **_sisgeo_ctx(user),
+        _base_context(request, user, csrf_token, "area_analysis", title="Capacidade de apascentamento", ax_active="clientes", **_sisgeo_ctx(user),
                       cap_data=data, cm=area_records.client_menu(db, _area_scope(user), client_id), cm_on="semoventes/capacidade"),
     )
 
@@ -29043,6 +29043,22 @@ def area_pasture_save(request: Request, client_id: int, imovel: int, csrf_token:
 
     return _area_pasture_json(db, user, client_id, imovel, request.query_params.get("ano"), lambda scope: area_pasture.save_pasture(db, scope, client_id, imovel, area_livestock.parse_payload(dados), user.email or ""),
                               "Pasto salvo. O total foi refeito.")
+
+
+@router.post("/sisgeo/clientes/{client_id}/capacidade/{imovel}/alimento")
+def area_pasture_food(request: Request, client_id: int, imovel: int, csrf_token: str = Form(...), dados: str = Form(...),
+                      db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    import json as _json
+
+    from app.services import area_pasture
+
+    try:
+        itens = _json.loads(dados or "[]")
+    except ValueError:
+        itens = None
+    return _area_pasture_json(db, user, client_id, imovel, request.query_params.get("ano"), lambda scope: area_pasture.save_food(db, scope, client_id, imovel, itens, user.email or ""),
+                              "Áreas de alimento salvas. O total foi refeito.")
 
 
 @router.post("/sisgeo/clientes/{client_id}/capacidade/{imovel}/confirmar")

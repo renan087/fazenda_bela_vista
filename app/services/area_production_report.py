@@ -31,7 +31,7 @@ SECTIONS = [("resumo", "Resumo técnico", "Conclusão, receita, custo e margem d
             ("mapa", "Mapa dos imóveis", "Perímetros e pastos da análise de uso do solo"),
             ("rebanho", "Evolução do rebanho", "Categorias do ano, índices e vendas da planilha"),
             ("receita", "Receita e custos", "Quadro da planilha, item por item"),
-            ("capacidade", "Capacidade dos pastos", "UA da produção × o que o pasto sustenta no ano"),
+            ("capacidade", "Capacidade de apascentamento", "UA da produção × o que o pasto sustenta no ano"),
             ("cadastro", "Conferência com o cadastro", "Semoventes do cliente nos 4 grupos de idade")]
 SECTION_KEYS = [k for k, _, _ in SECTIONS]
 # custeio = insumos + serviços (o que o modelo chama de valor de referência de custeio)

@@ -1,4 +1,4 @@
-"""Laudo da capacidade dos pastos: 3 páginas A4 (resumo, pastos e rebanho, método e referências).
+"""Laudo da capacidade de apascentamento: 3 páginas A4 (resumo, pastos e rebanho, método e referências).
 Com o método de lotação por sistema de exploração, as mesmas 3 páginas saem em hectares (_draw_stocking).
 
 Mostra só a capacidade do ano: as contas de águas e seca, silagem e reserva ficam na tela do SiSGeo. O laudo é da empresa
@@ -90,8 +90,9 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
         return _draw_stocking(data, total)
     c, prop, cl = data["cap"], data["property"], data["client"]
     t, reb = c["total"], c["rebanho"]
-    head = {"logo": data.get("logo"), "name": data["company"].get("name", ""), "document": data["company"].get("document", ""), "city": data["company"].get("city", "")}
-    d = _Laudo(total, f"Capacidade dos pastos · {prop['name']}", 0, head)
+    head = {"logo": data.get("logo"), "name": data["company"].get("name", ""), "document": data["company"].get("document", ""), "city": data["company"].get("city", ""),
+            "number": data.get("number", ""), "contact": data.get("contact", "")}
+    d = _Laudo(total, f"Capacidade de apascentamento · {prop['name']}", 0, head)
     ua_year, area = t["ano"], t["area"]
     use = (reb["ua"] / ua_year * 100) if ua_year else 0.0
     spare = ua_year - reb["ua"]
@@ -105,7 +106,7 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
     d.need(96)
     d.p.rect(LEFT, d.y, WIDTH, 84, DARK, radius=12)
     d.p.text(LEFT + 20, d.y + 24, "CONCLUSÃO", 9.5, 600, "#C9DDBF", spacing=0.6)
-    d.p.text(LEFT + 20, d.y + 50, f"O pasto do imóvel tem capacidade para {nf(ua_year)} UA no ano.", 16, 800, "#FFFFFF")
+    d.p.text(LEFT + 20, d.y + 50, f"O {'imóvel' if c.get('apoio') else 'pasto do imóvel'} tem capacidade para {nf(ua_year)} UA no ano.", 16, 800, "#FFFFFF")
     d.p.text(LEFT + 20, d.y + 70, f"São {nf(t['uaha'], 2)} UA por hectare em {nf(area, 1)} ha de pasto. Uma UA é um animal de 450 kg de peso vivo.", 10.5, 400, "#DDE8D6")
     d.y += 100
     d.need(92)
@@ -128,11 +129,37 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
         _numbered(d, 1, "O rebanho declarado passa da capacidade do pasto.", f"Ele pede {nf(reb['ua'])} UA e o pasto sustenta {nf(ua_year)} UA no ano.")
         _numbered(d, 2, "É preciso ajustar.", f"Reduzir {nf(-spare)} UA, alimentar parte do rebanho no cocho ou melhorar os pastos.")
     data_uso = c["analise"].get("data") or ""
+    pastos, metodo = _parts(data)
     _numbered(d, 3, "Base do estudo.", f"Pastos medidos por análise de imagens de satélite{' em ' + data_uso if data_uso else ''}, capim e estado de cada pasto "
-                                           "avaliados pelo responsável técnico, e método de capacidade de suporte da Embrapa (página 3).")
+                                           "avaliados pelo responsável técnico, e método de capacidade de suporte da Embrapa" + (" (página 3)." if pastos and metodo else "."))
+    _closing(d, data)
 
     # 2 · pastos e rebanho
     _new_page(d)
+    n = 3
+    if pastos:
+        _pastures_first(d, data, c, area, t, ua_year)
+        n = 4
+    d.heading(n, "Rebanho declarado")
+    if reb["linhas"]:
+        d.table([("Categoria", 3, "left"), ("Cabeças", 1, "right"), ("Peso médio", 1.2, "right"), ("UA por cabeça", 1.3, "right"), ("UA total", 1.1, "right")],
+                [[h["t"], nf(h["q"]), f"{nf(h['kg'])} kg", nf(h["ua"], 2), nf(h["tot"], 2)] for h in reb["linhas"]],
+                ["Total", nf(reb["cabecas"]), "", "", nf(reb["ua"], 2)])
+        d.note("UA de cada categoria = peso médio ÷ 450 kg [2].")
+    else:
+        d.note("Nenhum animal declarado na relação de semoventes deste imóvel.")
+    n += 1
+    if data.get("producoes"):
+        _productions(d, c, ua_year, n)
+        n += 1
+    if metodo:
+        _method_first(d, c, n)
+    _sign_first(d, data)
+    pdf = d.finish()
+    return pdf, d.page
+
+
+def _pastures_first(d: _Laudo, data: dict, c: dict, area: float, t: dict, ua_year: float) -> None:
     d.heading(3, "Os pastos do imóvel")
     img = _map(data)
     if img is not None:
@@ -142,23 +169,20 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
         d.y += h + 12
     rows = [[f"{i + 1}. {p['nome']}", p["capim_nome"], p["estado_nome"], nf(p["ha"], 1), nf(p["r_ano"], 2), nf(p["r_ua"], 1)]
             for i, p in enumerate(_named(c["pastos"]))]
+    apoio = c.get("apoio") or []
     d.table([("Pasto", 2.2, "left"), ("Capim", 2.6, "left"), ("Estado", 1.1, "left"), ("Área (ha)", 1.1, "right"), ("UA/ha", 0.9, "right"), ("UA no ano", 1.1, "right")],
-            rows, ["Total", "", "", nf(area, 1), nf(t["uaha"], 2), nf(ua_year, 1)])
+            rows, ["Total", "", "", nf(area, 1), nf(t["uaha"], 2), nf(t.get("pasto", ua_year) if apoio else ua_year, 1)])
     if any(p["r_tec"] for p in c["pastos"]):
         d.note("Pastos com UA/ha informada pelo responsável técnico depois da visita ao campo.")
-    d.heading(4, "Rebanho declarado")
-    if reb["linhas"]:
-        d.table([("Categoria", 3, "left"), ("Cabeças", 1, "right"), ("Peso médio", 1.2, "right"), ("UA por cabeça", 1.3, "right"), ("UA total", 1.1, "right")],
-                [[h["t"], nf(h["q"]), f"{nf(h['kg'])} kg", nf(h["ua"], 2), nf(h["tot"], 2)] for h in reb["linhas"]],
-                ["Total", nf(reb["cabecas"]), "", "", nf(reb["ua"], 2)])
-        d.note("UA de cada categoria = peso médio ÷ 450 kg [2].")
-    else:
-        d.note("Nenhum animal declarado na relação de semoventes deste imóvel.")
-    n = 5
-    if data.get("producoes"):
-        _productions(d, c, ua_year)
-        n = 6
+    if apoio:  # lavoura da avaliação do imóvel cortada ou ensilada para o gado
+        seca = c["ctx"]["seca"]
+        d.table([("Forragem de apoio", 2.6, "left"), ("Cultura", 2.2, "left"), ("Área (ha)", 1.1, "right"), ("t MS/ha", 1.0, "right"), ("UA na seca", 1.2, "right"), ("UA no ano", 1.1, "right")],
+                [[a["nome"], a["forr_nome"], nf(a["ha"], 2), nf(a["t_ha"]), nf(a["ua_se"], 1), nf(a["ua"], 1)] for a in apoio],
+                ["Total", "", nf(t["apoio_ha"], 2), "", nf(t["apoio_se"], 1), nf(t["apoio"], 1)])
+        d.note(f"Forragem cortada, ensilada ou dada no cocho na seca ({nf(seca)} dias), com 80% aproveitado. Capacidade total no ano: {nf(ua_year, 1)} UA.")
 
+
+def _method_first(d: _Laudo, c: dict, n: int) -> None:
     # 3 · método e referências
     _new_page(d)
     ctx = c["ctx"]
@@ -182,6 +206,9 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
     d.heading(n + 1, "Referências")
     for r in REFERENCES:
         d.para(r, 9.5, SUB, gap=2)
+
+
+def _sign_first(d: _Laudo, data: dict) -> None:
     tech = data.get("technician") or {}
     d.need(100)
     d.y += 44
@@ -194,15 +221,25 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
         if sub:
             d.p.text(x + half / 2, d.y + 31, sub, 9.5, 400, SUB, align="center")
     d.y += 40
-    pdf = d.finish()
-    return pdf, d.page
 
 
-def _productions(d: _Laudo, c: dict, ua_year: float) -> None:
+def _parts(data: dict) -> tuple[bool, bool]:
+    """Partes do modelo (aba Laudos das Configurações): os pastos do imóvel e o método com as referências."""
+    partes = data.get("partes") or {}
+    return partes.get("pastos", True), partes.get("metodo", True)
+
+
+def _closing(d: _Laudo, data: dict) -> None:
+    """Texto final do parecer, escrito no modelo da empresa."""
+    if data.get("texto_final"):
+        d.para(data["texto_final"], 10.5)
+
+
+def _productions(d: _Laudo, c: dict, ua_year: float, num: int = 5) -> None:
     """Quadro das produções do ano que usam o pasto do imóvel (área e UA gravadas em cada produção)."""
     P = c["producoes"]
     d.need(120)
-    d.heading(5, f"Produções de {P['ano']} neste imóvel")
+    d.heading(num, f"Produções de {P['ano']} neste imóvel")
     d.table([("Produção", 2.6, "left"), ("Planilha", 1.7, "left"), ("Quantidade", 1.3, "right"), ("Cabeças", 0.9, "right"), ("Área (ha)", 1, "right"), ("UA", 0.8, "right")],
             [[x["t"], x["planilha"], f"{nf(x['qtd'])} {x['un'] if x['qtd'] == 1 else x['uns']}", nf(x["cab"]), nf(x["ha"], 1), nf(x["ua"], 1)] for x in P["linhas"]],
             ["Total", "", "", nf(P["cabecas"]), nf(P["ha"], 1), nf(P["ua"], 1)])
@@ -270,8 +307,9 @@ def _grid(d: _Laudo, cols: list[tuple[str, float, str]], rows: list[list[str]], 
 def _draw_stocking(data: dict, total: int) -> tuple[bytes, int]:
     c, prop, cl = data["cap"], data["property"], data["client"]
     T, P = c["tabela"], c["producoes"]
-    head = {"logo": data.get("logo"), "name": data["company"].get("name", ""), "document": data["company"].get("document", ""), "city": data["company"].get("city", "")}
-    d = _Laudo(total, f"Capacidade dos pastos · {prop['name']}", 0, head)
+    head = {"logo": data.get("logo"), "name": data["company"].get("name", ""), "document": data["company"].get("document", ""), "city": data["company"].get("city", ""),
+            "number": data.get("number", ""), "contact": data.get("contact", "")}
+    d = _Laudo(total, f"Capacidade de apascentamento · {prop['name']}", 0, head)
     area, occ, free = T["area"], T["ha"], T["livre"]
     ano = P["ano"]
     sit = "obtida" if int(ano) < data["issued"].year else "prevista"
@@ -327,22 +365,28 @@ def _draw_stocking(data: dict, total: int) -> tuple[bytes, int]:
             _numbered(d, 2, "Há espaço para crescer.", f"Os {nf(free, 1)} ha livres comportam mais {vacas} vacas de cria no sistema extensivo ({nf(T['cria_ha'], 2)} ha por vaca).")
         else:
             _numbered(d, 2, "O pasto está no limite.", "As produções do ano ocupam praticamente todo o pasto do imóvel.")
-    _numbered(d, 3, "Base do estudo.", f"Pastos medidos por análise de imagens de satélite{' em ' + data_uso if data_uso else ''} e área de cada produção "
-                                           "calculada pela lotação de referência do seu sistema de exploração (página 3).")
+    pastos, metodo = _parts(data)
+    _numbered(d, 3 if n else 2, "Base do estudo.", f"Pastos medidos por análise de imagens de satélite{' em ' + data_uso if data_uso else ''} e área de cada produção "
+                                           "calculada pela lotação de referência do seu sistema de exploração" + (" (página 3)." if pastos and metodo else "."))
+    _closing(d, data)
 
     # 2 · pastos e quadro em hectares
     _new_page(d)
-    d.heading(3, "Os pastos do imóvel")
-    img = _map(data)
-    if img is not None:
-        h = WIDTH * img.height / img.width
-        d.need(h + 10)
-        d.p.image(img, LEFT, d.y, WIDTH, h)
-        d.y += h + 12
-    d.table([("Pasto", 2.4, "left"), ("Capim", 2.8, "left"), ("Estado", 1.2, "left"), ("Área (ha)", 1.1, "right"), ("Do pasto", 1, "right")],
-            [[f"{i + 1}. {p['nome']}", p["capim_nome"], p["estado_nome"], nf(p["ha"], 1), f"{nf(p['ha'] / area * 100 if area else 0)}%"]
-             for i, p in enumerate(_named(c["pastos"]))], ["Total", "", "", nf(area, 1), "100%"])
-    d.heading(4, f"Quadro em hectares · produções de {ano}")
+    k = 3
+    if pastos:
+        d.heading(k, "Os pastos do imóvel")
+        k += 1
+        img = _map(data)
+        if img is not None:
+            h = WIDTH * img.height / img.width
+            d.need(h + 10)
+            d.p.image(img, LEFT, d.y, WIDTH, h)
+            d.y += h + 12
+        d.table([("Pasto", 2.4, "left"), ("Capim", 2.8, "left"), ("Estado", 1.2, "left"), ("Área (ha)", 1.1, "right"), ("Do pasto", 1, "right")],
+                [[f"{i + 1}. {p['nome']}", p["capim_nome"], p["estado_nome"], nf(p["ha"], 1), f"{nf(p['ha'] / area * 100 if area else 0)}%"]
+                 for i, p in enumerate(_named(c["pastos"]))], ["Total", "", "", nf(area, 1), "100%"])
+    d.heading(k, f"Quadro em hectares · produções de {ano}")
+    k += 1
     if n:
         foot = [["Total ocupado pelas produções", "", "", "", "", "", nf(occ, 1)]]
         foot.append([f"Pasto livre ({nf(area, 1)} − {nf(occ, 1)} ha)", "", "", "", "", "", nf(free, 1)] if T["falta"] <= 0
@@ -356,9 +400,17 @@ def _draw_stocking(data: dict, total: int) -> tuple[bytes, int]:
     else:
         d.note(f"Nenhuma produção de {ano} cadastrada para este imóvel.")
 
+    if metodo:
+        _method_stocking(d, T, n, k)
+    _sign_first(d, data)
+    pdf = d.finish()
+    return pdf, d.page
+
+
+def _method_stocking(d: _Laudo, T: dict, n: int, num: int) -> None:
     # 3 · método e referências
     _new_page(d)
-    d.heading(5, "Método")
+    d.heading(num, "Método")
     d.para("A área de pasto de cada produção é calculada pela lotação de referência do seu sistema de exploração [1][2]. Cada unidade da produção, "
            "como a vaca com o bezerro ou o boi magro, equivale a um número de UA. Cada hectare de pasto sustenta um número de UA, que cresce do "
            "sistema extensivo ao intensivo. Uma UA é um animal de 450 kg de peso vivo.", 10.5)
@@ -377,20 +429,7 @@ def _draw_stocking(data: dict, total: int) -> tuple[bytes, int]:
         d.para("Índices de referência usados neste laudo", 10.5, INK, 600, gap=2)
         _grid(d, [("Forma de exploração", 2.6, "left"), ("UA por cabeça", 1.3, "right")] + [(t, 1.2, "right") for _, t in SYSTEMS], rows, mark=mark)
         d.note("UA/ha que o pasto sustenta em cada sistema. Em destaque, o sistema de exploração de cada produção.")
-    d.heading(6, "Referências")
+    d.heading(num + 1, "Referências")
     for r in STOCK_REFS:
         d.para(r, 9.5, SUB, gap=2)
-    tech = data.get("technician") or {}
-    d.need(100)
-    d.y += 44
-    half = (WIDTH - 40) / 2
-    for i, (name, sub) in enumerate([(tech.get("name") or "Responsável técnico", " · ".join(x for x in (tech.get("title", ""), tech.get("council", "")) if x)),
-                                     (data["company"].get("name") or "Empresa de assistência técnica", data["company"].get("document", ""))]):
-        x = LEFT + i * (half + 40)
-        d.p.line(x, d.y, x + half, d.y, "#9AA59E")
-        d.p.text(x + half / 2, d.y + 16, name, 11, 600, INK, align="center")
-        if sub:
-            d.p.text(x + half / 2, d.y + 31, sub, 9.5, 400, SUB, align="center")
-    d.y += 40
-    pdf = d.finish()
-    return pdf, d.page
+

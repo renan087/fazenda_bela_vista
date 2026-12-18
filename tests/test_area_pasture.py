@@ -1,4 +1,4 @@
-"""Capacidade dos pastos do SiSGeo: método da Embrapa, capim sugerido, teto da região, rebanho em UA e laudo de 3 páginas."""
+"""Capacidade de apascentamento do SiSGeo: método da Embrapa, capim sugerido, teto da região, rebanho em UA e laudo de 3 páginas."""
 
 import json
 
@@ -92,6 +92,7 @@ def test_report_has_three_pages_without_bank_terms(cap):
     pdf = pypdfium2.PdfDocument(reply.content)
     text = "\n".join(page.get_textpage().get_text_range() for page in pdf).lower()
     assert len(pdf) == 3 and "capacidade para" in text
+    assert "laudo nº la-" in text  # número da aba Laudos das Configurações
     assert "banco" not in text and "agente financeiro" not in text and "simulador" not in text
 
 
@@ -152,3 +153,39 @@ def test_report_by_stocking_method_is_in_hectares(cap):
     assert "ocupam 24,0 ha" in text  # 30 vacas × 0,80 ha por vaca no extensivo
     low = text.lower()
     assert "tabela" not in low and "natureza do resultado" not in low and "banco" not in low
+
+
+def test_crop_from_the_valuation_feeds_the_herd_in_the_dry_season(cap):
+    from test_area_valuation import _save
+
+    _save(cap, 1, "classes", [{"key": "lavoura", "name": "Lavoura de cana", "area": 2, "classe": "II", "acesso": "Ótima"},
+                              {"key": "manual1", "name": "Capineira", "area": 0.8, "classe": "III", "acesso": "Ótima"},
+                              {"key": "pastagem", "name": "Pastagem", "area": 100, "classe": "III", "acesso": "Ótima"},
+                              {"key": "reserva", "name": "Reserva legal e mata", "area": 30, "classe": "VIII", "acesso": "Ótima"}])
+    before = cap.post("calculo", dados={"cen": "emb", "sis": "ext"}).json()["data"]["cap"]
+    usos = {u["key"]: u for u in before["usos"]}
+    assert usos["lavoura"]["pode"] and not usos["pastagem"]["pode"] and not usos["reserva"]["pode"]
+    bad = cap.post("alimento", dados=json.dumps([{"key": "reserva", "modo": "apoio", "forr": "cana", "ha": "30"}]))
+    assert bad.status_code == 422
+    big = cap.post("alimento", dados=json.dumps([{"key": "lavoura", "modo": "apoio", "forr": "cana", "ha": "3"}]))
+    assert big.status_code == 422
+    ok = cap.post("alimento", dados=json.dumps([{"key": "lavoura", "modo": "apoio", "forr": "cana", "ha": "2,0000"},
+                                               {"key": "manual1", "modo": "pasto", "ha": "0,8"}]))
+    assert ok.status_code == 200, ok.text
+    c = ok.json()["data"]["cap"]
+    cana = c["apoio"][0]
+    assert round(cana["ua_se"], 1) == round(2 * 25000 * 0.8 / (11.25 * 215), 1)  # 16,5 UA na seca
+    assert c["total"]["apoio_se"] == cana["ua_se"] and c["total"]["se"] > before["total"]["se"] + cana["ua_se"]
+    assert c["total"]["ano"] > before["total"]["ano"] + cana["ua"] - 0.01
+    av = [p for p in c["pastos"] if p["key"] == "av_manual1"][0]
+    assert av["ha"] == 0.8 and av["av"]
+    from test_area_livestock import _pdf_text
+
+    pdf = cap.app.get(f"{cap.url}/1/laudo.pdf")
+    assert pdf.status_code == 200 and "capacidade_apascentamento_" in pdf.headers.get("content-disposition", "")
+    _, text = _pdf_text(pdf.content)
+    assert "Forragem de apoio" in text and "Cana-de-açúcar" in text and "Capacidade de apascentamento" in text
+    edit = cap.post("pasto", dados={"key": "av_manual1", "nome": "Capineira", "cap": "mom", "est": "bom", "ad": "ano", "tec": False})
+    assert edit.status_code == 200, edit.text
+    out = cap.post("alimento", dados="[]").json()["data"]["cap"]
+    assert not out["apoio"] and all(not p["key"].startswith("av_") for p in out["pastos"])
