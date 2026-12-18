@@ -3,6 +3,29 @@
     'use strict';
 
     const $ = (sel, root) => (root || document).querySelector(sel);
+    // Os servidores do CAR só respondem a acessos do Brasil e o nosso servidor fica fora: o navegador busca direto no
+    // SICAR e o servidor confere a resposta. Sem resposta aqui (''), o servidor tenta sozinho.
+    const carNoNavegador = async (numero) => {
+        const c = String(numero || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (c.length < 16) return '';
+        const cod = `${c.slice(0, 2)}-${c.slice(2, 9)}-${c.slice(9)}`;
+        const q = new URLSearchParams({ service: 'WFS', version: '1.0.0', request: 'GetFeature', typeName: `sicar:sicar_imoveis_${c.slice(0, 2).toLowerCase()}`,
+            CQL_FILTER: `cod_imovel='${cod}'`, outputFormat: 'application/json', maxFeatures: '2' });
+        const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 12000);
+        try {
+            const r = await fetch(`https://geoserver.car.gov.br/geoserver/sicar/wfs?${q}`, { signal: ctl.signal, credentials: 'omit' });
+            const txt = r.ok ? await r.text() : '';
+            return txt.trim().startsWith('{') ? txt : '';
+        } catch { return ''; } finally { clearTimeout(t); }
+    };
+    // Consulta o CAR no servidor levando o que o navegador achou. Devolve { res, dados } (dados = resposta crua do SICAR).
+    const consultaCar = async (numero, csrf) => {
+        const dados = await carNoNavegador(numero);
+        const body = new FormData();
+        body.append('csrf_token', csrf || ''); body.append('car', numero); body.append('car_dados', dados);
+        const res = await fetch('/fazendas/consultar-car', { method: 'POST', body, credentials: 'same-origin' });
+        return { res, dados };
+    };
     const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
     const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
     const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -477,9 +500,12 @@
         if (carForm) {
             const current = readJson('fz-car-current', {});
             const btn = $('[data-fz-car-check]', carForm);
+            const carDados = document.createElement('input'); // ao aplicar, o servidor reaproveita o que o navegador buscou
+            carDados.type = 'hidden'; carDados.name = 'car_dados'; carForm.appendChild(carDados);
             const msg = $('[data-fz-car-msg]', carForm);
             const apply = $('[data-fz-car-apply]', carForm);
             const reset = () => {
+                carDados.value = '';
                 ['[data-fz-car-result]', '[data-fz-car-perim]', '[data-fz-car-areas]'].forEach((s) => { $(s, carForm).hidden = true; });
                 $('[data-fz-car-hint]', carForm).hidden = false;
                 apply.disabled = true;
@@ -494,9 +520,10 @@
                 btn.disabled = true;
                 btn.textContent = 'Consultando…';
                 try {
-                    const res = await fetch('/fazendas/consultar-car?car=' + encodeURIComponent(raw));
+                    const { res, dados } = await consultaCar(raw, $('[name="csrf_token"]', carForm).value);
                     const payload = await res.json();
                     if (!res.ok || !payload.ok) throw new Error(payload.message || 'Não foi possível consultar o CAR agora.');
+                    carDados.value = dados;
                     const d = payload.data || {};
                     const area = d.total_area != null ? fmtBr(d.total_area) + ' ha' : '—';
                     const rows = [
@@ -703,7 +730,7 @@
             carSignal('busy');
             let found = false;
             try {
-                const res = await fetch('/fazendas/consultar-car?car=' + encodeURIComponent(raw));
+                const { res } = await consultaCar(raw, $('[name="csrf_token"]', form).value);
                 const payload = await res.json();
                 if (!res.ok || !payload.ok) throw new Error(payload.message || 'Não foi possível consultar o CAR agora.');
                 const d = payload.data || {};

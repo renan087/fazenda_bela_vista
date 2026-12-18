@@ -8267,6 +8267,7 @@ def update_farm_car_action(
     replace_perimeter: str | None = Form(None),
     car_legal_reserve_ha: str | None = Form(None),
     car_app_ha: str | None = Form(None),
+    car_dados: str = Form(""),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
@@ -8282,7 +8283,7 @@ def update_farm_car_action(
         return _redirect(back)
     try:
         car_number = normalize_car_number(raw)
-        data = lookup_public_car(car_number)
+        data = _lookup_car(car_number, car_dados)
     except CarPublicLookupError as exc:
         _flash(request, "error", f"{exc} Confira o número e tente de novo.")
         return _redirect(back)
@@ -8728,6 +8729,36 @@ def geocode_farm_location(
     except (KeyError, TypeError, ValueError):
         return JSONResponse({"ok": False, "code": "not_found"})
     return JSONResponse({"ok": True, "lat": lat, "lng": lng})
+
+
+def _lookup_car(car: str | None, car_dados: str | None = None) -> dict:
+    """CAR pelo que o navegador buscou no SICAR (os servidores do CAR só respondem a acessos do Brasil e o
+    site fica fora); sem isso, ou se não conferir, o servidor consulta sozinho. CAR inexistente avisa na hora."""
+    if car_dados:
+        try:
+            return car_from_browser(car, car_dados)
+        except CarNotFoundError:
+            raise
+        except CarPublicLookupError as exc:
+            logger.info("CAR vindo do navegador recusado: %s", exc)
+    return lookup_public_car(car)
+
+
+@router.post("/fazendas/consultar-car")
+def lookup_farm_car_post(
+    request: Request,
+    csrf_token: str = Form(...),
+    car: str = Form(""),
+    car_dados: str = Form(""),
+    user: User = Depends(get_current_user_web),
+):
+    """Mesma consulta, levando o que o navegador já buscou no SICAR."""
+    del user
+    validate_csrf(request, csrf_token)
+    try:
+        return JSONResponse({"ok": True, "data": _lookup_car(car, car_dados)})
+    except CarPublicLookupError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
 
 
 @router.get("/fazendas/consultar-car")
@@ -26340,16 +26371,7 @@ async def area_analysis_perimeter(
         return await _area_saved_perimeter(db, user, mode, imovel_id if mode == "imovel" else laudo_id)
     try:
         if mode == "car":
-            data = None
-            if car_dados:  # o navegador (no Brasil) já buscou no SICAR, que não responde ao servidor no exterior
-                try:
-                    data = car_from_browser(car, car_dados)
-                except CarNotFoundError:
-                    raise
-                except CarPublicLookupError as exc:
-                    logger.info("CAR vindo do navegador recusado: %s", exc)
-            if data is None:
-                data = await run_in_threadpool(lookup_public_car, car)
+            data = await run_in_threadpool(_lookup_car, car, car_dados)
             result = area_analysis.describe_perimeter(
                 data["geometry"], source="CAR (SICAR)", label=data.get("location") or "", location=data.get("location") or "",
                 car_number=data.get("car_number") or "",
@@ -28527,7 +28549,7 @@ def area_livestock_page(
         "area_livestock.html",
         _base_context(request, user, csrf_token, "area_analysis", title="Relação de semoventes", ax_active="clientes" if request.query_params.get("de") == "cliente" else "semoventes", **_sisgeo_ctx(user),
                       smv_from_client=request.query_params.get("de") == "cliente", smv_data=data, smv_options=area_livestock.options(),
-                      cm=area_records.client_menu(db, _area_scope(user), client_id) if request.query_params.get("de") == "cliente" else None, cm_on="semoventes/relacao"),
+                      cm=area_records.client_menu(db, _area_scope(user), client_id), cm_on="semoventes/relacao"),
     )
 
 

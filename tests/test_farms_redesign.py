@@ -466,3 +466,33 @@ def test_farm_cascading_state_municipality_selector_and_api(env):
     assert -19.5 < geo_pat["lat"] < -18.5 and -47.5 < geo_pat["lng"] < -46.5
 
 
+
+
+def test_farm_car_uses_what_the_browser_fetched_from_sicar(env, monkeypatch):
+    # Os servidores do CAR só respondem a acessos do Brasil; o navegador busca e o servidor confere.
+    car = "BA-2925006-E817CC3F22DB437C871E523B4E664CAA"
+    wfs = {"features": [{"geometry": json.loads(SAMPLE_GEOJSON_2), "properties": {"cod_imovel": car, "municipio": "Malhada", "uf": "BA", "area": 52.5, "status_imovel": "AT", "condicao": "Aguardando análise"}}]}
+    calls = []
+    def offline(numero):
+        calls.append(numero)
+        raise env.routes.CarPublicLookupError("O site do CAR não respondeu agora.")
+    monkeypatch.setattr(env.routes, "lookup_public_car", offline)
+    monkeypatch.setattr(env.routes, "_require_permission", lambda *a, **k: None)
+
+    found = env.routes.lookup_farm_car_post(env.request("/fazendas/consultar-car"), csrf_token="x", car=car, car_dados=json.dumps(wfs), user=env.user)
+    data = json.loads(found.body)["data"]
+    assert found.status_code == 200 and not calls and data["status"] == "ATIVO" and data["location"] == "Malhada, BA"
+    missing = env.routes.lookup_farm_car_post(env.request("/fazendas/consultar-car"), csrf_token="x", car=car, car_dados=json.dumps({"features": []}), user=env.user)
+    assert missing.status_code == 422 and not calls
+
+    farm = env.db.query(Farm).one()
+    req = env.request(f"/fazendas/{farm.id}/car")
+    applied = env.routes.update_farm_car_action(
+        farm.id, req, BackgroundTasks(), csrf_token="x",
+        car_registration_number=car, replace_perimeter="1", car_legal_reserve_ha=None, car_app_ha=None,
+        car_dados=json.dumps(wfs), db=env.db, user=env.user,
+    )
+    assert applied.headers.get("location", "").endswith("aba=documentos")
+    env.db.refresh(farm)
+    assert not calls and farm.car_registration_number == car and farm.car_status == "ATIVO" and farm.car_declared_area == 52.5
+    assert farm.boundary_geojson and "-40.85" in farm.boundary_geojson
