@@ -223,27 +223,34 @@
       const md = sim && sim.modelo;
       if (!md) return '';
       const nv = S.nv || 'm', mo = S.mo || 'fam';
-      const cards = md.niveis.map((v) => `<button type="button" role="radio" aria-checked="${v.k === nv}" class="${v.k === nv ? 'on' : ''}" data-nv="${v.k}"><span class="pr-nvh"><i></i><b>${esc(v.t)}</b>${v.padrao ? '<em>Padrão</em>' : ''}</span><strong>${esc(v.l)}</strong><small>${esc(v.s)}</small><span class="pr-nvr"><span>Líquida por ${esc(f.unit)} no ano</span><b class="${v.liquida < 0 ? 'ng' : ''}">${brl(v.liquida)}</b></span></button>`).join('');
+      const cards = md.niveis.map((v) => `<button type="button" role="radio" aria-checked="${v.k === nv}" class="${v.k === nv ? 'on' : ''}" data-nv="${v.k}" title="${esc(v.s)}"><span class="pr-nvh"><i></i><b>${esc(v.t.replace(/ tecnologia$/i, ''))}</b></span><small>${esc(v.l)}</small><span class="pr-nvr"><b class="${v.liquida < 0 ? 'ng' : ''}">${brl(v.liquida)}</b> líquidos por ${esc(f.unit)} no ano</span></button>`).join('');
       const quem = md.ordenhador ? 'ordenhador' : 'vaqueiro';
       const mos = [['fam', 'Familiar'], ['con', 'Contratada']].map(([k, t]) => `<button type="button" role="radio" aria-checked="${mo === k}" class="${mo === k ? 'on' : ''}" data-mo="${k}">${t}</button>`).join('');
-      const tx = mo === 'con' ? `Entra o salário fixo do ${quem}, com 13º, férias e encargos: <b>${brl(md.salario)}</b> no ano para este rebanho.`
-        : `O produtor e a família tocam o serviço: o salário fixo de <b>${brl(md.salario)}</b> sai da conta. As diárias de serviço eventual (cercas, roçada, aguadas) continuam.`;
-      return `<section class="pr-cf pr-nvs"><header><h3>Nível da planilha</h3><small>Modelos da planilha ${esc(f.t.toLowerCase())}</small></header><div class="pr-nvg" role="radiogroup" aria-label="Nível da planilha">${cards}</div></section>
-        <section class="pr-cf"><header><h3>Mão de obra</h3><small>${mo === 'con' ? 'Entra o salário do ' + quem : 'Economia de ' + brl(md.salario) + ' no ano'}</small></header><div class="pr-q pr-mob"><div class="pr-seg" role="radiogroup" aria-label="Mão de obra">${mos}</div><p>${tx}</p></div></section>`;
+      const tx = mo === 'con' ? `Entra o salário do ${quem}: <b>${brl(md.salario)}</b> no ano.` : `Sem salário fixo: economia de <b>${brl(md.salario)}</b> no ano. As diárias eventuais continuam.`;
+      return `<hr class="pr-hr"><section class="pr-ws pr-nvs"><h4>Nível de tecnologia<small>Modelos da planilha</small></h4><div class="pr-nvg" role="radiogroup" aria-label="Nível de tecnologia">${cards}</div></section>
+        <section class="pr-ws"><h4>Mão de obra</h4><div class="pr-mob"><div class="pr-seg" role="radiogroup" aria-label="Mão de obra">${mos}</div><p>${tx}</p></div></section>`;
+    };
+    // rebanho que a produção forma: base da receita; a UA só aparece quando a área sai da forragem
+    const rebHtml = () => {
+      const reb = sim && sim.rebanho, md = sim && sim.modelo;
+      if (!reb) return '';
+      const comUa = !sim.fora_do_pasto && !porTabela(sim);
+      const ix = md ? `<div class="pr-rbx">${md.indices.map(([t, v]) => `<span>${esc(t)} <b>${esc(v)}</b></span>`).join('')}</div>` : '';
+      const lin = reb.cats.map((c) => `<tr><td>${esc(c.t)}</td><td>${nf(c.q)} cab${comUa ? ' · ' + nf(c.ua, 1) + ' UA' : ''}</td></tr>`).join('');
+      return `<hr class="pr-hr"><details class="pr-rbk" data-rb ${S.rb ? 'open' : ''}><summary>${ic('boi', 18, 2)}<span><b>Rebanho que a produção forma</b><small>Base da receita: o que a produção vende sai deste rebanho</small></span><em>${nf(reb.cabecas)} cabeças</em>${ic('baixo', 18, 2.2)}</summary>
+        ${ix}<table class="pr-rbt"><tbody>${lin}<tr class="tt"><td>Total</td><td>${nf(reb.cabecas)} cab${comUa ? ' · ' + nf(reb.ua) + ' UA' : ''}</td></tr></tbody></table></details>`;
     };
     const passo2 = () => {
       const f = formOf(S.forma);
-      const md = sim && sim.modelo;
-      const reb = sim && sim.rebanho;
       const cu = sim && sim.cadastro_unidade;
-      let dica = `Na ${esc(f.t.toLowerCase())}, a produção é calculada pela quantidade de ${esc(f.units)}. Informe ${esc(f.units)}, ${esc(f.inform)}.`;
-      if (cu) dica += cu.usadas ? ` O cadastro tem ${pl(cu.total, f.unit, f.units)}; ${nf(cu.usadas)} já estão em outras produções de ${S.ano}. Livres para esta: ${nf(cu.livres)}.` : ` O cadastro de semoventes do cliente tem ${pl(cu.total, f.unit, f.units)} nos imóveis.`;
-      return `<section class="pr-cf"><header><h3><label for="pr-qn">Quantas ${esc(f.units)} na produção?</label></h3><small>${cu ? nf(cu.livres) + ' livres no cadastro' : ''}</small></header>
-        <div class="pr-q"><div class="pr-nb"><button type="button" class="pr-ib" data-menos aria-label="Menos 1">${ic('menos', 18, 2.4)}</button><input id="pr-qn" class="pr-in" inputmode="numeric" value="${S.n || ''}" data-qtd aria-label="Quantidade de ${esc(f.units)}"><button type="button" class="pr-ib" data-mais aria-label="Mais 1">${ic('mais', 18, 2.4)}</button></div><p>${dica}</p></div></section>
+      let selo = '';
+      if (cu) selo = cu.livres >= (S.n || 0) ? `<span class="pr-qok">${ic('ok', 13, 3)}${nf(cu.livres)} livres no cadastro</span>` : `<span class="pr-qok w">Faltam ${esc(pl((S.n || 0) - cu.livres, f.unit, f.units))} no cadastro</span>`;
+      const sub = cu && cu.usadas ? `${nf(cu.usadas)} já estão em outras produções de ${S.ano}.` : 'A produção inteira sai dessa quantidade.';
+      return `<section class="pr-ws"><h4><label for="pr-qn">Quantas ${esc(f.units)} na produção?</label></h4>
+        <div class="pr-q2"><div class="pr-nb"><button type="button" class="pr-ib" data-menos aria-label="Menos 1">${ic('menos', 18, 2.4)}</button><input id="pr-qn" class="pr-in" inputmode="numeric" value="${S.n || ''}" data-qtd aria-label="Quantidade de ${esc(f.units)}"><button type="button" class="pr-ib" data-mais aria-label="Mais 1">${ic('mais', 18, 2.4)}</button></div>
+        <div class="pr-qt"><b>${esc(f.inform.charAt(0).toUpperCase() + f.inform.slice(1))}</b><small>${sub}</small>${selo}</div></div></section>
         ${nivelHtml(f)}
-        ${md ? `<details class="pr-cf pr-cd"><summary><h3>Índices do rebanho</h3><small>${esc(md.breve)}</small>${ic('baixo', 18, 2.2)}</summary><div class="pr-ix">${md.indices.map(([t, v]) => `<div><small>${esc(t)}</small><b>${esc(v)}</b></div>`).join('')}</div><p class="pr-nt">${ic('info', 14, 2)}<span>Índices do modelo ${esc(md.t.toLowerCase())}. A empresa ajusta cada modelo em Configurações › Planilhas.</span></p></details>` : ''}
-        ${reb ? `<section class="pr-cf"><header><h3>Rebanho que a produção forma</h3><b>${nf(reb.cabecas)} cabeças${sim.fora_do_pasto ? '' : ' · ' + nf(reb.ua) + ' UA'}</b></header>
-          <div class="pr-cg">${reb.cats.map((c) => `<div><span><b>${esc(c.t)}</b></span><em><strong>${nf(c.q)}</strong> cab${sim.fora_do_pasto ? '' : ' · ' + nf(c.ua, 1) + ' UA'}</em></div>`).join('')}</div></section>` : ''}`;
+        ${rebHtml()}`;
     };
     const passo3 = () => {
       if (!sim) return '<p class="pr-tx">Calculando…</p>';
@@ -466,6 +473,7 @@
       m.mo.addEventListener('click', onClick);
       m.mo.addEventListener('input', onInput);
       m.mo.addEventListener('change', onChange);
+      m.mo.addEventListener('toggle', (e) => { if (e.target.matches && e.target.matches('[data-rb]')) S.rb = e.target.open; }, true);
       render();
       refresh();
     };
