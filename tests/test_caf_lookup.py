@@ -537,3 +537,20 @@ def test_save_manual_caf_pdf_blocks_wrong_client_cpf_and_accepts_masked(monkeypa
     res = cl.save_manual_caf_pdf(db, organization_id=71, cpf=VALID_CPF, pdf_bytes=b"%PDF-1.4\n%%EOF", settings=s)
     assert res["status"] == "encontrado"
     assert res["numero_ufpa"] == "BA012026.01.000555444CAF"
+
+
+def test_last_result_stays_on_screen_after_cache_expires():
+    from datetime import timedelta
+
+    db, s = _make_db(), _settings()
+
+    class FakeClient:
+        def post(self, _url, data=None):
+            return _FakeResponse(_ok_payload())
+
+    cl.consult_caf(db, organization_id=10, cpf=VALID_CPF, consent_confirmed=True, requested_by="a@b.com", client=FakeClient(), settings=s)
+    row = db.query(CafConsultation).one()
+    row.expires_at = cl._now_utc() - timedelta(days=1)  # passou o prazo do cache
+    db.commit()
+    assert cl.get_cached_caf_map(db, 10, [VALID_CPF], settings=s)[VALID_CPF]["data_validade"] == "16/07/2027"
+    assert cl.get_cached_caf(db, 10, VALID_CPF, settings=s)["status"] == "encontrado"

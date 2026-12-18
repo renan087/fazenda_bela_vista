@@ -180,12 +180,10 @@ def get_cached_cnd_map(db: Session, org_id: int | None, docs: list[str], *, sett
     clean_map = {hash_cpf(d, settings=settings): d for d in (clean_cpf(x) for x in docs) if len(d) == 11}
     if not clean_map:
         return {}
-    now = _now_utc()
     rows = db.execute(
         select(CndFederalConsultation).where(
             _org_clause(CndFederalConsultation, org_id),
             CndFederalConsultation.doc_hash.in_(list(clean_map.keys())),
-            CndFederalConsultation.expires_at > now,
         )
     ).scalars().all()
     return {clean_map[r.doc_hash]: _format_row(r, from_cache=True) for r in rows if r.doc_hash in clean_map}

@@ -313,12 +313,10 @@ def get_cached_cne_map(db: Session, org_id: int | None, docs: list[str], *, sett
     clean_map = {hash_doc(d, settings=settings): d for d in (clean_doc(x) for x in docs) if len(d) in (11, 14)}
     if not clean_map:
         return {}
-    now = _now_utc()
     rows = db.execute(
         select(IbamaCneConsultation).where(
             _org_clause(IbamaCneConsultation, org_id),
             IbamaCneConsultation.doc_hash.in_(list(clean_map.keys())),
-            IbamaCneConsultation.expires_at > now,
         )
     ).scalars().all()
     return {clean_map[r.doc_hash]: _format_row(r, from_cache=True) for r in rows if r.doc_hash in clean_map}

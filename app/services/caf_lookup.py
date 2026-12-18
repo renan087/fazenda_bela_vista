@@ -429,22 +429,20 @@ def get_cached_caf(db: Session, organization_id: int | None, cpf: Any, *, settin
     if len(digits) != 11:
         return None
     row = _find_cache_row(db, organization_id, hash_cpf(digits, settings=settings))
-    if row is None or (row.expires_at and row.expires_at <= _now_utc()):
+    if row is None:
         return None
     return _format_cached_row(row, from_cache=True)
 
 
 def get_cached_caf_map(db: Session, organization_id: int | None, cpfs: list[str], *, settings: Any | None = None) -> dict[str, dict[str, Any]]:
-    """Busca em lote no cache em banco (1 query SQL) retornando `{cpf_11_digitos: caf_dict}`."""
+    """Último resultado guardado de cada CPF (1 query SQL), mesmo passado o prazo do cache: a tela mostra a validade do documento."""
     clean_map = {hash_cpf(d, settings=settings): d for d in (clean_cpf(c) for c in cpfs) if len(d) == 11}
     if not clean_map:
         return {}
-    now = _now_utc()
     rows = db.execute(
         select(CafConsultation).where(
             _org_clause(CafConsultation, organization_id),
             CafConsultation.cpf_hash.in_(list(clean_map.keys())),
-            CafConsultation.expires_at > now,
         )
     ).scalars().all()
     return {clean_map[r.cpf_hash]: _format_cached_row(r, from_cache=True) for r in rows if r.cpf_hash in clean_map}
