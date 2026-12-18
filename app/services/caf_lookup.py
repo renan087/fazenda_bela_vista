@@ -159,6 +159,11 @@ def is_configured(settings: Any | None = None) -> bool:
     return bool(getattr(s, "infosimples_caf_enabled", False) and (getattr(s, "infosimples_api_token", None) or "").strip())
 
 
+def credit_cost(settings: Any | None = None) -> int:
+    s = settings or get_settings()
+    return max(1, int(getattr(s, "infosimples_caf_credit_cost", 1) or 1))
+
+
 def clear_status_cache() -> None:
     """Limpa o cache em memória do status do serviço mda/caf/ufpa."""
     global _STATUS_CACHE
@@ -603,13 +608,6 @@ def consult_caf(
                     out["cooldown_notice"] = f"Consulta já atualizada há menos de {cooldown_min} min; exibindo o resultado em cache."
                 return out
 
-        limit = int(getattr(s, "infosimples_caf_monthly_limit", 100) or 0)
-        if limit > 0 and monthly_billable_count(db, organization_id) >= limit:
-            raise CafLookupError(
-                f"Limite mensal de {limit} consultas pagas ao CAF atingido para esta conta.",
-                status_code=429,
-            )
-
         should_check_status = (client is None) if check_service_status is None else check_service_status
         if should_check_status:
             svc = get_caf_service_status(client=client, settings=s)
@@ -619,6 +617,24 @@ def consult_caf(
                     status_code=503,
                     retryable=True,
                 )
+
+        # Modelo de créditos, igual à certidão do IBAMA: debita antes da chamada paga e devolve se a origem não cobrar.
+        from app.services import sisgeo_credits
+
+        cost = credit_cost(s)
+        try:
+            new_balance = sisgeo_credits.consume_credits(
+                db, organization_id, cost, service="caf", reference_id=cpf_h[:16],
+                description=f"Consulta CAF ({cpf_m})", actor_email=requested_by,
+            )
+        except sisgeo_credits.InsufficientCreditsError as exc:
+            raise CafLookupError("Faltam créditos para consultar o CAF por aqui. Pelo site do MDA a consulta é gratuita.", status_code=402) from exc
+
+        def refund(why: str) -> None:
+            sisgeo_credits.refund_credits(
+                db, organization_id, cost, service="caf", reference_id=cpf_h[:16],
+                description=f"Estorno automático CAF ({why})", actor_email=requested_by,
+            )
 
         timeout_s = max(15, min(600, int(getattr(s, "infosimples_caf_timeout_s", 45) or 45)))
         token = (getattr(s, "infosimples_api_token", None) or "").strip()
@@ -640,6 +656,8 @@ def consult_caf(
                     "timeout": str(timeout_s),
                 },
             )
+            if resp.status_code in (401, 402, 403):
+                refund(f"HTTP {resp.status_code}")
             if resp.status_code in (401, 403):
                 logger.error("Infosimples CAF retornou HTTP %s (verifique INFOSIMPLES_API_TOKEN)", resp.status_code)
                 raise CafLookupError(
@@ -662,6 +680,7 @@ def consult_caf(
             raise
         except httpx.TimeoutException as exc:
             logger.warning("Timeout local ao consultar CAF (%s): %s", cpf_m, type(exc).__name__)
+            refund("tempo esgotado")
             _record_log(
                 db,
                 organization_id=organization_id,
@@ -684,6 +703,7 @@ def consult_caf(
             ) from exc
         except (httpx.HTTPError, ValueError) as exc:
             logger.warning("Erro HTTP ao consultar CAF (%s): %s", cpf_m, type(exc).__name__)
+            refund(type(exc).__name__)
             raise CafLookupError(
                 "Não foi possível conectar ao serviço de consulta do CAF agora. Tente novamente mais tarde.",
                 status_code=502,
@@ -701,6 +721,8 @@ def consult_caf(
 
         if code not in (200, 612):
             logger.info("Infosimples CAF (%s) retornou código %s (billable=%s)", cpf_m, code, billable)
+            if not billable:
+                refund(f"código {code} não cobrado")
             _record_log(
                 db,
                 organization_id=organization_id,
@@ -793,7 +815,10 @@ def consult_caf(
         )
         db.commit()
         db.refresh(cached)
-        return _format_cached_row(cached, from_cache=False)
+        out = _format_cached_row(cached, from_cache=False)
+        out["credits_charged"] = cost
+        out["credits_balance"] = new_balance
+        return out
 
 
 def save_manual_caf_pdf(

@@ -13,6 +13,7 @@ from sqlalchemy.orm import sessionmaker
 from app.db.base import Base
 from app.models.caf_consultation import CafConsultation, CafConsultationLog
 from app.services import caf_lookup as cl
+from app.services import sisgeo_credits as sc
 
 VALID_CPF = "52998224725"
 VALID_CPF_2 = "11144477735"
@@ -22,7 +23,10 @@ def _make_db():
     engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
     Base.metadata.create_all(bind=engine)
     SessionLocal = sessionmaker(bind=engine)
-    return SessionLocal()
+    db = SessionLocal()
+    for org in (1, 10, 30, 40, 50, 60, 70, 71):  # carteira com créditos; a org 20 testa a falta de créditos
+        sc.add_credits(db, org, 5, kind="compra", actor_email="admin@sisfarm.com")
+    return db
 
 
 def _settings(**overrides):
@@ -33,7 +37,7 @@ def _settings(**overrides):
         "infosimples_caf_enabled": True,
         "infosimples_caf_timeout_s": 45,
         "infosimples_caf_cache_days": 30,
-        "infosimples_caf_monthly_limit": 100,
+        "infosimples_caf_credit_cost": 1,
         "infosimples_caf_refresh_cooldown_min": 10,
     }
     defaults.update(overrides)
@@ -182,12 +186,14 @@ def test_consult_caf_caches_result_masks_cpfs_and_prevents_duplicate_billing():
     assert r3["from_cache"] is True
     assert "cooldown_notice" in r3
 
-    # Trilha de auditoria: 1 paga + 2 cache hits
+    # Trilha de auditoria: 1 paga + 2 cache hits; só a paga gasta crédito
+    assert r1["credits_charged"] == 1 and r1["credits_balance"] == 4
+    assert sc.get_balance(db, 10) == 4
     assert cl.monthly_billable_count(db, 10) == 1
     assert db.query(CafConsultationLog).count() == 3
 
 
-def test_consult_caf_caches_code_612_not_found_and_enforces_monthly_limit():
+def test_consult_caf_caches_code_612_not_found_and_charges_credits():
     db = _make_db()
     calls = 0
 
@@ -202,7 +208,8 @@ def test_consult_caf_caches_code_612_not_found_and_enforces_monthly_limit():
                 "data": [],
             })
 
-    s = _settings(infosimples_caf_monthly_limit=1)
+    s = _settings()
+    sc.add_credits(db, 20, 1, kind="compra", actor_email="admin@sisfarm.com")
     r1 = cl.consult_caf(db, organization_id=20, cpf=VALID_CPF, consent_confirmed=True, requested_by="a@b.com", client=FakeClient(), settings=s)
     assert r1["status"] == "nao_encontrado"
     assert calls == 1
@@ -212,10 +219,10 @@ def test_consult_caf_caches_code_612_not_found_and_enforces_monthly_limit():
     assert r2["from_cache"] is True
     assert calls == 1
 
-    # Segundo CPF distinto bate no limite mensal de 1 consulta paga
+    # Segundo CPF distinto: sem créditos, não chama a Infosimples
     with pytest.raises(cl.CafLookupError) as exc:
         cl.consult_caf(db, organization_id=20, cpf=VALID_CPF_2, consent_confirmed=True, requested_by="a@b.com", client=FakeClient(), settings=s)
-    assert exc.value.status_code == 429
+    assert exc.value.status_code == 402
     assert calls == 1
 
 
@@ -241,6 +248,7 @@ def test_consult_caf_handles_infosimples_errors_without_leaking_token():
         cl.consult_caf(db, organization_id=30, cpf=VALID_CPF, consent_confirmed=True, requested_by="a@b.com", client=NoBalanceClient(), settings=s)
     assert exc402.value.status_code == 503
     assert "saldo" in exc402.value.message.lower()
+    assert sc.get_balance(db, 30) == 5  # o que a origem não cobrou volta para a carteira
 
 
 def test_consult_caf_concurrent_requests_call_api_only_once():
@@ -251,6 +259,8 @@ def test_consult_caf_concurrent_requests_call_api_only_once():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(bind=engine)
     SessionLocal = sessionmaker(bind=engine)
+    with SessionLocal() as seed:
+        sc.add_credits(seed, 40, 5, kind="compra", actor_email="admin@sisfarm.com")
 
     calls = 0
     call_lock = threading.Lock()
@@ -301,10 +311,10 @@ def test_hmac_sha256_hash_defaults_and_pg_advisory_locks():
     import hashlib
     from app.core.config import Settings
 
-    # Defaults seguros: desativada por padrão e limite mensal inicial = 100
+    # Defaults seguros: desativada por padrão e 1 crédito por consulta
     s_default = Settings(_env_file=None)
     assert s_default.infosimples_caf_enabled is False
-    assert s_default.infosimples_caf_monthly_limit == 100
+    assert s_default.infosimples_caf_credit_cost == 1
     assert cl.is_configured(s_default) is False
 
     # HMAC-SHA256 com chave secreta (não é SHA-256 puro sem chave)

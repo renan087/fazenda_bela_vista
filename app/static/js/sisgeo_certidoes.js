@@ -232,15 +232,17 @@
         const gente = (u.composicao_familiar || []).map((m) => m.nome).filter(Boolean);
         const parado = !st.erro && st.fora;
         const daqui = !!dados.caf_configured;
+        const custo = Number(dados.caf_cost || 1);
+        const saldo = Number(dados.credits_balance || 0);
         const cart = (v, i2, t, p) => `<button type="button" class="ct-ec is-curto${st.via === v ? ' is-on' : ''}" aria-pressed="${st.via === v}" data-ct-via="${v}"${st.carr ? ' disabled' : ''}>${ic(i2, 22, 1.7)}<b>${t}</b><span>${p}</span></button>`;
         const fora = !!(r && r.naoPronaf);
         const salvo = leCaf(item);
         // Com CAF guardado a pergunta não aparece: desligar apagaria o documento.
         const publico = salvo && salvo.tem ? '' : `<label class="ct-ck"><span><b>É público do Pronaf?</b></span><input type="checkbox" role="switch" data-ct-publico${fora ? '' : ' checked'}${st.carr || st.guarda || st.salva ? ' disabled' : ''}></label>`;
-        const corpoVazio = () => publico + (daqui ? `<div class="ct-es">${cart('s', 'fora', 'Guardar o PDF', 'Grátis')}${cart('a', 'raio', 'Consultar por aqui', 'Automático')}</div>` : '')
+        const corpoVazio = () => publico + (daqui ? `<div class="ct-es">${cart('s', 'fora', 'Guardar o PDF', 'Grátis')}${cart('a', 'raio', 'Consultar por aqui', `${custo} ${custo === 1 ? 'crédito' : 'créditos'}`)}</div>` : '')
           + (st.via === 's' || !daqui
             ? passos('do MDA', 'O CPF já vai copiado.', 'Emita o extrato')
-            : `<div class="ct-tr">${st.erro ? aviso(...st.erro) : parado ? aviso('O serviço do governo está fora do ar', 'Não é problema no cadastro. Tente de novo daqui a pouco.') : ''}${autoriza()}</div>`);
+            : `<div class="ct-tr">${st.erro ? aviso(...st.erro) : parado ? aviso('O serviço do governo está fora do ar', 'Não é problema no cadastro. Tente de novo daqui a pouco.') : saldo < custo ? aviso('Faltam créditos para consultar por aqui', 'Pelo site do MDA a consulta é gratuita.') : ''}<div class="ct-fa">${linha('Seus créditos', String(saldo))}${saldo >= custo ? linha('Depois desta consulta', String(saldo - custo)) : ''}</div>${autoriza()}</div>`);
         return {
           t: 'Agricultura familiar', d: item.name,
           papel: ['CAF', 'Agricultura familiar', cliente, vazio('Enquadramento', 96) + vazio('Vale até', 70), r && (r.naoPronaf ? campo('Situação', 'Não é público Pronaf') + campo('Marcado em', r.dia) : r.tem ? campo('Enquadramento', r.x.enquadramento_pronaf || 'Veja no PDF') + campo('Vale até', r.x.data_validade || 'Veja no PDF') : campo('Resultado', 'Sem cadastro') + campo('Consultado em', r.dia)), r && r.ruim],
@@ -252,7 +254,7 @@
                 : linha('CPF', item.document_label, true) + linha('Consultado em', r.dia)), r.ruim))
             : corpoVazio(),
           pe: fora ? fechar : r ? `<button type="button" class="ct-b is-del" data-ct-del aria-label="Excluir o CAF">${ic('lixo', 17)}<span>Excluir</span></button>` + denovo('Trocar / Consultar') + (r.x.has_receipt ? baixar(`/sisgeo/clientes/${item.id}/caf/comprovante`, 'Baixar PDF') : fechar)
-            : fechar + (daqui && st.via === 'a' ? acao('Consultar', st.carr || !st.aut) : ''),
+            : fechar + (daqui && st.via === 'a' ? acao('Consultar', st.carr || !st.aut || saldo < custo) : ''),
         };
       },
       emb: () => {
@@ -350,7 +352,7 @@
     const motivo = (e) => {
       if (e.status === 0) return ['Sem conexão com a internet', 'Confira a internet e tente de novo.'];
       if (e.status === 401 || e.status === 403) return ['Sua sessão terminou', 'Atualize a página e entre de novo.'];
-      if (e.status === 402) return ['Faltam créditos para emitir por aqui', 'Pelo site do IBAMA a emissão é gratuita.'];
+      if (e.status === 402) return st.k === 'caf' ? ['Faltam créditos para consultar por aqui', 'Pelo site do MDA a consulta é gratuita.'] : ['Faltam créditos para emitir por aqui', 'Pelo site do IBAMA a emissão é gratuita.'];
       if (e.status === 422) return [`Confira o ${docNome} do cliente`, 'O número cadastrado não foi aceito na consulta.'];
       if (e.status === 429) return /limite mensal/i.test(e.message) ? ['Limite de consultas do mês', 'A contagem recomeça no dia 1º.'] : ['Muitas consultas seguidas', 'Espere alguns minutos e tente de novo.'];
       if (st.k === 'ccir') return e.status === 422 ? ['Confira os dados do imóvel', e.message || 'O INCRA não aceitou os dados.'] : e.status === 402 ? ['Faltam créditos para emitir por aqui', 'Pelo site do INCRA a emissão é gratuita.'] : ['O INCRA não respondeu', `${e.status === 503 || /devolvido|estornado/i.test(e.message) ? 'Nenhum crédito foi usado. ' : ''}Tente de novo ou emita pelo site.`];
@@ -377,7 +379,7 @@
           if (novo) item.ccir_doc = novo;
           if (typeof sb === 'number') dados.credits_balance = sb;
           if (!novo && resto.pago) ctx.avisa('O INCRA não mandou o PDF desta vez. Tente de novo ou emita pelo site.', true);
-        } else if (k === 'caf') item.caf = d;
+        } else if (k === 'caf') { item.caf = d; if (typeof d.credits_balance === 'number') dados.credits_balance = d.credits_balance; }
         else if (k === 'emb') vistos[item.id] = d;
         else if (k === 'cnd_cpf') { item.cnd_cpf = d; if (typeof d.credits_balance === 'number') dados.credits_balance = d.credits_balance; }
         else { item.ibama_cne = d; if (typeof d.credits_balance === 'number') dados.credits_balance = d.credits_balance; }
@@ -591,6 +593,7 @@
         const v = $('[data-ct-vai]');
         if (v) v.disabled = !st.aut
           || (st.k === 'cne' && Number(dados.credits_balance || 0) < Number(dados.ibama_cne_cost || 1))
+          || (st.k === 'caf' && Number(dados.credits_balance || 0) < Number(dados.caf_cost || 1))
           || (st.k === 'ccir' && (!item.ccir_number || Number(dados.credits_balance || 0) < Number(dados.ccir_cost || 1)))
           || (st.k === 'cnd_cpf' && (!st.nasc || Number(dados.credits_balance || 0) < Number(dados.cnd_cpf_cost || 1)));
       } else if (e.target.matches('[data-ct-nasc]')) {

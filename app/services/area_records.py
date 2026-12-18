@@ -636,6 +636,7 @@ def reports_overview(db: Session, org_id: int | None) -> dict:
         if p_docs.get("cnd_itr"):
             prop_item["cnd_itr_doc"] = p_docs["cnd_itr"]
     data["caf_configured"] = caf_lookup.is_configured()
+    data["caf_cost"] = caf_lookup.credit_cost()
     data["ccir_configured"] = ccir_lookup.is_configured()
     data["ccir_cost"] = ccir_lookup.credit_cost()
     data["ibama_cne_configured"] = ibama_cne_lookup.is_cne_configured()
