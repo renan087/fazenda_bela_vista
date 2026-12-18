@@ -12,8 +12,12 @@ Decisão de 12/12/2026: encerrar a fase experimental e liberar o SiSGeo aos clie
 5. Nada muda no mapa sem o usuário marcar e confirmar: manchas pequenas e bordas também viram itens marcáveis (`_fine_suggestions`), e dúvida não
    muda nada. Todo resultado é apresentado como estimativa.
 
-O laudo em PDF é montado no servidor Web, um por vez (`_SISGEO_REPORT_SLOT`), porque cada um usa cerca de 200 MB. Os demais pedidos esperam até
-40 segundos e depois recebem um aviso para tentar de novo. A trava vale por processo: hoje o site roda com um só.
+O laudo em PDF entra numa fila (`app/services/area_report_jobs.py`, tabela `area_report_jobs`): o pedido responde na hora com a posição e o
+tempo estimado, e a fila monta um laudo por vez (`SISGEO_LAUDO_PARALELOS`, padrão 1) em outro processo (`python -m sisgeo_worker.laudo`), sem
+banco nem segredos, que sai ao terminar e devolve a memória (~55 MB por laudo). O número é reservado ao começar a montar; o processo que cai tem
+uma nova tentativa sozinha, depois a tela oferece "Tentar de novo" com os mesmos dados e o mesmo número. Cancelar só vale antes de começar. Os
+dados e o PDF do pedido somem um dia depois; o laudo salvo continua em Laudos. O Render Workflows para pedidos grandes ainda não está ligado:
+ele aceita só 4 MB por tarefa, então os dados teriam de ir antes para o armazenamento de arquivos.
 
 | Parte | Fonte | Licença | Precisa do Earth Engine? |
 |---|---|---|---|

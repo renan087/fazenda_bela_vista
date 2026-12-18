@@ -40,6 +40,7 @@ from app.models.infosimples_test import InfosimplesTestDoc
 from app.models.sisgeo_credits import SisgeoCreditLedger, SisgeoCreditWallet
 from app.models.sisgeo_analysis import SisgeoAnalysisPart
 from app.models.sisgeo_job import SisgeoJob
+from app.models.area_report_job import AreaReportJob
 from app.models.sisgeo_release import SisgeoRelease
 from app.models.finance_account import FinanceAccount
 from app.models.finance_credit_card import FinanceCreditCard

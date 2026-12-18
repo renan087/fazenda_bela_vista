@@ -1076,8 +1076,15 @@ def _qr(url: str) -> Image.Image:
 
 def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, Any], relevo: dict[str, Any] | None,
               geometry: Any, logo: Image.Image | None = None, fetcher: TileFetcher | None = None,
-              restricoes: dict[str, Any] | None = None, benfeitorias: dict[str, Any] | None = None) -> bytes:
-    """meta: number, code, issued (dd/mm/aaaa), issued_long, month_label, verify_url."""
+              restricoes: dict[str, Any] | None = None, benfeitorias: dict[str, Any] | None = None,
+              progress: Callable[[str, int], None] | None = None) -> bytes:
+    """meta: number, code, issued (dd/mm/aaaa), issued_long, month_label, verify_url. progress(etapa, %) acompanha a montagem."""
+
+    def advance(stage: str, percent: int) -> None:
+        if progress is not None:
+            progress(stage, percent)
+
+    advance("Preparando os dados", 5)
     _register_fonts()
     geometry = area_analysis.normalize_geometry(geometry)
     s = summary
@@ -1095,6 +1102,7 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
     dpi = 2.4  # px de imagem por px de desenho
 
     # ------------------------------------------------------------- 01 capa
+    advance("Juntando as imagens de satélite", 15)
     draw_map(p, geometry, 0, 0, PAGE_W, PAGE_H, fit=(0.14, 0.09, 0.86, 0.52), fetcher=fetcher, line=3.4 / 1.6, halo=2.4 / 1.6, res=1.6)
     _draw_cover_shade(p)
     if logo is not None:
@@ -1178,6 +1186,7 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
                8, 400, FAINT)
     _bottom(p, meta, n, total)
     c.showPage()
+    advance("Desenhando os mapas", 45)
 
     # ------------------------------------------------------------- 03 uso do solo
     n += 1
@@ -1260,6 +1269,7 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
     p.para(MARGIN + half + 24, ny + 9, note, half, 8.5, 400, FAINT, leading=12.5)
     _bottom(p, meta, n, total)
     c.showPage()
+    advance("Montando as páginas", 70)
 
     section_no = 3
     # ------------------------------------------------------------- 04 relevo
@@ -1497,6 +1507,7 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
            PAGE_W - 2 * MARGIN - 122, 8.5, 400, FAINT, leading=12)
     _bottom(p, meta, n, total)
     c.showPage()
+    advance("Conferindo o PDF", 94)
     c.save()
     pdf = buffer.getvalue()
     del c, p, buffer

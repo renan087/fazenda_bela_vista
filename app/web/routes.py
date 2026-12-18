@@ -26361,9 +26361,7 @@ def _sisgeo_limits(db: Session, user: User) -> dict[str, int]:
 
 
 _SISGEO_WEB_ENGINE = threading.BoundedSemaphore(1)  # motor reserva no servidor Web: um por vez, para não travar o sistema
-_SISGEO_REPORT_SLOT = threading.BoundedSemaphore(1)  # laudo em PDF: um por vez, porque cada um passa de 200 MB de memória
 _SISGEO_REPORT_MAX_BYTES = 40 * 1024 * 1024  # dados do laudo (com as imagens do mapa) aceitos num pedido
-_SISGEO_REPORT_WAIT = 40.0  # segundos que um pedido de laudo espera a vez antes de avisar o usuário
 
 
 def _require_sisgeo(request: Request, user: User) -> RedirectResponse | None:
@@ -26972,7 +26970,7 @@ async def area_analysis_report(
 
 
 async def _area_report_run(request: Request, csrf_token: str, dados: str, db: Session, user: User) -> Response:
-    """Confere, espera a vez e gera o laudo com os dados já lidos do formulário."""
+    """Confere os dados lidos do formulário e põe o laudo na fila (area_report_jobs). A tela acompanha pelo pedido."""
     validate_csrf(request, csrf_token)
     denied = _area_analysis_denied(user)
     if denied:
@@ -26986,17 +26984,81 @@ async def _area_report_run(request: Request, csrf_token: str, dados: str, db: Se
     except (ValueError, area_report.AreaReportError) as exc:
         message = str(exc) if isinstance(exc, area_report.AreaReportError) else "Não consegui ler os dados do laudo. Refaça a análise."
         return JSONResponse({"ok": False, "message": message}, status_code=422)
-    # Espera a vez sem prender uma thread; a vez cobre também o número do laudo, para dois pedidos não saírem com o mesmo.
-    deadline = monotonic_time.monotonic() + _SISGEO_REPORT_WAIT
-    while not _SISGEO_REPORT_SLOT.acquire(blocking=False):
-        if monotonic_time.monotonic() >= deadline:
-            return JSONResponse({"ok": False, "message": "Há outros laudos sendo gerados agora. Espere um minuto e tente de novo; sua análise continua aqui."},
-                                status_code=503, headers={"Retry-After": "60"})
-        await asyncio.sleep(0.25)
+    from app.services import area_report_jobs
+
     try:
-        return await _area_report_response(db, user, payload, summary)
-    finally:
-        _SISGEO_REPORT_SLOT.release()
+        job = await run_in_threadpool(area_report_jobs.enqueue, db, user_id=user.id, organization_id=user.organization_id,
+                                      user_email=user.email or "", payload=payload, property_name=summary.get("imovel") or "")
+    except area_report_jobs.ReportQueueError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=429)
+    return JSONResponse({"ok": True, "pedido": area_report_jobs.status(db, job)}, status_code=202)
+
+
+def _area_report_job(db: Session, user: User, job_id: str, *, with_pdf: bool = False):
+    from app.services import area_report_jobs
+
+    return area_report_jobs.get_for_user(db, (job_id or "")[:32], user.id, with_pdf=with_pdf)
+
+
+_LAUDO_NOT_FOUND = "Não achei este pedido de laudo. Peça o laudo de novo."
+
+
+@router.get("/sisgeo/laudo/pedido/{job_id}")
+def area_analysis_report_status(job_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """A tela pergunta a cada poucos segundos: posição na fila, tempo estimado, etapa da montagem ou laudo pronto."""
+    from app.services import area_report_jobs
+
+    if denied := _area_analysis_denied(user):
+        return denied
+    job = _area_report_job(db, user, job_id)
+    if job is None:
+        return JSONResponse({"ok": False, "message": _LAUDO_NOT_FOUND}, status_code=404)
+    return JSONResponse({"ok": True, "pedido": area_report_jobs.status(db, job)}, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/sisgeo/laudo/pedido/{job_id}/pdf")
+def area_analysis_report_download(job_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    from app.services import area_report_jobs
+
+    if denied := _area_analysis_denied(user):
+        return denied
+    job = _area_report_job(db, user, job_id, with_pdf=True)
+    if job is None or job.status != area_report_jobs.DONE or not job.pdf:
+        return JSONResponse({"ok": False, "message": "O PDF deste laudo não está mais aqui. Abra-o em Laudos do cliente."}, status_code=404)
+    headers = {"Content-Disposition": f'attachment; filename="{job.file_name or "laudo.pdf"}"', "X-Laudo": job.number or "",
+               "Cache-Control": "no-store"}
+    if job.saved_id:
+        headers["X-Laudo-Salvo"] = str(job.saved_id)
+    if job.property_id:
+        headers["X-Imovel"] = str(job.property_id)
+    return Response(job.pdf, media_type="application/pdf", headers=headers)
+
+
+@router.post("/sisgeo/laudo/pedido/{job_id}/cancelar")
+def area_analysis_report_cancel(job_id: str, request: Request, csrf_token: str = Form(""), db: Session = Depends(get_db),
+                                user: User = Depends(get_current_user_web)):
+    from app.services import area_report_jobs
+
+    validate_csrf(request, csrf_token)
+    if denied := _area_analysis_denied(user):
+        return denied
+    if not area_report_jobs.cancel(db, (job_id or "")[:32], user.id):
+        return JSONResponse({"ok": False, "message": "O laudo já começou a ser montado e não dá mais para cancelar."}, status_code=409)
+    return JSONResponse({"ok": True})
+
+
+@router.post("/sisgeo/laudo/pedido/{job_id}/tentar")
+def area_analysis_report_retry(job_id: str, request: Request, csrf_token: str = Form(""), db: Session = Depends(get_db),
+                               user: User = Depends(get_current_user_web)):
+    from app.services import area_report_jobs
+
+    validate_csrf(request, csrf_token)
+    if denied := _area_analysis_denied(user):
+        return denied
+    if not area_report_jobs.retry(db, (job_id or "")[:32], user.id):
+        return JSONResponse({"ok": False, "message": "Não deu para tentar de novo este pedido. Peça o laudo outra vez."}, status_code=409)
+    job = _area_report_job(db, user, job_id)
+    return JSONResponse({"ok": True, "pedido": area_report_jobs.status(db, job)})
 
 
 def _report_incra(db: Session, user: User, payload: dict) -> dict | None:
@@ -27013,57 +27075,6 @@ def _report_incra(db: Session, user: User, payload: dict) -> dict | None:
     except Exception:
         logger.exception("Falha no registro do INCRA para o laudo")
         return {"available": False}
-
-
-async def _area_report_response(db: Session, user: User, payload: dict, summary: dict) -> Response:
-    """Numera, monta, guarda (se pedido) e devolve o PDF do laudo. Chamar só com a vez de _SISGEO_REPORT_SLOT."""
-    from zoneinfo import ZoneInfo
-
-    from app.models.area_report import AreaReport
-
-    now = datetime.now(ZoneInfo("America/Sao_Paulo"))
-    sequence = (db.query(func.max(AreaReport.sequence)).filter(AreaReport.year == now.year).scalar() or 0) + 1
-    code = area_report.new_code()
-    while db.query(AreaReport.id).filter(AreaReport.code == code).first():
-        code = area_report.new_code()
-    # A página pública de verificação lê este resumo: o CPF e os registros do cadastro ficam só no PDF.
-    stored = {k: v for k, v in summary.items() if k not in ("observacoes", "cadastro", "incra")}
-    report = AreaReport(year=now.year, sequence=sequence, code=code, created_by=user.email or "", summary=stored)
-    meta = {
-        "number": f"{now.year}-{sequence:04d}", "code": code, "issued": now.strftime("%d/%m/%Y"),
-        "issued_long": area_report.date_long(now), "month_label": f"{area_report.MONTHS[now.month - 1].capitalize()} de {now.year}",
-        "verify_url": f"{app_public_base()}/laudo/{code}",
-    }
-    form = payload.get("form") or {}
-    try:
-        pdf = await run_in_threadpool(
-            area_report.build_pdf, summary, meta,
-            uso=payload.get("uso") or {}, relevo=payload.get("relevo") if summary["relevo"] else None,
-            restricoes=payload.get("restricoes") if summary["restricoes"] else None,
-            benfeitorias=payload.get("benfeitorias") if summary["benfeitorias"] else None,
-            geometry=(payload.get("perimeter") or {}).get("geometry"), logo=area_report.decode_logo(form.get("logo")),
-        )
-    except Exception:
-        logger.exception("Falha ao gerar o laudo da análise de área")
-        return JSONResponse({"ok": False, "message": "Não consegui montar o laudo agora. Tente de novo em alguns minutos."}, status_code=502)
-    db.add(report)
-    db.flush()
-    name = f"laudo-{meta['number']}-{area_report.file_slug(summary['imovel'])}.pdf"
-    headers = {"Content-Disposition": f'attachment; filename="{name}"', "X-Laudo": meta["number"]}
-    if form.get("salvar"):
-        from app.services import area_records
-
-        try:
-            saved = area_records.store_report(db, _area_scope(user), report_id=report.id, number=meta["number"], summary=summary, form=form,
-                                              perimeter=payload.get("perimeter") or {}, pdf=pdf, file_name=name, user_email=user.email or "")
-            headers["X-Laudo-Salvo"] = str(saved.id)
-            if saved.property_id:
-                headers["X-Imovel"] = str(saved.property_id)
-        except area_records.AreaRecordError as exc:
-            db.rollback()
-            return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
-    db.commit()
-    return Response(pdf, media_type="application/pdf", headers=headers)
 
 
 def _sisgeo_painel_data(db: Session, scope) -> dict:
@@ -28790,7 +28801,7 @@ def area_livestock_import(request: Request, client_id: int, csrf_token: str = Fo
     holder = {}
 
     def run():
-        holder["n"] = imp.import_herd(db, _area_scope(user), client_id, live.parse_payload(dados), user.email or "")
+        holder["n"] = imp.import_herd(db, _area_scope(user), client_id, live.parse_payload(dados), _sisgeo_email(user))
 
     reply = _area_livestock_reply(db, user, client_id, run, "Animais trazidos do SiSFarm.")
     if reply.status_code == 200:

@@ -249,8 +249,32 @@ def area_app(monkeypatch):
         return {"csrf_token": ensure_csrf_token(request)}
 
     with LocalTestClient(app, follow_redirects=False) as client:
+        client.sessions = sessions
         yield client
     engine.dispose()
+
+
+def _inline_runner(source, target, stage, timeout):
+    """Monta o laudo neste processo (os testes trocam o satélite por um falso, o que não passaria para outro processo)."""
+    from sisgeo_worker import laudo
+
+    try:
+        return laudo.main([str(source), str(target), str(stage)])
+    except Exception:
+        return 1
+
+
+def _laudo(client, **kwargs):
+    """Pede o laudo como a tela: entra na fila, a fila monta e a tela baixa o PDF. Pedido recusado volta como veio."""
+    from app.services import area_report_jobs
+
+    res = client.post("/sisgeo/laudo", **kwargs)
+    if res.status_code != 202:
+        return res
+    area_report_jobs.tick(client.sessions, runner=_inline_runner)
+    job = res.json()["pedido"]["id"]
+    done = client.get(f"/sisgeo/laudo/pedido/{job}/pdf")
+    return done if done.status_code == 200 else client.get(f"/sisgeo/laudo/pedido/{job}")
 
 
 def test_page_and_api_are_only_for_the_super_admin_while_in_test(area_app):
@@ -642,17 +666,17 @@ def test_report_summary_and_pdf_with_and_without_relief():
 def test_report_route_numbers_reports_and_public_page_verifies(area_app, monkeypatch):
     monkeypatch.setattr(ar, "esri_fetcher", lambda z, tiles: {})
     csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
-    assert area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": "{}"}).status_code == 403
+    assert _laudo(area_app, data={"csrf_token": csrf, "dados": "{}"}).status_code == 403
 
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
-    first = area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload())})
+    first = _laudo(area_app, data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload())})
     assert first.status_code == 200 and first.content.startswith(b"%PDF")
     year = first.headers["x-laudo"].split("-")[0]
     assert first.headers["x-laudo"] == f"{year}-0001" and "fazenda-teste.pdf" in first.headers["content-disposition"]
-    second = area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload(relevo=False))})
+    second = _laudo(area_app, data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload(relevo=False))})
     assert second.headers["x-laudo"] == f"{year}-0002"
 
-    missing = area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload(imovel=""))})
+    missing = _laudo(area_app, data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload(imovel=""))})
     assert missing.status_code == 422 and "nome do imóvel" in missing.json()["message"]
 
     from app.models.area_report import AreaReport
@@ -671,7 +695,7 @@ def test_report_route_accepts_big_multipart_payload_like_the_browser(area_app, m
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
     payload = _laudo_payload()
     payload["uso"]["revisao_source"] = "x" * 1_500_000  # imagens grandes de uma área maior
-    res = area_app.post("/sisgeo/laudo", files={"csrf_token": (None, csrf), "dados": (None, json.dumps(payload))})
+    res = _laudo(area_app, files={"csrf_token": (None, csrf), "dados": (None, json.dumps(payload))})
     assert res.status_code == 200 and res.content.startswith(b"%PDF")
 
 
@@ -1570,7 +1594,7 @@ def test_report_shows_only_the_registry_data_left_on(area_app, monkeypatch):
 
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
     payload["form"].update({"cadastro": on, "salvar": True, "cadastrar_imovel": True, "dados_imovel": {"ccir_number": "000.1", "legal_reserve_ha": 37.3, "notes": "x"}})
-    assert area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(payload)}).status_code == 200
+    assert _laudo(area_app, data={"csrf_token": csrf, "dados": json.dumps(payload)}).status_code == 200
     db = next(area_app.app.dependency_overrides[get_db]())
     assert "cadastro" not in db.query(AreaReport).one().summary
     page = area_app.get("/sisgeo/imoveis").text
@@ -1578,47 +1602,95 @@ def test_report_shows_only_the_registry_data_left_on(area_app, monkeypatch):
     assert prop["ccir_number"] == "0001" and prop["legal_reserve_ha"] == 37.3 and prop["notes"] == ""
 
 
-def test_reports_are_built_one_at_a_time(monkeypatch):
-    import asyncio
+def test_report_waits_in_the_queue_and_is_built_one_at_a_time(area_app, monkeypatch):
+    """O pedido responde na hora com a posição; a fila monta um laudo por vez, em ordem, e a tela acompanha."""
+    from app.services import area_report_jobs as rj
 
-    running, peak, done = 0, 0, []
-
-    async def fake_build(db, user, payload, summary):
-        nonlocal running, peak
-        running += 1
-        peak = max(peak, running)
-        await asyncio.sleep(0.05)
-        running -= 1
-        done.append(payload["n"])
-        return payload["n"]
-
-    monkeypatch.setattr(routes, "validate_csrf", lambda *a: None)
-    monkeypatch.setattr(routes, "_area_analysis_denied", lambda user: None)
-    monkeypatch.setattr(routes, "_area_report_response", fake_build)
-
-    async def three():
-        return await asyncio.gather(*(routes._area_report_run(None, "x", json.dumps({**_laudo_payload(), "n": n}), None, None) for n in range(3)))
-
-    assert asyncio.run(three()) == [0, 1, 2]
-    assert peak == 1 and sorted(done) == [0, 1, 2]
-
-
-def test_report_queue_warns_when_busy_and_frees_the_slot_after_a_failure(area_app, monkeypatch):
     monkeypatch.setattr(ar, "esri_fetcher", lambda z, tiles: {})
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
     data = {"csrf_token": csrf, "dados": json.dumps(_laudo_payload())}
-    monkeypatch.setattr(routes, "_SISGEO_REPORT_WAIT", 0.3)
-    assert routes._SISGEO_REPORT_SLOT.acquire(blocking=False)
-    try:
-        busy = area_app.post("/sisgeo/laudo", data=data)
-    finally:
-        routes._SISGEO_REPORT_SLOT.release()
-    assert busy.status_code == 503 and "outros laudos" in busy.json()["message"]
+    asked = [area_app.post("/sisgeo/laudo", data=data) for _ in range(3)]
+    assert all(r.status_code == 202 for r in asked)
+    jobs = [r.json()["pedido"] for r in asked]
+    assert [j["posicao"] for j in jobs] == [1, 2, 3] and jobs[2]["estimativa_s"] > jobs[0]["estimativa_s"]
+    assert jobs[0]["status"] == "na_fila" and jobs[0]["imovel"] == "Fazenda Teste"
+    limit = area_app.post("/sisgeo/laudo", data=data)
+    assert limit.status_code == 429 and "fila" in limit.json()["message"]
 
-    with monkeypatch.context() as broken:
-        broken.setattr(ar, "build_pdf", lambda *a, **k: 1 / 0)
-        assert area_app.post("/sisgeo/laudo", data=data).status_code == 502
-    assert area_app.post("/sisgeo/laudo", data=data).status_code == 200
+    running, peak, order = 0, 0, []
+
+    def runner(source, target, stage, timeout):
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        order.append(json.loads(source.read_text())["meta"]["number"])
+        try:
+            return _inline_runner(source, target, stage, timeout)
+        finally:
+            running -= 1
+
+    assert rj.tick(area_app.sessions, runner=runner) == 3
+    year = order[0].split("-")[0]
+    assert peak == 1 and order == [f"{year}-0001", f"{year}-0002", f"{year}-0003"]
+    status = area_app.get(f"/sisgeo/laudo/pedido/{jobs[1]['id']}").json()["pedido"]
+    assert status["status"] == "pronto" and status["numero"] == f"{year}-0002" and status["progresso"] == 100
+    pdf = area_app.get(f"/sisgeo/laudo/pedido/{jobs[1]['id']}/pdf")
+    assert pdf.content.startswith(b"%PDF") and pdf.headers["x-laudo"] == f"{year}-0002"
+
+    # pedido de outra pessoa não aparece
+    other = area_app.post("/test-session", params={"email": OTHER}).json()
+    assert area_app.get(f"/sisgeo/laudo/pedido/{jobs[1]['id']}").status_code in (403, 404)
+
+
+def test_report_failure_keeps_the_data_and_retry_uses_the_same_number(area_app, monkeypatch):
+    from app.models.area_report_job import AreaReportJob
+    from app.services import area_report_jobs as rj
+
+    monkeypatch.setattr(ar, "esri_fetcher", lambda z, tiles: {})
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    job = area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload())}).json()["pedido"]["id"]
+    rj.tick(area_app.sessions, runner=lambda *a: 1)  # o processo cai duas vezes: uma nova tentativa sozinha, depois erro
+    failed = area_app.get(f"/sisgeo/laudo/pedido/{job}").json()["pedido"]
+    assert failed["status"] == "erro" and failed["pode_tentar"] and "tentar de novo" in failed["mensagem"]
+    number = failed["numero"]
+    assert area_app.get(f"/sisgeo/laudo/pedido/{job}/pdf").status_code == 404
+    assert area_app.post(f"/sisgeo/laudo/pedido/{job}/cancelar", data={"csrf_token": csrf}).status_code == 409
+
+    again = area_app.post(f"/sisgeo/laudo/pedido/{job}/tentar", data={"csrf_token": csrf}).json()
+    assert again["ok"] and again["pedido"]["status"] == "na_fila"
+    rj.tick(area_app.sessions, runner=_inline_runner)
+    done = area_app.get(f"/sisgeo/laudo/pedido/{job}").json()["pedido"]
+    assert done["status"] == "pronto" and done["numero"] == number
+    with area_app.sessions() as db:
+        row = db.get(AreaReportJob, job)
+        assert row.payload is None and row.elapsed_s is not None  # os dados saem quando o laudo fica pronto
+
+
+def test_report_can_be_canceled_only_before_it_starts(area_app, monkeypatch):
+    from app.services import area_report_jobs as rj
+
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    job = area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload())}).json()["pedido"]["id"]
+    assert area_app.post(f"/sisgeo/laudo/pedido/{job}/cancelar", data={"csrf_token": "x"}).status_code == 403
+    assert area_app.post(f"/sisgeo/laudo/pedido/{job}/cancelar", data={"csrf_token": csrf}).json()["ok"]
+    assert area_app.get(f"/sisgeo/laudo/pedido/{job}").json()["pedido"]["status"] == "cancelado"
+    assert rj.tick(area_app.sessions, runner=lambda *a: 1 / 0) == 0  # nada para montar
+
+
+def test_stuck_report_returns_to_the_queue_after_a_restart(area_app):
+    from datetime import datetime, timedelta, timezone
+
+    from app.models.area_report_job import AreaReportJob
+    from app.services import area_report_jobs as rj
+
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    job = area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload())}).json()["pedido"]["id"]
+    assert rj.claim_next(area_app.sessions) == job
+    with area_app.sessions() as db:
+        db.get(AreaReportJob, job).deadline_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+        db.commit()
+    rj.recover(area_app.sessions)
+    assert area_app.get(f"/sisgeo/laudo/pedido/{job}").json()["pedido"]["status"] == "na_fila"
 
 
 def test_report_is_saved_by_farm_and_client_and_reopens(area_app, monkeypatch):
@@ -1626,18 +1698,18 @@ def test_report_is_saved_by_farm_and_client_and_reopens(area_app, monkeypatch):
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
     cid = area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": "Ana Souza"}).json()["id"]
 
-    plain = area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload())})
+    plain = _laudo(area_app, data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload())})
     assert plain.status_code == 200 and "x-laudo-salvo" not in plain.headers
 
     payload = _laudo_payload()
     payload["form"].update({"salvar": True, "cliente_id": str(cid), "cadastrar_imovel": True})
-    kept = area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(payload)})
+    kept = _laudo(area_app, data={"csrf_token": csrf, "dados": json.dumps(payload)})
     assert kept.status_code == 200 and kept.headers["x-laudo-salvo"] and kept.headers["x-imovel"]
     rid, pid = kept.headers["x-laudo-salvo"], kept.headers["x-imovel"]
 
     again = _laudo_payload(relevo=False)
     again["form"].update({"salvar": True, "imovel_id": pid})
-    second = area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(again)})
+    second = _laudo(area_app, data={"csrf_token": csrf, "dados": json.dumps(again)})
     assert second.headers.get("x-imovel") == pid  # mesmo imóvel, sem cadastrar outro
 
     page = area_app.get("/sisgeo/laudos")
@@ -2405,9 +2477,9 @@ def test_report_route_takes_the_incra_registry_from_the_server(area_app, monkeyp
     monkeypatch.setattr(sigef_lookup, "lookup_sigef", lambda geometry: _incra({"nome_area": "FAZENDA SÃO LUIZ", "sobreposicao_ha": 99.9, "sobreposicao_pct": 99.9}))
     payload = _laudo_payload(relevo=False)
     payload["incra"] = _incra({"nome_area": "INVENTADA", "sobreposicao_ha": 99.9, "sobreposicao_pct": 99.9})
-    assert len(_pages(area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(payload)}).content)) == 4  # desligado
+    assert len(_pages(_laudo(area_app, data={"csrf_token": csrf, "dados": json.dumps(payload)}).content)) == 4  # desligado
     payload["form"]["incluir_incra"] = True
-    text = " ".join(_pages(area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(payload)}).content))
+    text = " ".join(_pages(_laudo(area_app, data={"csrf_token": csrf, "dados": json.dumps(payload)}).content))
     assert "Fazenda São Luiz" in text and "inventada" not in text.lower()
 
 

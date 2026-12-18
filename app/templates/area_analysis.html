@@ -580,6 +580,38 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
  .aa-mg.is-out{pointer-events:none;animation:aa-mg-unveil .25s .13s ease-in forwards}.aa-mg.is-out .aa-mg-box{animation:aa-mg-out .38s cubic-bezier(.7,-.1,.8,.1) forwards}
 }
 @media (prefers-reduced-motion:reduce){.aa-mg-beam{display:none}}
+/* laudo em fila (lf-) */
+.lf-body{display:flex;flex-direction:column;gap:16px}
+.lf-st{border-radius:16px;border:1px solid #E3E8E2;background:#F6F8F5;padding:18px;display:flex;flex-direction:column;gap:14px}
+.lf-st.is-ok{background:#E6F4E2;border-color:#CFE6C8}.lf-st.is-err{background:#FDECEA;border-color:#F5CFCA}
+.lf-hd{display:flex;gap:12px;align-items:flex-start}.lf-hd b{display:block;font-size:16px;line-height:1.3;color:#16201A}.lf-hd p{margin:2px 0 0;font-size:13.5px;color:#3E4A43}
+.lf-ic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none;background:#fff;color:#446A36}
+.lf-ic.is-ok{background:#1F7A3A;color:#fff}.lf-ic.is-err{background:#B42318;color:#fff}
+.lf-pos{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}.lf-pos strong{font-size:40px;line-height:1;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:#16201A}.lf-pos>span{font-size:14px;color:#3E4A43}
+.lf-bar{height:8px;border-radius:99px;background:#DDE3DA;overflow:hidden}.lf-bar i{display:block;height:100%;border-radius:99px;background:#446A36;transition:width .4s ease}
+.lf-steps{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
+.lf-steps li{display:flex;gap:12px;align-items:center;min-height:40px;font-size:13.5px;color:#5B6660}
+.lf-steps li i{width:24px;height:24px;border-radius:99px;display:grid;place-items:center;background:#fff;border:1.5px solid #C9D2C6;font-style:normal;font-size:12px;font-weight:700;flex:none;color:#5B6660;transition:background-color .2s,border-color .2s,box-shadow .2s}
+.lf-steps li.on{color:#16201A;font-weight:600}.lf-steps li.on i{border-color:#446A36;color:#446A36;box-shadow:0 0 0 4px #DDE9D6}
+.lf-steps li.done{color:#16201A}.lf-steps li.done i{background:#446A36;border-color:#446A36;color:#fff}
+.lf-note{display:flex;gap:10px;align-items:flex-start;margin:0;font-size:13px;color:#3E4A43;background:#E8F1FB;border-radius:12px;padding:12px 14px}.lf-note svg{color:#1F5FA8;flex:none;margin-top:1px}
+.lf-foot{justify-content:space-between}
+.lf-link{background:none;border:0;padding:0 4px;min-height:44px;color:#446A36;font:600 13.5px Inter,system-ui,sans-serif;cursor:pointer}.lf-link:hover{text-decoration:underline}.lf-link:disabled{opacity:.5;cursor:default}
+.lf-chip{position:fixed;right:24px;bottom:24px;z-index:1150;width:min(500px,calc(100vw - 24px));box-sizing:border-box;background:#fff;border:1px solid #E3E8E2;border-radius:16px;box-shadow:0 12px 32px rgba(15,21,19,.22);padding:14px 14px 14px 16px;display:flex;gap:12px;align-items:center;font-family:Inter,system-ui,sans-serif}
+.lf-chip[hidden],.lf-chip [hidden]{display:none!important}
+.lf-chip.is-ok{border-color:#CFE6C8}.lf-chip.is-err{border-color:#F5CFCA}
+.lf-tx{flex:1;min-width:0}.lf-tx b{display:block;font-size:14px;color:#16201A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lf-tx small{display:block;font-size:12.5px;color:#5B6660;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lf-chip-b{height:40px;padding:0 12px;flex:none}.lf-chip .aa-btn{box-shadow:none;border-color:#E3E8E2;background:#fff;color:#16201A}.lf-chip .aa-btn.is-primary{background:#446A36;border-color:#446A36;color:#fff}.lf-chip .aa-btn.is-primary:hover{background:#3A5C2E}.lf-chip-x{margin:0}
+.lf-ring{width:40px;height:40px;flex:none;position:relative;display:grid;place-items:center;font-size:11px;font-weight:700;color:#446A36;font-variant-numeric:tabular-nums}.lf-ring svg{position:absolute;inset:0}.lf-ring circle{transition:stroke-dasharray .4s ease}
+.lf-toast{position:fixed;left:50%;bottom:112px;z-index:1160;transform:translateX(-50%);display:flex;align-items:center;gap:8px;max-width:calc(100vw - 32px);box-sizing:border-box;padding:12px 16px;border-radius:12px;background:#16201A;color:#fff;font:13.5px Inter,system-ui,sans-serif}
+.lf-toast[hidden]{display:none}
+@keyframes lf-sobe{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes lf-fundo{from{opacity:0}to{opacity:1}}
+@keyframes lf-gira{to{transform:rotate(360deg)}}
+.lf-spin{animation:lf-gira 1.1s linear infinite;transform-origin:50% 50%}
+.lf-st,.lf-chip{animation:lf-sobe .25s ease-out}.lf-toast{animation:lf-fundo .25s ease-out}
+@media (max-width:639px){.lf-chip{left:12px;right:12px;bottom:16px;width:auto}.lf-chip-x{display:none!important}.lf-toast{bottom:104px;width:calc(100% - 32px);justify-content:center;text-align:center}.lf-foot .aa-btn{flex:1}}
+@media (prefers-reduced-motion:reduce){.lf-st,.lf-chip,.lf-toast{animation:none}.lf-spin{animation-duration:3s}.lf-bar i,.lf-ring circle,.lf-steps li i{transition:none}}
 /* laudo em PDF */
 .aa-ld{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(10,16,13,.48);opacity:0;visibility:hidden}
 .aa-ld.is-on{opacity:1;visibility:visible}
@@ -1101,7 +1133,7 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
       <div><h2 id="aa-ld-title">Confira os dados do laudo</h2><p>O PDF usa a análise que está na tela; nada é recalculado.</p></div>
       <button type="button" class="aa-ld-x" data-aa-ld-close aria-label="Fechar">{{ ic('x', 18) }}</button>
     </div>
-    <div class="aa-ld-body">
+    <div class="aa-ld-body" data-lf-form>
       <div class="aa-ld-grid">
         <div class="aa-field is-wide"><label for="aa-ld-imovel">Nome do imóvel</label><input id="aa-ld-imovel" class="aa-input" name="imovel" maxlength="120" required placeholder="Ex.: Fazenda Boa Vista"></div>
         <div class="aa-field"><label for="aa-ld-prop">Proprietário</label><input id="aa-ld-prop" class="aa-input" name="proprietario" maxlength="120" placeholder="Nome completo"></div>
@@ -1136,13 +1168,55 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
         <label class="aa-chv"><span class="tx">Registro no INCRA<small>Código, matrícula e cartório</small></span><input type="checkbox" role="switch" name="incluir_incra" checked></label>
       </div>
     </div>
-    <div class="aa-ld-foot">
+    <div class="aa-ld-body lf-body" data-lf-view hidden>
+      <div class="lf-st" data-lf-card="fila" role="status" aria-live="polite" hidden>
+        <div class="lf-hd"><span class="lf-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><div><b>Seu laudo está na fila</b><p>Ele começa a ser montado assim que chegar a vez.</p></div></div>
+        <div class="lf-pos"><strong data-lf-pos>1º</strong><span>da fila · fica pronto em <span data-lf-time>menos de 1 minuto</span></span></div>
+      </div>
+      <div class="lf-st" data-lf-card="montando" role="status" aria-live="polite" hidden>
+        <div class="lf-hd"><span class="lf-ic"><svg class="lf-spin" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg></span><div><b>Montando o laudo</b><p data-lf-stage>Preparando os dados · 0%</p></div></div>
+        <div class="lf-bar" role="progressbar" aria-label="Andamento do laudo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-lf-bar><i style="width:0%"></i></div>
+      </div>
+      <div class="lf-st is-ok" data-lf-card="pronto" role="status" hidden>
+        <div class="lf-hd"><span class="lf-ic is-ok"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div><b data-lf-done-title>Laudo pronto</b><p data-lf-done-text>O PDF foi baixado.</p></div></div>
+      </div>
+      <div class="lf-st is-err" data-lf-card="erro" role="alert" hidden>
+        <div class="lf-hd"><span class="lf-ic is-err"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 7v6M12 17h.01"/></svg></span><div><b>Não deu para montar o laudo</b><p data-lf-err>A imagem de satélite não respondeu agora. Seus dados continuam guardados: é só tentar de novo, sem preencher nada.</p></div></div>
+      </div>
+      <ol class="lf-steps" aria-label="Etapas do laudo" data-lf-steps>
+        <li><i>1</i>Na fila</li><li><i>2</i>Montando o PDF</li><li><i>3</i>Pronto para baixar</li>
+      </ol>
+      <p class="lf-note" data-lf-note><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>Pode fechar esta janela e continuar trabalhando. Quando ficar pronto, o PDF baixa sozinho e fica salvo em Laudos do cliente.</span></p>
+    </div>
+    <div class="aa-ld-foot" data-lf-foot="form">
       <div class="aa-error" data-aa-ld-error role="alert" hidden></div>
       <button type="button" class="aa-btn" data-aa-ld-close>Cancelar</button>
       <button type="submit" class="aa-btn is-primary" data-aa-ld-go>{{ ic('doc', 16) }}<span>Gerar PDF</span></button>
     </div>
+    <div class="aa-ld-foot lf-foot" data-lf-foot="andando" hidden>
+      <button type="button" class="lf-link" data-lf-cancel>Cancelar pedido</button>
+      <button type="button" class="aa-btn is-primary" data-aa-ld-close>Continuar trabalhando</button>
+    </div>
+    <div class="aa-ld-foot" data-lf-foot="erro" hidden>
+      <button type="button" class="aa-btn" data-aa-ld-close>Fechar</button>
+      <button type="button" class="aa-btn is-primary" data-lf-retry><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span>Tentar de novo</span></button>
+    </div>
+    <div class="aa-ld-foot" data-lf-foot="pronto" hidden>
+      <button type="button" class="aa-btn" data-aa-ld-close>Fechar</button>
+      <button type="button" class="aa-btn is-primary" data-lf-download><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span>Baixar PDF</span></button>
+    </div>
   </form>
 </div>
+<div class="lf-chip" data-lf-chip role="status" aria-live="polite" hidden>
+  <span class="lf-ring" data-lf-ring aria-hidden="true"><svg width="40" height="40" viewBox="0 0 40 40"><circle cx="20" cy="20" r="16" fill="none" stroke="#DDE3DA" stroke-width="4"/><circle cx="20" cy="20" r="16" fill="none" stroke="#446A36" stroke-width="4" stroke-linecap="round" stroke-dasharray="0 100.5" transform="rotate(-90 20 20)" data-lf-arc/></svg><span data-lf-ring-text>1º</span></span>
+  <span class="lf-ic is-ok" data-lf-chip-ok hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+  <span class="lf-ic is-err" data-lf-chip-err hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 7v6M12 17h.01"/></svg></span>
+  <div class="lf-tx"><b data-lf-chip-title>Laudo na fila</b><small data-lf-chip-sub></small></div>
+  <button type="button" class="aa-btn is-primary lf-chip-b" data-lf-chip-download hidden>Baixar PDF</button>
+  <button type="button" class="aa-btn lf-chip-b" data-lf-chip-open>Abrir</button>
+  <button type="button" class="aa-ld-x lf-chip-x" data-lf-chip-close aria-label="Fechar aviso" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</div>
+<div class="lf-toast" data-lf-toast role="status" aria-live="polite" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9BCB6B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span data-lf-toast-text></span></div>
 <div class="aa-ld" data-aa-sv hidden role="dialog" aria-modal="true" aria-labelledby="aa-sv-title">
   <form class="aa-ld-box aa-sv-box" data-aa-sv-form novalidate>
     <div class="aa-ld-head">
@@ -1184,5 +1258,5 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 <script src="/static/js/sisgeo_imovel.js?v=22"></script>
 <script src="/static/js/sisgeo_sigef.js?v=2"></script>
 <script src="/static/js/sisgeo_desenho.js?v=2"></script>
-<script src="/static/js/area_analysis.js?v=76"></script>
+<script src="/static/js/area_analysis.js?v=77"></script>
 {% endblock %}

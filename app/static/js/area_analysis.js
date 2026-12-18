@@ -2728,7 +2728,14 @@
     if (on && icon && icon.tagName.toLowerCase() === 'svg') { const sp = document.createElement('i'); sp.className = 'aa-ld-spin'; sp.setAttribute('aria-hidden', 'true'); icon.replaceWith(sp); ldGo._icon = icon; }
     if (!on && ldGo._icon) { ldGo.querySelector('.aa-ld-spin')?.replaceWith(ldGo._icon); ldGo._icon = null; }
   };
+  const ldShow = () => {
+    ldLast = document.activeElement;
+    ld.hidden = false;
+    requestAnimationFrame(() => ld.classList.add('is-on'));
+  };
   const ldOpen = () => {
+    if (lf.job && ['na_fila', 'processando', 'erro'].includes(lf.job.status)) { lfRender(); ldShow(); return; }
+    if (lf.job) { lf.job = null; lfKeep(); lfRender(); }
     if (!state.perimeter || !views.uso.data) return;
     if (ldOf !== state.perimeter) {  // outra área: o nome sugerido para a anterior não vale mais
       if (ldForm.elements.imovel.value === ldAuto.imovel) ldForm.elements.imovel.value = '';
@@ -2833,9 +2840,108 @@
       } catch {
         throw new Error('Sem conexão com o servidor. Confira a internet e tente de novo.');
       }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.pedido) throw new Error(data.message || 'Não consegui pedir o laudo agora. Tente de novo em alguns minutos.');
+      ldBusy(false);
+      lfStart(data.pedido, { cliente_id: form.cliente_id, imovel: form.imovel });
+    } catch (err) {
+      ldBusy(false);
+      ldSetError(err.message);
+    }
+  });
+
+  // ---------------------------------------------------------------- laudo em fila: acompanha, baixa sozinho e avisa no canto
+  const lfView = ld.querySelector('[data-lf-view]');
+  const lfFormBody = ld.querySelector('[data-lf-form]');
+  const lfFoots = [...ld.querySelectorAll('[data-lf-foot]')];
+  const lfChip = document.querySelector('[data-lf-chip]');
+  const lfToastEl = document.querySelector('[data-lf-toast]');
+  const ldTitle = ld.querySelector('#aa-ld-title');
+  const ldSub = ldTitle.nextElementSibling;
+  const LD_TITLE = [ldTitle.textContent, ldSub.textContent];
+  const LF_KEY = 'aa-laudo-pedido';
+  const LF_STAGES = ['Preparando os dados', 'Juntando as imagens de satélite', 'Desenhando os mapas', 'Montando as páginas', 'Conferindo o PDF'];
+  const lf = { job: null, extra: {}, timer: 0, chipOff: false, toastTimer: 0, busy: false };
+  const lfKeep = () => {
+    try {
+      if (lf.job) sessionStorage.setItem(LF_KEY, JSON.stringify({ id: lf.job.id, extra: lf.extra, baixado: !!lf.baixado }));
+      else sessionStorage.removeItem(LF_KEY);
+    } catch { /* navegador sem espaço: o acompanhamento segue só nesta página */ }
+  };
+  const lfToast = (msg) => {
+    lfToastEl.querySelector('[data-lf-toast-text]').textContent = msg;
+    lfToastEl.hidden = false;
+    clearTimeout(lf.toastTimer);
+    lf.toastTimer = setTimeout(() => { lfToastEl.hidden = true; }, 4200);
+  };
+  const lfTime = (s) => (s < 60 ? 'menos de 1 minuto' : `cerca de ${Math.round(s / 60)} ${Math.round(s / 60) === 1 ? 'minuto' : 'minutos'}`);
+  const lfStageText = (j) => `${j.etapa || LF_STAGES[0]} · ${j.progresso || 0}%`;
+  const lfMode = () => (lf.job ? ({ na_fila: 'andando', processando: 'andando', erro: 'erro', pronto: 'pronto' }[lf.job.status] || 'form') : 'form');
+  const lfRender = () => {
+    const j = lf.job;
+    const mode = lfMode();
+    const small = matchMedia('(max-width: 639px)').matches;
+    lfFormBody.hidden = mode !== 'form';
+    lfView.hidden = mode === 'form';
+    lfFoots.forEach((f) => { f.hidden = f.dataset.lfFoot !== mode; });
+    if (mode === 'form') { ldTitle.textContent = LD_TITLE[0]; ldSub.textContent = LD_TITLE[1]; lfChip.hidden = true; return; }
+    const name = j.imovel || lf.extra.imovel || '';
+    ldTitle.textContent = mode === 'pronto' ? 'Laudo pronto' : 'Laudo pedido';
+    ldSub.textContent = name;
+    const kind = j.status === 'na_fila' ? 'fila' : j.status === 'processando' ? 'montando' : mode;
+    lfView.querySelectorAll('[data-lf-card]').forEach((c) => { c.hidden = c.dataset.lfCard !== kind; });
+    lfView.querySelector('[data-lf-pos]').textContent = `${j.posicao || 1}º`;
+    lfView.querySelector('[data-lf-time]').textContent = lfTime(j.estimativa_s || 0);
+    lfView.querySelector('[data-lf-stage]').textContent = lfStageText(j);
+    const bar = lfView.querySelector('[data-lf-bar]');
+    bar.setAttribute('aria-valuenow', String(j.progresso || 0));
+    bar.querySelector('i').style.width = `${j.progresso || 0}%`;
+    lfView.querySelector('[data-lf-err]').textContent = j.mensagem || 'A imagem de satélite não respondeu agora. Seus dados continuam guardados: é só tentar de novo, sem preencher nada.';
+    lfView.querySelector('[data-lf-done-title]').textContent = j.numero ? `Laudo nº ${j.numero} pronto` : 'Laudo pronto';
+    lfView.querySelector('[data-lf-done-text]').textContent = j.salvo ? 'O PDF foi baixado e está salvo em Laudos do cliente.' : 'O PDF foi baixado.';
+    const step = { fila: 0, montando: 1, pronto: 3, erro: 1 }[kind];
+    lfView.querySelectorAll('[data-lf-steps] li').forEach((li, i) => {
+      li.className = i < step ? 'done' : i === step ? 'on' : '';
+      li.querySelector('i').textContent = i < step ? '✓' : String(i + 1);
+    });
+    lfView.querySelector('[data-lf-steps]').hidden = mode !== 'andando';
+    lfView.querySelector('[data-lf-note]').hidden = mode !== 'andando';
+    ld.querySelector('[data-lf-cancel]').hidden = j.status !== 'na_fila';
+    // aviso do canto: só com a janela fechada
+    lfChip.hidden = !ld.hidden || lf.chipOff;
+    lfChip.classList.toggle('is-ok', mode === 'pronto');
+    lfChip.classList.toggle('is-err', mode === 'erro');
+    lfChip.querySelector('[data-lf-ring]').hidden = mode !== 'andando';
+    lfChip.querySelector('[data-lf-chip-ok]').hidden = mode !== 'pronto';
+    lfChip.querySelector('[data-lf-chip-err]').hidden = mode !== 'erro';
+    const R = 2 * Math.PI * 16;
+    const frac = kind === 'fila' ? 0.08 : (j.progresso || 0) / 100;
+    lfChip.querySelector('[data-lf-arc]').setAttribute('stroke-dasharray', `${(R * frac).toFixed(1)} ${R.toFixed(1)}`);
+    lfChip.querySelector('[data-lf-ring-text]').textContent = kind === 'fila' ? `${j.posicao || 1}º` : `${j.progresso || 0}%`;
+    lfChip.querySelector('[data-lf-chip-title]').textContent = {
+      fila: 'Laudo na fila', montando: 'Montando o laudo',
+      pronto: small || !j.numero ? 'Laudo pronto' : `Laudo nº ${j.numero} pronto`, erro: small ? 'Não deu certo' : 'Não deu para montar o laudo',
+    }[kind];
+    lfChip.querySelector('[data-lf-chip-sub]').textContent = {
+      fila: `${j.posicao || 1}º da fila${name ? ` · ${name}` : ''}`, montando: lfStageText(j),
+      pronto: small ? `${j.numero ? `Nº ${j.numero} · ` : ''}baixado` : `Baixado agora${j.salvo ? ' · salvo em Laudos' : ''}`,
+      erro: 'Seus dados continuam guardados',
+    }[kind];
+    lfChip.querySelector('[data-lf-chip-download]').hidden = mode !== 'pronto';
+    lfChip.querySelector('[data-lf-chip-close]').hidden = mode !== 'pronto';
+    const open = lfChip.querySelector('[data-lf-chip-open]');
+    open.hidden = mode === 'pronto';
+    open.textContent = mode === 'erro' ? 'Ver' : 'Abrir';
+  };
+  const lfDownload = async (auto) => {
+    const j = lf.job;
+    if (!j || lf.busy) return;
+    lf.busy = true;
+    try {
+      const res = await fetch(`/sisgeo/laudo/pedido/${encodeURIComponent(j.id)}/pdf`, { credentials: 'same-origin' });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.message || 'Não consegui gerar o laudo agora. Tente de novo em alguns minutos.');
+        throw new Error(data.message || 'Não consegui baixar o PDF agora. Tente de novo.');
       }
       const blob = await res.blob();
       const name = (/filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '') || [])[1] || 'laudo.pdf';
@@ -2847,22 +2953,113 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 30000);
-      ldBusy(false);
-      ldClose();
-      const num = res.headers.get('X-Laudo');
-      const kept = res.headers.get('X-Laudo-Salvo');
-      const newProp = res.headers.get('X-Imovel');
-      if (newProp && state.perimeter && !records.properties.some((p) => String(p.id) === newProp)) {
-        records.properties.push({ ...ldLand(), id: Number(newProp), name: form.imovel, client_id: form.cliente_id ? Number(form.cliente_id) : null });
-      }
-      if (newProp && state.perimeter) { state.perimeter.property_id = Number(newProp); state.perimeter.client_id = form.cliente_id ? Number(form.cliente_id) : state.perimeter.client_id; }
-      const tail = kept ? ' e salvo em Laudos' : '';
-      toast(num ? `Laudo nº ${num} gerado${tail}. Confira o PDF baixado.` : `Laudo gerado${tail}. Confira o PDF baixado.`, 'ok');
+      lf.baixado = true;
+      lfKeep();
+      if (auto) lfToast(j.numero ? `PDF do laudo nº ${j.numero} baixado${j.salvo ? ' e salvo em Laudos' : ''}` : 'PDF do laudo baixado');
+      else lfToast('PDF baixado de novo');
     } catch (err) {
-      ldBusy(false);
-      ldSetError(err.message);
+      toast(err.message);
+    } finally {
+      lf.busy = false;
+    }
+  };
+  const lfDone = (j) => {
+    const newProp = j.imovel_id ? String(j.imovel_id) : '';
+    const cli = lf.extra.cliente_id;
+    if (newProp && state.perimeter && !records.properties.some((p) => String(p.id) === newProp)) {
+      records.properties.push({ ...ldLand(), id: Number(newProp), name: j.imovel || lf.extra.imovel, client_id: cli ? Number(cli) : null });
+    }
+    if (newProp && state.perimeter) { state.perimeter.property_id = Number(newProp); state.perimeter.client_id = cli ? Number(cli) : state.perimeter.client_id; }
+  };
+  const lfPoll = async () => {
+    clearTimeout(lf.timer);
+    const j = lf.job;
+    if (!j || !['na_fila', 'processando'].includes(j.status)) return;
+    let next = j;
+    try {
+      const res = await fetch(`/sisgeo/laudo/pedido/${encodeURIComponent(j.id)}`, { credentials: 'same-origin', cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 404) { lf.job = null; lfKeep(); lfRender(); return; }
+      if (res.ok && data.pedido) next = data.pedido;
+    } catch { /* sem rede agora: pergunta de novo em seguida */ }
+    if (lf.job !== j) return;  // cancelado ou trocado enquanto perguntava
+    lf.job = next;
+    lfKeep();
+    if (next.status === 'pronto') {
+      lfDone(next);
+      lf.chipOff = false;
+      if (!ld.hidden) ldClose();
+      lfRender();
+      if (!lf.baixado) lfDownload(true);
+      return;
+    }
+    lfRender();
+    if (['na_fila', 'processando'].includes(next.status)) lf.timer = setTimeout(lfPoll, document.hidden ? 5000 : 1500);
+  };
+  const lfStart = (job, extra) => {
+    lf.job = job;
+    lf.extra = extra || {};
+    lf.baixado = false;
+    lf.chipOff = false;
+    lfKeep();
+    lfRender();
+    lf.timer = setTimeout(lfPoll, 1200);
+  };
+  const lfPost = async (path) => {
+    const body = new FormData();
+    body.append('csrf_token', csrf);
+    const res = await fetch(`/sisgeo/laudo/pedido/${encodeURIComponent(lf.job.id)}/${path}`, { method: 'POST', body, credentials: 'same-origin' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'Não consegui agora. Tente de novo.');
+    return data;
+  };
+  ld.querySelector('[data-lf-cancel]').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    clearTimeout(lf.timer);
+    try {
+      await lfPost('cancelar');
+      lf.job = null;
+      lfKeep();
+      ldClose();
+      lfRender();
+      lfToast('Pedido cancelado. Nada foi gerado.');
+    } catch (err) {
+      toast(err.message);
+      lfPoll();
+    } finally {
+      btn.disabled = false;
     }
   });
+  ld.querySelector('[data-lf-retry]').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const data = await lfPost('tentar');
+      lfStart(data.pedido, lf.extra);
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  ld.querySelector('[data-lf-download]').addEventListener('click', () => lfDownload(false));
+  lfChip.querySelector('[data-lf-chip-download]').addEventListener('click', () => lfDownload(false));
+  lfChip.querySelector('[data-lf-chip-open]').addEventListener('click', () => { lfChip.hidden = true; ldShow(); });
+  lfChip.querySelector('[data-lf-chip-close]').addEventListener('click', () => { lf.chipOff = true; lfChip.hidden = true; if (lfMode() === 'pronto') { lf.job = null; lfKeep(); } });
+  // A janela fechada mostra o aviso do canto; aberta, o próprio acompanhamento.
+  new MutationObserver(() => { if (lf.job) lfRender(); }).observe(ld, { attributes: true, attributeFilter: ['hidden'] });
+  addEventListener('resize', () => { if (lf.job) lfRender(); });
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(LF_KEY) || 'null');
+    if (kept && kept.id) {
+      lf.job = { id: kept.id, status: 'na_fila' };
+      lf.extra = kept.extra || {};
+      lf.baixado = !!kept.baixado;
+      if (lf.baixado) lf.chipOff = true;
+      lfPoll();
+    }
+  } catch { /* nada guardado */ }
 
   // ---------------------------------------------------------------- salvar análise (Imóveis + cliente)
   const sv = document.querySelector('[data-aa-sv]');
