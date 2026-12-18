@@ -16,6 +16,7 @@
   const brl = (v, d = 0) => (v < 0 ? '−' : '') + 'R$ ' + nf(Math.abs(v || 0), d);
   const R = Math.round;
   const I = {
+    sobe: 'M3 17l6-6 4 4 8-8M15 7h6v6',
     cal: 'M7 3v3M17 3v3M4 8h16M5 5h14v15H5z',
     lista: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
     folha: 'M5 21c0-9 5-15 15-16-1 10-7 15-15 16zM5 21l7-7',
@@ -77,6 +78,12 @@
   const paint = (el, html) => { const t = document.createElement(el.tagName); t.innerHTML = html; morph(el, t); };
   const parseDec = (s) => { const t = String(s || '').replace(/\./g, '').replace(',', '.'); const v = parseFloat(t); return isFinite(v) ? v : null; };
   // o que falta no cadastro: primeiro a unidade da produção, depois os outros grupos obrigatórios
+  const porTabela = (sim) => {
+    if (!sim || !sim.tabela || sim.fora_do_pasto) return false;
+    const on = sim.imoveis.filter((v) => v.on && !v.sem_analise);
+    const alvo = on.length ? on : sim.imoveis.filter((v) => !v.sem_analise);
+    return alvo.length > 0 && alvo.every((v) => v.tabela);
+  };
   const cadFalta = (sim, f) => {
     if (!sim) return null;
     if (sim.falta_unidade) return { curto: 'Faltam ' + pl(sim.falta_unidade, f.unit, f.units), t: `Faltam ${pl(sim.falta_unidade, f.unit, f.units)} no cadastro` };
@@ -293,12 +300,7 @@
         <span class="pr-nb2" aria-hidden="true"><i style="width:${pct}%"></i></span><div class="pr-nl"><span>${nf(marc, 1)} de ${nf(prec, 1)} ha nos imóveis marcados</span><span>${conta}</span></div></div>`;
     };
     // imóveis marcados (ou, sem marca, todos) pela tabela da empresa: a conta é só em hectares, como na tabela de apascentamento
-    const porTabela = (sim) => {
-      if (!sim || !sim.tabela || sim.fora_do_pasto) return false;
-      const on = sim.imoveis.filter((v) => v.on && !v.sem_analise);
-      const alvo = on.length ? on : sim.imoveis.filter((v) => !v.sem_analise);
-      return alvo.length > 0 && alvo.every((v) => v.tabela);
-    };
+
     const passo4 = () => {
       if (!sim || !sim.receita) return '<p class="pr-tx">Calculando…</p>';
       const f = formOf(S.forma);
@@ -636,41 +638,65 @@
     const sim = D.sim;
     const rc = sim.receita;
     let aba = 'receita';
+    const ons = (sim.imoveis || []).filter((v) => v.on);
+    const tab = porTabela(sim);
     const kpis = () => {
+      const pc = rc.bruta > 0 ? Math.max(0, Math.min(100, rc.custo / rc.bruta * 100)) : 0;
       const mg = rc.bruta ? R(rc.liquida / rc.bruta * 100) : 0;
-      return `<div class="pr-kpis">
-        <div><small>Receita bruta</small><b>${brl(rc.bruta)}</b><span>${p.ha ? brl(rc.bruta / p.ha) + ' por hectare' : 'Da evolução do rebanho'}</span></div>
-        <div><small>Custo operacional</small><b>${brl(rc.custo)}</b><span>${rc.rebanho ? brl(rc.custo / rc.rebanho) + ' por cabeça no ano' : ''}</span></div>
-        <div><small>Receita líquida</small><b class="${rc.liquida < 0 ? 'ng' : 'g'}">${brl(rc.liquida)}</b><span>${p.ha ? brl(rc.liquida / p.ha) + ' por hectare' : ''}${p.ua ? ' · ' + brl(rc.liquida / p.ua) + ' por UA' : ''}</span></div>
-        <div><small>Margem</small><b>${nf(mg)}%</b><span>da receita bruta fica com o produtor</span></div></div>`;
+      return `<div class="pr-dk"><div class="pr-r5h ${rc.liquida < 0 ? 'ng' : ''}"><small>Receita líquida ${p.obtida ? 'obtida' : 'prevista'}</small><b>${brl(rc.liquida)}</b><span class="mg">Margem de ${nf(mg)}%</span>
+          <span class="pr-r5b" aria-hidden="true"><i class="c" style="width:${pc}%"></i><i class="l" style="width:${100 - pc}%"></i></span>
+          <div class="pr-r5l"><span><i class="c"></i>Custo ${brl(rc.custo)}</span><span><i class="l"></i>Receita bruta ${brl(rc.bruta)}</span></div></div>
+        <div class="pr-dkc"><i>${ic('sobe', 16, 2)}</i><small>Receita bruta</small><b>${brl(rc.bruta)}</b><span>${p.ha ? brl(rc.bruta / p.ha) + ' por hectare' : 'Da evolução do rebanho'}</span></div>
+        <div class="pr-dkc"><i>${ic('lista', 16, 2)}</i><small>Custo operacional</small><b>${brl(rc.custo)}</b><span>${rc.rebanho ? brl(rc.custo / rc.rebanho) + ' por cabeça no ano' : ''}</span></div>
+        <div class="pr-dkc"><i>${ic('folha', 16, 2)}</i><small>${p.ha ? 'Líquida por hectare' : 'Líquida por ' + esc(p.unidade)}</small><b class="${rc.liquida < 0 ? 'ng' : ''}">${p.ha ? brl(rc.liquida / p.ha) : brl(rc.liquida / (p.quantidade || 1))}</b><span>${p.ha ? 'em ' + nf(p.ha, 1) + ' ha de pasto' : 'no ano'}</span></div></div>`;
     };
-    const receitaHtml = () => `
-      <p class="pr-calc">${ic('planilha', 18, 1.9)}<span>Calculado sozinho para <b>${pl(p.quantidade, p.unidade, p.unidades)}</b> e o rebanho que elas formam (${nf(rc.rebanho)} cabeças), pela planilha <b>${esc(p.forma.toLowerCase())} · ${esc((p.modelo || D.sistema).toLowerCase())}</b>, mão de obra ${esc(p.mao_obra || 'familiar')}, preços de ${esc(rc.ref)}.</span><button type="button" class="pr-btn" data-planilha>Ver planilha</button></p>
-      ${rc.faltam.length ? `<p class="pr-av w">${ic('alerta', 16, 2)}<span>Falta o preço de ${esc(rc.faltam.join(', '))}. Preencha em Configurações › Planilhas para a conta ficar completa.</span><a class="pr-btn sm" href="/sisgeo/configuracoes/planilhas?ano=${esc(rc.ano)}">Abrir planilhas</a></p>` : ''}
-      <div class="pr-g2"><section class="pr-cf"><header><h3>Receita bruta</h3><b>${brl(rc.bruta)}</b></header><ul class="pr-li">${rc.linhas.map((l) => `<li class="${l.principal ? 'pri' : ''}"><span><b>${esc(l.t)}</b><small>${l.un === 'L' ? nf(l.qtd) + ' litros' : cabs(l.cab) + (l.un === '@' ? ' · ' + nf(l.qtd) + ' arrobas' : '')}${l.preco != null ? ' · ' + brl(l.preco, 2) + ' cada' : ' · falta o preço'}</small></span><em>${brl(l.total)}</em></li>`).join('')}</ul></section>
-      <div class="pr-col"><section class="pr-cf"><header><h3>Custo operacional</h3><b>${brl(rc.custo)}</b></header>${rc.custos.map((g, i) => `<details class="pr-ac" ${i === 0 ? 'open' : ''}><summary><span>${esc(g.t)}</span><b>${brl(g.total)}</b>${ic('baixo', 16, 2.2)}</summary><ul class="pr-li">${g.linhas.map((c) => `<li><span><b>${esc(c.t)}</b><small>${esc(c.q)}${c.preco != null ? ' · ' + brl(c.preco, 2) : ''}</small></span><em>${brl(c.total)}</em></li>`).join('')}</ul></details>`).join('')}</section></div></div>`;
+    const faixas = () => {
+      const r = sim.imoveis_resumo || {};
+      const nomes = esc(ons.map((v) => v.t).join(', ') || p.imoveis.map((v) => v.t).join(', '));
+      const fx = (ok, t, sub, link = '') => `<div class="pr-dsf ${ok ? '' : 'aw'}"><i>${ok ? ic('ok', 13, 3) : '!'}</i><span><b>${t}</b><small>${sub}</small></span>${link}</div>`;
+      const pasto = sim.fora_do_pasto ? fx(true, 'Fora do pasto', 'Confinamento: o gado come no cocho.')
+        : sim.cabe ? fx(true, 'Cabe nos pastos', tab ? `${nomes} · usa ${nf(sim.tabela.precisa_ha, 1)} de ${nf(r.livre_ha, 1)} ha livres` : `${nomes} · ${nf(sim.rebanho.ua)} UA em ${nf(p.ha, 1)} ha`)
+          : fx(false, r.falta_ha ? `Faltam ${nf(r.falta_ha, 1)} ha de pasto` : 'Falta pasto', r.precisa_ha ? `Precisa de ${nf(r.precisa_ha, 1)} ha e os imóveis marcados têm ${nf(r.livre_ha, 1)} ha livres` : `Precisa de ${nf(sim.rebanho.ua)} UA e há ${nf(r.livre_ua)} UA livres`, '<button type="button" class="pr-lk" data-editar>Editar produção</button>');
+      const cf = cadFalta(sim, { unit: p.unidade, units: p.unidades });
+      const cad = cf ? fx(false, esc(cf.t), 'Não impede o laudo; cadastre na relação de semoventes', `<a class="pr-lk" href="/sisgeo/clientes/${D.client.id}/semoventes">Abrir relação</a>`) : fx(true, 'Cadastro confere', 'Os animais da produção estão no cadastro.');
+      return `<div class="pr-dsfs">${pasto}${cad}</div>`;
+    };
+    const cores = ['#446A36', '#9BCB6B', '#F2C46D', '#B6C2B2', '#7A857E', '#D9C9A0'];
+    const receitaHtml = () => {
+      const maxR = Math.max(1, ...rc.linhas.map((l) => l.total || 0));
+      const lin = [...rc.linhas].sort((x, y) => (y.total || 0) - (x.total || 0)).map((l) => `<div class="pr-dln ${l.principal ? 'pri' : ''}"><span><b>${esc(l.t)}</b><small>${l.un === 'L' ? nf(l.qtd) + ' litros' : cabs(l.cab) + (l.un === '@' ? ' · ' + nf(l.qtd) + ' arrobas' : '')}${l.preco != null ? ' · ' + brl(l.preco, 2) + ' cada' : ' · falta o preço'}</small></span><em>${brl(l.total)}</em><span class="pb" aria-hidden="true"><i style="width:${(l.total || 0) / maxR * 100}%"></i></span></div>`).join('');
+      const tot = rc.custo || 1;
+      const barra = rc.custos.map((g, i) => `<i style="width:${Math.max(0, g.total / tot * 100)}%;background:${cores[i % cores.length]}"></i>`).join('');
+      const grupos = rc.custos.map((g, i) => `<details class="pr-ac pr-dgr"><summary><span class="dot" style="background:${cores[i % cores.length]}"></span><span>${esc(g.t)}</span><small>${nf(R(g.total / tot * 100))}%</small><b>${brl(g.total)}</b>${ic('baixo', 16, 2.2)}</summary><ul class="pr-li">${g.linhas.map((c) => `<li><span><b>${esc(c.t)}</b><small>${esc(c.q)}${c.preco != null ? ' · ' + brl(c.preco, 2) : ''}</small></span><em>${brl(c.total)}</em></li>`).join('')}</ul></details>`).join('');
+      return `${rc.faltam.length ? `<p class="pr-av w">${ic('alerta', 16, 2)}<span>Falta o preço de ${esc(rc.faltam.join(', '))}. Preencha em Configurações › Planilhas para a conta ficar completa.</span><a class="pr-btn sm" href="/sisgeo/configuracoes/planilhas?ano=${esc(rc.ano)}">Abrir planilhas</a></p>` : ''}
+      <div class="pr-g2"><section class="pr-cf"><header><h3>Receita bruta</h3><b>${brl(rc.bruta)}</b></header>${lin}</section>
+      <section class="pr-cf"><header><h3>Custo operacional</h3><b>${brl(rc.custo)}</b></header><span class="pr-dsb" aria-hidden="true">${barra}</span>${grupos}</section></div>
+      <p class="pr-dft">${ic('info', 14, 2)}<span>Planilha ${esc(p.forma.toLowerCase())} · ${esc((p.modelo || D.sistema).toLowerCase())} · mão de obra ${esc(p.mao_obra || 'familiar')} · preços de ${esc(rc.ref)}. Calculado para ${pl(p.quantidade, p.unidade, p.unidades)} e o rebanho que formam (${nf(rc.rebanho)} cabeças).</span><button type="button" class="pr-lk" data-planilha>Ver planilha</button></p>`;
+    };
     const rebanhoHtml = () => {
-      const reb = sim.rebanho;
-      return `<div class="pr-cfck">${sim.fora_do_pasto ? '<div><i>' + ic('ok', 16, 2.6) + '</i><div><b>Fora do pasto</b><span>Confinamento: o gado come no cocho.</span></div></div>' : sim.cabe ? `<div><i>${ic('ok', 16, 2.6)}</i><div><b>Cabe nos pastos</b><span>${nf(reb.ua)} UA em ${nf(p.ha, 1)} ha dos imóveis marcados</span></div></div>` : `<div class="w"><i>!</i><div><b>Falta pasto</b><span>${sim.imoveis_resumo.precisa_ha ? `Precisa de no mínimo ${nf(sim.imoveis_resumo.precisa_ha, 1)} ha (${nf(reb.ua)} UA); os imóveis marcados têm ${nf(sim.imoveis_resumo.livre_ha, 1)} ha livres.` : `Precisa de ${nf(reb.ua)} UA e há ${nf(sim.imoveis_resumo.livre_ua)} UA livres nos imóveis marcados.`}</span></div></div>`}
-        ${cadFalta(sim, { unit: p.unidade, units: p.unidades }) ? `<div class="w"><i>!</i><div><b>${cadFalta(sim, { unit: p.unidade, units: p.unidades }).t}</b><span>Cadastre os animais na relação de semoventes ou diminua a quantidade.</span></div></div>` : `<div><i>${ic('ok', 16, 2.6)}</i><div><b>Cadastro confere</b><span>Os animais da produção estão no cadastro.</span></div></div>`}</div>
-        <section class="pr-cf"><header><h3>Rebanho que a produção forma</h3><b>${nf(reb.cabecas)} cabeças${sim.fora_do_pasto ? '' : ' · ' + nf(reb.ua) + ' UA'}</b></header><div class="pr-cg">${reb.cats.map((c) => `<div><span><b>${esc(c.t)}</b></span><em><strong>${nf(c.q)}</strong> cab${sim.fora_do_pasto ? '' : ' · ' + nf(c.ua, 1) + ' UA'}</em></div>`).join('')}</div></section>
-        <section class="pr-cf"><header><h3>Cadastro de semoventes</h3><small>no cadastro / pede a produção</small></header><div class="pr-cg cad">${sim.cadastro.map((c) => `<div><span><b>${esc(c.t)}</b><span class="pr-tg ${c.obrigatorio ? '' : 'tr'}">${c.obrigatorio ? 'obrigatório' : c.dispensado ? 'dispensado' : 'recomendado'}</span></span><em class="pr-pi ${c.ok ? '' : c.obrigatorio ? 'r' : 'w'}">${nf(c.tem)} / ${nf(c.pede)}</em></div>`).join('')}</div></section>
-        <section class="pr-cf"><header><h3>Imóveis usados</h3><small>${nf(p.ha, 1)} ha${sim.fora_do_pasto ? '' : ' · ' + nf(p.ua) + ' UA'}</small></header><ul class="pr-li">${p.imoveis.map((v) => `<li><span><b>${esc(v.t)}</b></span><em>${nf(v.ha, 1)} ha${sim.fora_do_pasto ? '' : ' · ' + nf(v.ua) + ' UA'}</em></li>`).join('')}</ul></section>`;
+      const reb = sim.rebanho, md = sim.modelo;
+      const comUa = !sim.fora_do_pasto && !tab;
+      const ix = md && md.indices ? `<div class="pr-rbx pr-dix">${md.indices.map(([t, v]) => `<span>${esc(t)} <b>${esc(v)}</b></span>`).join('')}</div>` : '';
+      const tb = reb.cats.map((c) => `<tr><td>${esc(c.t)}</td><td>${nf(c.q)} cab${comUa ? ' · ' + nf(c.ua, 1) + ' UA' : ''}</td></tr>`).join('') + `<tr class="tt"><td>Total</td><td>${nf(reb.cabecas)} cab${comUa ? ' · ' + nf(reb.ua) + ' UA' : ''}</td></tr>`;
+      const conta = tab && sim.tabela ? `${nf(sim.tabela.ha, 2)} ha por ${esc(p.unidade)}, sistema ${esc(sim.tabela.sistema.toLowerCase())}` : comUa ? null : '';
+      const imv = p.imoveis.map((v) => { const s2 = (sim.imoveis || []).find((x) => x.id === v.id) || {}; const sub = [s2.mun, conta == null ? nf(v.ua) + ' UA' : conta].filter(Boolean).join(' · '); return `<div class="pr-dln"><span><b>${esc(v.t)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span><em>${nf(v.ha, 1)} ha</em></div>`; }).join('');
+      return `<div class="pr-g2"><section class="pr-cf"><header><h3>Rebanho que a produção forma</h3><b>${nf(reb.cabecas)} cabeças</b></header>${ix}<table class="pr-rbt pr-dtb">${tb}</table></section>
+        <div class="pr-col"><section class="pr-cf"><header><h3>Cadastro de semoventes</h3><small>no cadastro / pede a produção</small></header><div class="pr-cg cad">${sim.cadastro.map((c) => `<div><span><b>${esc(c.t)}</b><span class="pr-tg ${c.obrigatorio ? '' : 'tr'}">${c.obrigatorio ? 'obrigatório' : c.dispensado ? 'dispensado' : 'recomendado'}</span></span><em class="pr-pi ${c.ok ? '' : c.obrigatorio ? 'r' : 'w'}">${nf(c.tem)} / ${nf(c.pede)}</em></div>`).join('')}</div></section>
+        <section class="pr-cf"><header><h3>Imóveis usados</h3><b>${nf(p.ha, 1)} ha</b></header>${imv}</section></div></div>`;
     };
     const draw = () => {
       setTimeout(() => { root.dataset.vis = '1'; }, 0);
       root.innerHTML = `<div class="pr-pg${root.dataset.vis ? ' ja' : ''}">
         <a class="pr-back" href="${base}">${ic('volta', 16, 2.2)}Produções</a>
-        <div class="pr-head"><div><h1>${esc(p.forma)} · ${p.ano}</h1><p>${pl(p.quantidade, p.unidade, p.unidades)} · ${esc(p.imoveis.map((i) => i.t).join(' e '))} · ciclo de ${esc(p.inicio)} a ${esc(p.fim)}</p>
-          <span class="pr-st ${p.obtida ? '' : 'az'}">${p.obtida ? 'Produção obtida · ciclo fechado' : 'Produção prevista · ciclo em andamento'}</span></div>
-          <div class="pr-ha2"><button type="button" class="pr-btn" data-editar>${ic('lapis', 17)}Editar produção</button><button type="button" class="pr-btn is-primary" data-laudo>${ic('laudo', 17)}Laudo em PDF</button>
+        <div class="pr-head"><div><h1>${esc(p.forma)} · ${p.ano}</h1><p class="pr-dmt"><span class="pr-st ${p.obtida ? '' : 'az'}">${p.obtida ? 'Obtida · ciclo fechado' : 'Prevista · ciclo em andamento'}</span>${pl(p.quantidade, p.unidade, p.unidades)} · ${esc(p.imoveis.map((i) => i.t).join(' e '))} · ${esc(p.inicio.slice(0, 5))} a ${esc(p.fim)}${sim.modelo ? ' · ' + esc(sim.modelo.curto.toLowerCase()) : ''}</p></div>
+          <div class="pr-ha2"><button type="button" class="pr-btn" data-editar>${ic('lapis', 17)}Editar</button><button type="button" class="pr-btn is-primary" data-laudo>${ic('laudo', 17)}Laudo em PDF</button>
             <div class="pr-mn" data-pr-menu><button type="button" class="pr-btn ib" aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações" data-mn>${ic('dots', 20, 2.4)}</button>
               <div class="pr-pop" role="menu"><button type="button" role="menuitem" data-planilha>${ic('planilha', 17)}Ver planilha</button><a role="menuitem" href="/sisgeo/configuracoes/planilhas?ano=${esc(rc.ano)}">${ic('cfg', 17)}Planilhas nas Configurações</a><button type="button" role="menuitem" class="dg" data-excluir>${ic('lixo', 17)}Excluir produção</button></div></div></div></div>
-        <nav class="pr-tabs" role="tablist" aria-label="Partes da produção"><button type="button" role="tab" aria-selected="${aba === 'receita'}" class="${aba === 'receita' ? 'on' : ''}" data-aba="receita">${ic('planilha', 17)}Receita e custos</button><button type="button" role="tab" aria-selected="${aba === 'rebanho'}" class="${aba === 'rebanho' ? 'on' : ''}" data-aba="rebanho">${ic('boi', 17)}Rebanho</button></nav>
-        ${kpis()}
+        ${kpis()}${faixas()}
+        <nav class="pr-tabs" role="tablist" aria-label="Partes da produção"><button type="button" role="tab" aria-selected="${aba === 'receita'}" class="${aba === 'receita' ? 'on' : ''}" data-aba="receita">${ic('planilha', 17)}Receita e custos</button><button type="button" role="tab" aria-selected="${aba === 'rebanho'}" class="${aba === 'rebanho' ? 'on' : ''}" data-aba="rebanho">${ic('boi', 17)}Rebanho e cadastro</button></nav>
         <div class="pr-aba">${aba === 'receita' ? receitaHtml() : rebanhoHtml()}</div></div>`;
       root.querySelectorAll('[data-aba]').forEach((b) => b.addEventListener('click', () => { aba = b.dataset.aba; draw(); }));
-      root.querySelector('[data-editar]').addEventListener('click', () => W.open(D.wizard.producao));
+      root.querySelectorAll('[data-editar]').forEach((b) => b.addEventListener('click', () => W.open(D.wizard.producao)));
       root.querySelector('[data-laudo]').addEventListener('click', () => laudo());
       const mn = root.querySelector('[data-pr-menu]');
       mn.querySelector('[data-mn]').addEventListener('click', (e) => { e.stopPropagation(); const on = !mn.classList.contains('on'); mn.classList.toggle('on', on); e.currentTarget.setAttribute('aria-expanded', String(on)); });
