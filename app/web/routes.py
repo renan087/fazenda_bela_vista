@@ -28697,7 +28697,7 @@ def area_livestock_page(
     denied = _require_sisgeo(request, user)
     if denied:
         return denied
-    from app.services import area_livestock, area_records
+    from app.services import area_animal_values, area_livestock, area_records
 
     try:
         data = area_livestock.overview(db, _area_scope(user), client_id)
@@ -28706,7 +28706,7 @@ def area_livestock_page(
     return templates.TemplateResponse(
         "area_livestock.html",
         _base_context(request, user, csrf_token, "area_analysis", title="Relação de semoventes", ax_active="clientes" if request.query_params.get("de") == "cliente" else "semoventes", **_sisgeo_ctx(user),
-                      smv_from_client=request.query_params.get("de") == "cliente", smv_data=data, smv_options=area_livestock.options(),
+                      smv_from_client=request.query_params.get("de") == "cliente", smv_data=data, smv_options={**area_livestock.options(), "valores": area_animal_values.table(db, _area_scope(user))},
                       cm=area_records.client_menu(db, _area_scope(user), client_id), cm_on="semoventes/relacao"),
     )
 
@@ -29088,6 +29088,34 @@ def area_herd_tables_save(request: Request, csrf_token: str = Form(...), dados: 
     def run(scope):
         area_herd_tables.save(db, scope, area_livestock.parse_payload(dados), user.email or "")
         return {"data": area_herd_tables.page_data(db, scope), "message": "Tabelas gravadas. As produções e capacidades já usam os novos valores."}
+
+    return _area_production_json(db, user, run)
+
+
+@router.get("/sisgeo/configuracoes/valor-animais")
+def area_animal_values_page(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web),
+                            csrf_token: str = Depends(get_csrf_token)):
+    """Valor por animal de cada categoria (e raça) que entra sozinho na relação de semoventes. Vale para todos os clientes."""
+    denied = _require_sisgeo(request, user)
+    if denied:
+        return denied
+    from app.services import area_animal_values
+
+    return templates.TemplateResponse(
+        "sisgeo_producao.html",
+        _base_context(request, user, csrf_token, "area_analysis", title="Valor dos animais", ax_active="configuracoes", **_sisgeo_ctx(user),
+                      prd_view="valores", prd_data=area_animal_values.page_data(db, _area_scope(user))),
+    )
+
+
+@router.post("/sisgeo/configuracoes/valor-animais/salvar")
+def area_animal_values_save(request: Request, csrf_token: str = Form(...), dados: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    from app.services import area_animal_values, area_livestock
+
+    def run(scope):
+        area_animal_values.save(db, scope, area_livestock.parse_payload(dados), user.email or "")
+        return {"data": area_animal_values.page_data(db, scope), "message": "Valores gravados. A relação de semoventes já usa os novos valores."}
 
     return _area_production_json(db, user, run)
 

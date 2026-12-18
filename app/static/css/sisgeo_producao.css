@@ -666,3 +666,19 @@ input.pr-lzsw:checked{background:var(--pr-br);background-image:none}input.pr-lzs
   .pr-lzmb{grid-template-columns:1fr}.pr-lzml{border-right:0;padding:14px 18px}.pr-lzmr{display:none}
   .pr-mo.lz{width:100%}.pr-lzn{grid-template-columns:1fr}
 }
+/* Configurações › Valor dos animais (desenho SisgeoCfgValores, 18/12/2026) */
+.pr-va{background:#fff;border:1px solid var(--pr-ln);border-radius:16px;overflow:hidden}
+.pr-vaseg{flex-wrap:wrap}.pr-vaseg em{font-style:normal;font-size:11px;font-weight:700;margin-left:6px;padding:0 6px;border-radius:99px;background:#EEF3EB;color:#294127}
+.pr-vasel{display:none;width:100%}.pr-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.pr-vat td{padding:8px 16px;vertical-align:middle;border-top:1px solid var(--pr-ln2)}.pr-vat td:first-child{width:34%}.pr-vat td:nth-child(2){width:240px}
+.pr-vat td b{display:block;font-weight:600}.pr-vat td small{display:block;font-size:12px;color:var(--pr-sub);font-weight:500}
+.pr-vain{position:relative;display:block}.pr-vain em{position:absolute;left:12px;top:50%;transform:translateY(-50%);font-style:normal;font-size:13px;color:var(--pr-sub)}.pr-vain .pr-in{padding-left:38px;text-align:right;font-weight:600;height:42px}
+.pr-vasub td{background:#FBFCFA}.pr-vari{display:block;padding-left:22px;position:relative}.pr-vari:before{content:"";position:absolute;left:6px;top:-6px;width:10px;height:22px;border-left:1.5px solid #C9D2C6;border-bottom:1.5px solid #C9D2C6;border-radius:0 0 0 6px}.pr-vari .pr-in{height:42px}
+.pr-vasub td:last-child{display:flex;align-items:center;justify-content:space-between;gap:8px}.pr-vant{font-size:12.5px;color:var(--pr-sub)}
+@media (max-width:639px){
+  .pr-vaseg{display:none}.pr-vasel{display:block}
+  .pr-vat thead{display:none}.pr-vat,.pr-vat tbody,.pr-vat tr,.pr-vat td{display:block;width:auto!important}
+  .pr-vat tr{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:8px 10px;padding:12px 14px;border-top:1px solid var(--pr-ln2)}
+  .pr-vat td{padding:0;border:0}.pr-vat td:last-child{grid-column:1/-1}
+  .pr-vat tr.pr-vasub{grid-template-columns:minmax(0,1fr) 130px 44px;padding-left:26px}.pr-vasub td:last-child{grid-column:auto;justify-content:flex-end}.pr-vant{display:none}
+}

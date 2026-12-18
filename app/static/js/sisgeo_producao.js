@@ -25,6 +25,7 @@
     mais: 'M12 5v14M5 12h14', menos: 'M5 12h14', x: 'M6 6l12 12M18 6 6 18', ok: 'M20 6 9 17l-5-5', seta: 'm9 6 6 6-6 6', volta: 'm15 6-6 6 6 6',
     baixo: 'm6 9 6 6 6-6', info: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01', alerta: 'M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
     lapis: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z', dots: 'M12 6h.01M12 12h.01M12 18h.01', lixo: 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14',
+    rs: 'M12 3v18M16 7.5c-.8-1.5-2.3-2-4-2-2.2 0-4 1.2-4 3s1.8 2.6 4 3 4 1.2 4 3-1.8 3-4 3c-1.8 0-3.4-.7-4.2-2.2',
     planilha: 'M4 4h16v16H4zM4 10h16M4 15h16M10 4v16', laudo: 'M6 3h9l3 3v15H6zM9 17v-3M12 17v-6M15 17v-4', cfg: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
     doc: 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8M8 17h8', casa: 'M3 10.5 12 3l9 7.5V21H3zM9 21v-6h6v6',
     user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0', hash: 'M5 9h14M5 15h14M10 3 8 21M16 3l-2 18', rod: 'M4 4h16v16H4zM4 16h16',
@@ -77,6 +78,9 @@
     });
     for (let i = ac.length - 1; i >= bc.length; i -= 1) a.removeChild(ac[i]);
   };
+  // abas das Configurações do SiSGeo (a mesma lista nas telas daqui e em Contratos)
+  const navCfg = (on) => `<nav class="pr-tabs" aria-label="Seções das configurações">${[['contratos', '/sisgeo/configuracoes/contratos', 'doc', 'Contratos'], ['planilhas', '/sisgeo/configuracoes/planilhas', 'planilha', 'Planilhas'], ['rebanho', '/sisgeo/configuracoes/pastos-rebanho', 'boi', 'Pastos e rebanho'], ['valores', '/sisgeo/configuracoes/valor-animais', 'rs', 'Valor dos animais'], ['laudos', '/sisgeo/configuracoes/laudos', 'laudo', 'Laudos'], ['empresa', '/sisgeo/empresa', 'casa', 'Dados da empresa']]
+    .map(([k, href, i, t]) => (k === on ? `<span class="on" aria-current="page">${ic(i, 17)}${t}</span>` : `<a href="${href}">${ic(i, 17)}${t}</a>`)).join('')}</nav>`;
   const paint = (el, html) => { const t = document.createElement(el.tagName); t.innerHTML = html; morph(el, t); };
   const parseDec = (s) => { const t = String(s || '').replace(/\./g, '').replace(',', '.'); const v = parseFloat(t); return isFinite(v) ? v : null; };
   // o que falta no cadastro: primeiro a unidade da produção, depois os outros grupos obrigatórios
@@ -747,7 +751,7 @@
       root.innerHTML = `<div class="pr-pg${root.dataset.vis ? ' ja' : ''}">
         <div class="pr-head"><div class="pr-ht"><span class="pr-hic">${ic('cfg', 24, 1.8)}</span><div><small>Empresa · Configurações</small><h1>Planilhas de custo e receita</h1></div></div>
           <div class="pr-ha2"><button type="button" class="pr-btn" data-novo-ano>${ic('mais', 17, 2.2)}Preços de ${next}</button><button type="button" class="pr-btn is-primary" data-precos>${ic('lapis', 17)}Editar preços de ${esc(D.ano)}</button></div></div>
-        <nav class="pr-tabs" aria-label="Seções das configurações"><a href="/sisgeo/configuracoes/contratos">${ic('doc', 17)}Contratos</a><span class="on" aria-current="page">${ic('planilha', 17)}Planilhas</span><a href="/sisgeo/configuracoes/pastos-rebanho">${ic('boi', 17)}Pastos e rebanho</a><a href="/sisgeo/configuracoes/laudos">${ic('laudo', 17)}Laudos</a><a href="/sisgeo/empresa">${ic('casa', 17)}Dados da empresa</a></nav>
+        ${navCfg('planilhas')}
         <p class="pr-plsub">Valores por animal no ano, só o custo operacional. Cada forma tem 3 modelos (baixa, média e alta tecnologia) e os preços do ano valem para todos.</p>
         <div class="pr-bar"><div class="pr-seg" role="radiogroup" aria-label="Ano dos preços">${D.anos.map((a) => `<button type="button" role="radio" aria-checked="${a === D.ano}" class="${a === D.ano ? 'on' : ''}" data-ano="${a}">Preços de ${a}</button>`).join('')}</div>
           <span class="pr-pi az">Atualizados em ${esc(D.ref)}</span><span class="pr-reg">${esc(D.regiao)}</span></div>
@@ -905,7 +909,7 @@
       paint(root, `<div class="pr-pg${root.dataset.vis ? ' ja' : ''}">
         <div class="pr-head"><div class="pr-ht"><span class="pr-hic">${ic('cfg', 24, 1.8)}</span><div><small>Empresa · Configurações</small><h1>Pastos e rebanho</h1></div></div>
           <div class="pr-ha2"><button type="button" class="pr-btn" data-padrao>${ic('volta', 17, 2)}Voltar ao padrão</button></div></div>
-        <nav class="pr-tabs" aria-label="Seções das configurações"><a href="/sisgeo/configuracoes/contratos">${ic('doc', 17)}Contratos</a><a href="/sisgeo/configuracoes/planilhas">${ic('planilha', 17)}Planilhas</a><span class="on" aria-current="page">${ic('boi', 17)}Pastos e rebanho</span><a href="/sisgeo/configuracoes/laudos">${ic('laudo', 17)}Laudos</a><a href="/sisgeo/empresa">${ic('casa', 17)}Dados da empresa</a></nav>
+        ${navCfg('rebanho')}
         <section class="pr-rb"><div class="pr-rbtb" role="tablist" aria-label="Tabelas">
           <button type="button" role="tab" aria-selected="${aba === 'a'}" class="${aba === 'a' ? 'on' : ''}" data-aba="a">Tabela de apascentamento<em>${rowsOf('a').length} formas</em></button>
           <button type="button" role="tab" aria-selected="${aba === 'p'}" class="${aba === 'p' ? 'on' : ''}" data-aba="p">Plantel mínimo<em>${rowsOf('p').length} formas</em></button></div>
@@ -1036,7 +1040,7 @@
       const g = G(), a = assina(), ne = editados();
       paint(root, `<div class="pr-pg${root.dataset.vis ? ' ja' : ''}">
         <div class="pr-head"><div class="pr-ht"><span class="pr-hic">${ic('cfg', 24, 1.8)}</span><div><small>Empresa · Configurações</small><h1>Laudos</h1></div></div></div>
-        <nav class="pr-tabs" aria-label="Seções das configurações"><a href="/sisgeo/configuracoes/contratos">${ic('doc', 17)}Contratos</a><a href="/sisgeo/configuracoes/planilhas">${ic('planilha', 17)}Planilhas</a><a href="/sisgeo/configuracoes/pastos-rebanho">${ic('boi', 17)}Pastos e rebanho</a><span class="on" aria-current="page">${ic('laudo', 17)}Laudos</span><a href="/sisgeo/empresa">${ic('casa', 17)}Dados da empresa</a></nav>
+        ${navCfg('laudos')}
         <div class="pr-lzr">
           <div><span class="pr-lzi">${ic('user', 18)}</span><span><small>Assina por padrão</small><b>${a ? esc([a.name, a.registry].filter(Boolean).join(' · ')) : 'Nenhum técnico cadastrado'}</b></span></div>
           <div><span class="pr-lzi">${ic('hash', 18)}</span><span><small>Próximo número</small><b>${esc(g.proximo_t)}</b></span></div>
@@ -1160,9 +1164,75 @@
     draw();
   };
 
+  // ------------------------------------------------------------------ Configurações › Valor dos animais (valor por animal na relação de semoventes)
+  const valores = () => {
+    const copia = () => D.especies.map((e) => ({ ...e, categorias: e.categorias.map((c) => ({ t: c.t, s: c.s, v: c.v ? nf(c.v, 2) : '', racas: c.racas.map((r) => ({ r: r.r, v: nf(r.v, 2) })) })) }));
+    let E = copia(), sp = (E.find((e) => e.n) || E[0]).k, sujo = false, busy = false;
+    const esp = () => E.find((e) => e.k === sp);
+    const conta = (e) => e.categorias.filter((c) => c.v || c.racas.some((r) => r.v)).length;
+    const linha = (c, i) => `<tr data-cat="${i}"><td><b>${esc(c.t)}</b>${c.s ? `<small>${esc(c.s)}</small>` : ''}</td>
+        <td><span class="pr-vain"><em>R$</em><input class="pr-in" inputmode="numeric" placeholder="0,00" value="${esc(c.v)}" data-v aria-label="Valor por animal: ${esc(c.t)}"></span></td>
+        <td><button type="button" class="pr-lk" data-raca>${ic('mais', 15, 2.2)}Valor para uma raça</button></td></tr>
+      ${c.racas.map((r, j) => `<tr class="pr-vasub" data-cat="${i}" data-r="${j}"><td><span class="pr-vari"><input class="pr-in" list="pr-va-racas" placeholder="Raça" maxlength="40" value="${esc(r.r)}" data-rn aria-label="Raça de ${esc(c.t)}"></span></td>
+        <td><span class="pr-vain"><em>R$</em><input class="pr-in" inputmode="numeric" placeholder="0,00" value="${esc(r.v)}" data-rv aria-label="Valor de ${esc(r.r || 'outra raça')}: ${esc(c.t)}"></span></td>
+        <td><span class="pr-vant">Vale só para ${esc(r.r || 'esta raça')}</span><button type="button" class="pr-ib" data-tira aria-label="Tirar o valor da raça">${ic('lixo', 17)}</button></td></tr>`).join('')}`;
+    const draw = () => {
+      setTimeout(() => { root.dataset.vis = '1'; }, 0);
+      const e = esp();
+      paint(root, `<div class="pr-pg${root.dataset.vis ? ' ja' : ''}">
+        <div class="pr-head"><div class="pr-ht"><span class="pr-hic">${ic('cfg', 24, 1.8)}</span><div><small>Empresa · Configurações</small><h1>Valor dos animais</h1></div></div></div>
+        ${navCfg('valores')}
+        <p class="pr-plsub">O valor por animal que entra sozinho na relação de semoventes ao escolher a categoria (e a raça). Lá ele pode ser trocado só para aquele grupo.</p>
+        <div class="pr-bar"><div class="pr-seg pr-vaseg" role="radiogroup" aria-label="Espécie">${E.map((x) => `<button type="button" role="radio" aria-checked="${x.k === sp}" class="${x.k === sp ? 'on' : ''}" data-sp="${esc(x.k)}">${esc(x.k)}${conta(x) ? `<em>${conta(x)}</em>` : ''}</button>`).join('')}</div>
+          <label class="pr-vasel"><span class="pr-sr">Espécie</span><select class="pr-in" data-sps>${E.map((x) => `<option value="${esc(x.k)}" ${x.k === sp ? 'selected' : ''}>${esc(x.k)}</option>`).join('')}</select></label></div>
+        <section class="pr-va"><datalist id="pr-va-racas">${e.racas.map((r) => `<option value="${esc(r)}"></option>`).join('')}</datalist>
+          <div class="pr-rbw"><table class="pr-rbt pr-vat"><thead><tr><th>Categoria</th><th>Valor por animal</th><th>Raças com valor próprio</th></tr></thead>
+          <tbody data-key="${esc(sp)}-${e.categorias.map((c) => c.racas.length).join('.')}">${e.categorias.map(linha).join('')}</tbody></table></div>
+          <div class="pr-rbft"><small>${ic('info', 14, 2)} Categoria sem valor fica vazia na relação.${D.em ? ` Atualizado em ${esc(D.em)}${D.por ? ' por ' + esc(D.por) : ''}.` : ''}</small>
+            <div class="pr-rbac"><button type="button" class="pr-btn ${sujo ? '' : 'off'}" data-descarta ${sujo ? '' : 'disabled'}>Desfazer</button><button type="button" class="pr-btn is-primary ${sujo ? '' : 'off'}" data-salva ${sujo && !busy ? '' : 'disabled'}>${ic('ok', 16, 2.4)}${busy ? 'Salvando…' : 'Salvar valores'}</button></div></div></section></div>`);
+      root.querySelectorAll('[data-v],[data-rv]').forEach((i) => { if (!i.prMask) { maskDec(i, 2); i.prMask = true; } });
+    };
+    const cat = (el) => esp().categorias[Number(el.closest('[data-cat]').dataset.cat)];
+    root.addEventListener('input', (e) => {
+      const t = e.target;
+      if (t.matches('[data-v]')) cat(t).v = t.value;
+      else if (t.matches('[data-rv]')) cat(t).racas[Number(t.closest('[data-r]').dataset.r)].v = t.value;
+      else if (t.matches('[data-rn]')) cat(t).racas[Number(t.closest('[data-r]').dataset.r)].r = t.value;
+      else return;
+      if (!sujo) { sujo = true; draw(); }
+    });
+    root.addEventListener('change', (e) => { if (e.target.matches('[data-sps]')) { sp = e.target.value; draw(); } else if (e.target.matches('[data-rn]')) draw(); });
+    root.addEventListener('click', async (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.sp) { sp = b.dataset.sp; draw(); return; }
+      if (b.hasAttribute('data-raca')) {
+        const c = cat(b); c.racas.push({ r: '', v: '' }); sujo = true; draw();
+        const tr = root.querySelector(`tr[data-cat="${b.closest('[data-cat]').dataset.cat}"][data-r="${c.racas.length - 1}"] [data-rn]`);
+        if (tr) tr.focus();
+        return;
+      }
+      if (b.hasAttribute('data-tira')) { cat(b).racas.splice(Number(b.closest('[data-r]').dataset.r), 1); sujo = true; draw(); return; }
+      if (b.hasAttribute('data-descarta')) { E = copia(); sujo = false; draw(); toast('Alterações desfeitas.'); return; }
+      if (b.hasAttribute('data-salva')) {
+        if (busy) return;
+        const dados = {};
+        E.forEach((x) => { dados[x.k] = {}; x.categorias.forEach((c) => { dados[x.k][c.t] = { v: c.v, racas: c.racas }; }); });
+        busy = true; draw();
+        const r = await post('/sisgeo/configuracoes/valor-animais/salvar', { dados });
+        busy = false;
+        if (!r.ok) { draw(); toast(r.message || 'Não consegui gravar.', 'er'); return; }
+        D = r.data; E = copia(); sujo = false; draw(); toast(r.message);
+      }
+    });
+    window.addEventListener('beforeunload', (e) => { if (sujo) { e.preventDefault(); e.returnValue = ''; } });
+    draw();
+  };
+
   if (view === 'producao') producao();
   else if (view === 'planilhas') planilhas();
   else if (view === 'rebanho') rebanho();
   else if (view === 'laudos') laudos();
+  else if (view === 'valores') valores();
   else lista();
 })();

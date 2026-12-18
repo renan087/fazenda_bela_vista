@@ -326,9 +326,38 @@
         if (!matchMedia('(prefers-reduced-motion:reduce)').matches) i.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: 280, easing: 'ease-out' });
       });
     };
+    // valor padrão das Configurações › Valor dos animais: 1º o da categoria com a raça, 2º o da categoria; a pessoa pode trocar
+    const uv = q('unit_value');
+    uv.closest('.smv-f').insertAdjacentHTML('beforeend', '<p class="smv-vp" data-vp aria-live="polite"></p>');
+    const vp = el.querySelector('[data-vp]');
+    let auto = null; // o valor que veio sozinho; se a pessoa digitar outro, fica o dela
+    const padraoDe = () => {
+      const sp = especie(); const tab = (OP.valores || {})[sp] || {};
+      const ck = Object.keys(tab).find((c) => chave(c) === chave(q('category').value));
+      if (!ck) return null;
+      const c = tab[ck]; const rk = Object.keys(c.racas || {}).find((r) => chave(r) === chave(q('breed').value));
+      if (rk) return { v: c.racas[rk], de: `${ck} ${rk}` };
+      return c.v ? { v: c.v, de: ck } : null;
+    };
+    const selo = () => {
+      const on = auto != null && uv.value === auto;
+      vp.classList.toggle('is-on', on);
+      if (on) vp.innerHTML = `<span class="smv-vpc">${ic('ok', 12, 2.6)}Valor padrão</span><span>${esc(vp.dataset.de || '')}, das Configurações. Pode trocar só para este grupo.</span>`;
+    };
+    const valorPadrao = () => {
+      const p = padraoDe();
+      if (uv.value && uv.value !== auto) { selo(); return; } // a pessoa já digitou: fica o dela
+      const novo = p ? val(p.v) : '';
+      if (novo === uv.value && (auto != null || !novo)) { if (p) vp.dataset.de = p.de; selo(); return; }
+      uv.value = novo; auto = novo || null; vp.dataset.de = p ? p.de : '';
+      if (novo && !matchMedia('(prefers-reduced-motion:reduce)').matches) uv.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: 280, easing: 'ease-out' });
+      conta(); selo();
+    };
+    uv.addEventListener('input', selo);
     ligaMascaras(el);
     ligaCombos(el, opcoes, (k, digitando) => {
       if (k === 'breed' && !digitando) trocouRaca();
+      if (['species', 'category', 'breed'].includes(k)) setTimeout(valorPadrao, 0);
       if (k !== 'species' || digitando || !especie() || especie() === antes) return;
       // trocou a espécie: categoria e raça que são da outra saem
       const fora = (n, l) => { if (antes && OP.species[antes][l].some((x) => chave(x) === chave(q(n).value)) && !opcoes(n).some((x) => chave(x) === chave(q(n).value))) q(n).value = ''; };
@@ -336,12 +365,12 @@
       antes = especie();
       trocouRaca();
     });
-    // desenho aprovado: imóvel, categoria e raça com um toque; "Outra" abre o campo para digitar. Quantidade com − e +.
+    // imóvel com um toque ("Outra" abre o campo para digitar); categoria e raça em lista com busca (canvas SisgeoSemoBusca, 18/12). Quantidade com − e +.
     const grade = el.querySelector('.smv-g');
     const qk = document.createElement('div');
     qk.className = 'smv-qk';
     grade.before(qk);
-    const RAP = [['place', 'Em qual imóvel'], ['category', 'Categoria'], ['breed', 'Raça']];
+    const RAP = [['place', 'Em qual imóvel']];
     const solto = {};
     const rapido = () => {
       qk.innerHTML = RAP.map(([n, rot]) => {
@@ -369,6 +398,7 @@
     qtd.parentNode.classList.add('smv-stp');
     qtd.parentNode.querySelectorAll('[data-st]').forEach((b) => b.addEventListener('click', () => passo(Number(b.dataset.st))));
     rapido();
+    valorPadrao();
     el.addEventListener('input', () => { erro(el, ''); conta(); rapido(); });
     q('all_mine').addEventListener('change', (e) => { abreDobra(el, 'dono', !e.target.checked); if (!e.target.checked) q('share').focus(); });
     el.querySelector('[data-seg=lien]').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; b.parentNode.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); abreDobra(el, 'divida', b.dataset.v !== 'nao'); });

@@ -13,6 +13,7 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const pl = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const I = {
+    rs: 'M12 3v18M16 7.5c-.8-1.5-2.3-2-4-2-2.2 0-4 1.2-4 3s1.8 2.6 4 3 4 1.2 4 3-1.8 3-4 3c-1.8 0-3.4-.7-4.2-2.2',
     boi: 'M6 8C4 8 3 6.5 3 5c2 0 3.5.5 4.5 2h9C17.5 5.5 19 5 21 5c0 1.5-1 3-3 3M7 8c0 5 1 8 2 10 .6 1.3 1.7 2 3 2s2.4-.7 3-2c1-2 2-5 2-10',
     cfg: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
     doc: 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8M8 17h8',
@@ -53,7 +54,7 @@
     return `<div class="cfc-head"><div class="cfc-head-t"><span class="cfc-hic">${ic('cfg', 24, 1.8)}</span><div><small>Empresa · Configurações</small><h1>Contratos padrão</h1></div></div>
       <div class="cfc-head-a">${k.active ? `<a class="cfc-btn cfc-hide-m" href="${pdfUrl(k.active)}" target="_blank" rel="noopener">${ic('eye', 17)}Ver padrão em PDF</a>` : ''}
         <a class="cfc-btn is-primary" href="${editUrl()}">${ic('lapis', 17)}${k.draft ? 'Continuar rascunho' : 'Editar contrato padrão'}</a></div></div>
-      <nav class="cfc-sec" aria-label="Seções das configurações"><span class="is-on" aria-current="page">${ic('doc', 17)}Contratos</span><a href="/sisgeo/configuracoes/planilhas">${ic('planilha', 17)}Planilhas</a><a href="/sisgeo/configuracoes/pastos-rebanho">${ic('boi', 17)}Pastos e rebanho</a><a href="/sisgeo/configuracoes/laudos">${ic('laudo', 17)}Laudos</a><a href="/sisgeo/empresa">${ic('emp', 17)}Dados da empresa</a></nav>`;
+      <nav class="cfc-sec" aria-label="Seções das configurações"><span class="is-on" aria-current="page">${ic('doc', 17)}Contratos</span><a href="/sisgeo/configuracoes/planilhas">${ic('planilha', 17)}Planilhas</a><a href="/sisgeo/configuracoes/pastos-rebanho">${ic('boi', 17)}Pastos e rebanho</a><a href="/sisgeo/configuracoes/valor-animais">${ic('rs', 17)}Valor dos animais</a><a href="/sisgeo/configuracoes/laudos">${ic('laudo', 17)}Laudos</a><a href="/sisgeo/empresa">${ic('emp', 17)}Dados da empresa</a></nav>`;
   };
   const kpis = () => {
     const k = K();

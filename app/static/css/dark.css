@@ -13190,6 +13190,13 @@ html[data-sf-theme="dark"] .pr-lzpg .nm { color: var(--pr-sub); }
 html[data-sf-theme="dark"] .pr-lzpg i { background: var(--pr-ln); }
 html[data-sf-theme="dark"] .pr-lzpg i.g { background: #D5E2CE; }
 html[data-sf-theme="dark"] .pr-lzpg .rod { color: var(--pr-mut); }
+html[data-sf-theme="dark"] .pr-va { background: #121916; }
+html[data-sf-theme="dark"] .pr-vaseg em { background: #1D2A1D; color: #9BCB6B; }
+html[data-sf-theme="dark"] .pr-vat td small { color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-vain em { color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-vasub td { background: #1A231F; }
+html[data-sf-theme="dark"] .pr-vari:before { border-left: 1.5px solid #3A4740; border-bottom: 1.5px solid #3A4740; }
+html[data-sf-theme="dark"] .pr-vant { color: var(--pr-sub); }
 /* sisgeo_rodape.css */
 html[data-sf-theme="dark"] .sr-bar { background: rgba(15,21,19,.82); color: #fff; }
 html[data-sf-theme="dark"] .aa .sr-bar .leaflet-control-attribution, html[data-sf-theme="dark"] .aa .sr-bar .maplibregl-ctrl-attrib { background: none!important; color: rgba(255,255,255,.82); }
@@ -13362,6 +13369,8 @@ html[data-sf-theme="dark"] .smv-st:hover { background: #1A231F; border-color: #3
 html[data-sf-theme="dark"] .smv-lk-t { color: #A3ADA6; }
 html[data-sf-theme="dark"] .smv-lk { border: 1px solid #222C27; background: #1A231F; }
 html[data-sf-theme="dark"] .smv-lk-v { color: #A3ADA6; }
+html[data-sf-theme="dark"] .smv-vp { color: #A3ADA6; }
+html[data-sf-theme="dark"] .smv-vpc { background: #1D2A1D; color: #7FD69B; }
 /* sisgeo_sigef.css */
 html[data-sf-theme="dark"] .sg small { color: #A3ADA6; }
 html[data-sf-theme="dark"] .sg-cd { background: #121916; }
