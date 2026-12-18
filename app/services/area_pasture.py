@@ -402,11 +402,11 @@ def compute(db: Session, scope: Any, prop: AreaProperty, client: AreaClient | No
             continue
         den_ano, den_se = ctx["c_ag"] * ctx["aguas"] + ctx["c_se"] * ctx["seca"], ctx["c_se"] * ctx["seca"]
         t_ha = FORRAGENS[f["forr"]][1]
-        calc_ha = t_ha * 1000 * FORAGE_USE / den_ano  # UA por ha no ano pela forragem
+        calc_ha = t_ha * 1000 * FORAGE_USE / den_se  # UA por ha na seca pela forragem (a lavoura de apoio entra na seca)
         if f["forr"] == "outra" and not f["tec"]:
             continue  # outra forragem sem o número do técnico não tem como entrar na conta
-        uaha = f["tv"] if f["tec"] else calc_ha
-        dm = f["ha"] * uaha * den_ano  # kg de matéria seca aproveitada no ano
+        uaha = f["tv"] if f["tec"] else calc_ha  # número do técnico = UA por ha na seca
+        dm = f["ha"] * uaha * den_se  # kg de matéria seca aproveitada no ano
         apoio.append({**f, "forr_nome": FORRAGENS[f["forr"]][0], "t_ha": t_ha, "dm": dm, "uaha_calc": calc_ha, "uaha": uaha,
                       "ua_se": dm / den_se, "ua": dm / den_ano})
     ua_apoio = sum(a["ua"] for a in apoio)

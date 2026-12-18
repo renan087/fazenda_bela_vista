@@ -246,7 +246,7 @@
       <span class="n"><b>${nf(p.r_ua)} UA</b><small>${nf(p.r_ano, 2)} UA/ha</small></span>${ic('dir', 16, 2.2)}</button>`;
     const apoio = (a) => `<div class="pc-pr pc-ap" role="button" tabindex="0" data-apoio="${esc(a.key)}"><span class="pc-sw ap">${ic('cana', 20, 2)}</span>
       <span><b>${esc(a.nome)}</b><small>${nf(a.ha, 2)} ha · da avaliação do imóvel</small></span>
-      <span class="pc-cpc"><span class="pc-cp"><b>${esc(a.forr_nome)}</b><span class="pc-pi b">Apoio na seca</span></span><small>${a.tec ? `Número do técnico: ${nf(a.uaha, 2)} UA por ha no ano` : `Cortada e dada no cocho · ${nf(a.t_ha)} t de matéria seca por ha`}</small></span>
+      <span class="pc-cpc"><span class="pc-cp"><b>${esc(a.forr_nome)}</b><span class="pc-pi b">Apoio na seca</span></span><small>${a.tec ? `Número do técnico: ${nf(a.uaha, 2)} UA por ha na seca` : `Cortada e dada no cocho · ${nf(a.t_ha)} t de matéria seca por ha`}</small></span>
       <span class="n"><b class="se">+${nf(a.ua_se)} UA</b><small>na seca (${nf(C.ctx.seca)} dias)</small></span>
       <span class="pc-mw"><button type="button" class="pc-ib pc-mn" data-mn="${esc(a.key)}" aria-label="Mais ações" aria-haspopup="menu">${ic('dots', 20, 3)}</button></span></div>`;
     const avs = C.pastos.filter((p) => p.av), pas = C.pastos.filter((p) => !p.av);
@@ -274,12 +274,12 @@
     const FO = D.forragens;
     const fo = (k) => FO.find((f) => f.k === k) || { k, t: k, tms: 0 };
     const den = { ano: ctx.c_ag * ctx.aguas + ctx.c_se * ctx.seca, se: ctx.c_se * ctx.seca };
-    const calcHa = (k) => fo(k).tms * 1000 * D.aproveita / den.ano;
+    const calcHa = (k) => fo(k).tms * 1000 * D.aproveita / den.se;  // UA por ha na seca
     const usaTec = (st) => st.tec || st.forr === 'outra';
     const conta = (st) => {
       const ha = parseDec(st.ha) || 0, uh = usaTec(st) ? (parseDec(st.tv) || 0) : calcHa(st.forr);
-      const ano = ha * uh;
-      return { ano, se: ano * den.ano / den.se, uh };
+      const se = ha * uh;  // o número do técnico vale na seca, quando a lavoura entra
+      return { se, ano: se * den.se / den.ano, uh };
     };
     const pill = (st) => {
       if (!st.on) return '';
@@ -290,7 +290,7 @@
     const res = (st) => {
       const r = conta(st);
       if (!(r.uh > 0)) return `${ic('info', 18, 2)}<span>Informe a UA por hectare do técnico.</span>`;
-      return `${ic('sol', 18, 2)}<span>Sustenta <b>${nf(r.ano, 1)} UA no ano</b> · <b>+${nf(r.se)} UA na seca</b>${usaTec(st) ? '<i class="pc-chip">Do técnico</i>' : ''}</span>`;
+      return `${ic('sol', 18, 2)}<span>Sustenta <b>+${nf(r.se)} UA na seca</b> · <b>${nf(r.ano, 1)} UA no ano</b>${usaTec(st) ? '<i class="pc-chip">Do técnico</i>' : ''}</span>`;
     };
     const mark = (t, q) => {
       const i = q ? semAcento(t).indexOf(semAcento(q)) : -1;
@@ -322,8 +322,8 @@
       const tec = usaTec(st);
       return `<div class="pc-op on" data-op="${k}">${head}<div class="pc-ox ${novo === u.key ? 'nv' : ''}">${seg}
         <div class="pc-g2">${cbox(k, st)}${area}</div>
-        <div class="pc-tk"><label class="pc-ck pc-ck2"><input type="checkbox" role="switch" data-tec ${tec ? 'checked' : ''} ${outra ? 'disabled' : ''}><span><b>Usar o número do técnico</b><small>${outra ? 'Outra forragem só entra com o número do técnico' : `Calculado: ${nf(calcHa(st.forr), 2)} UA por ha no ano`}</small></span></label>
-          ${tec ? `<span class="pc-hw"><input class="pc-in" inputmode="numeric" data-tv value="${esc(st.tv)}" placeholder="0,00" aria-label="UA por hectare no ano, do técnico"><em>UA/ha no ano</em></span>` : ''}</div>
+        <div class="pc-tk"><label class="pc-ck pc-ck2"><input type="checkbox" role="switch" data-tec ${tec ? 'checked' : ''} ${outra ? 'disabled' : ''}><span><b>Usar o número do técnico</b><small>${outra ? 'Outra forragem só entra com o número do técnico' : `Calculado: ${nf(calcHa(st.forr), 2)} UA por ha na seca`}</small></span></label>
+          ${tec ? `<span class="pc-hw"><input class="pc-in" inputmode="numeric" data-tv value="${esc(st.tv)}" placeholder="0,00" aria-label="UA por hectare na seca, do técnico"><em>UA/ha na seca</em></span>` : ''}</div>
         <p class="pc-res" data-res>${res(st)}</p></div></div>`;
     };
     const render = (foco) => {

@@ -185,21 +185,21 @@ def test_crop_from_the_valuation_feeds_the_herd_in_the_dry_season(cap):
     assert pdf.status_code == 200 and "capacidade_apascentamento_" in pdf.headers.get("content-disposition", "")
     _, text = _pdf_text(pdf.content)
     assert "Forragem de apoio" in text and "Cana-de-açúcar" in text and "Capacidade de apascentamento" in text
-    # número do técnico na lavoura: UA por ha no ano substitui a conta da forragem; a seca sai na mesma proporção
+    # número do técnico na lavoura: UA por ha na seca substitui a conta da forragem; o ano sai na mesma proporção
     ctx = c["ctx"]
     den_ano, den_se = ctx["c_ag"] * ctx["aguas"] + ctx["c_se"] * ctx["seca"], ctx["c_se"] * ctx["seca"]
     tec = cap.post("alimento", dados=json.dumps([{"key": "lavoura", "modo": "apoio", "forr": "milheto", "ha": "2,0000", "tec": True, "tv": "4,00"}]))
     assert tec.status_code == 200, tec.text
     a = tec.json()["data"]["cap"]["apoio"][0]
-    assert a["tec"] and a["forr_nome"] == "Milheto" and round(a["ua"], 2) == 8.0 and round(a["ua_se"], 2) == round(8 * den_ano / den_se, 2)
-    assert round(a["uaha_calc"], 4) == round(8000 * 0.8 / den_ano, 4)
+    assert a["tec"] and a["forr_nome"] == "Milheto" and round(a["ua_se"], 2) == 8.0 and round(a["ua"], 2) == round(8 * den_se / den_ano, 2)
+    assert round(a["uaha_calc"], 4) == round(8000 * 0.8 / den_se, 4)
     sem = cap.post("alimento", dados=json.dumps([{"key": "lavoura", "modo": "apoio", "forr": "outra", "ha": "2", "tv": ""}]))
     assert sem.status_code == 422 and "técnico" in sem.text
     outra = cap.post("alimento", dados=json.dumps([{"key": "lavoura", "modo": "apoio", "forr": "outra", "ha": "1", "tv": "2,50"},
                                                   {"key": "manual1", "modo": "pasto", "ha": "0,8"}]))
     assert outra.status_code == 200, outra.text
     a = outra.json()["data"]["cap"]["apoio"][0]
-    assert a["tec"] and a["forr_nome"] == "Outra forragem" and round(a["ua"], 2) == 2.5
+    assert a["tec"] and a["forr_nome"] == "Outra forragem" and round(a["ua_se"], 2) == 2.5
     pdf = cap.app.get(f"{cap.url}/1/laudo.pdf")
     _, text = _pdf_text(pdf.content)
     assert "Outra forragem" in text and "técnico" in text
