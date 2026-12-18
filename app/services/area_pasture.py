@@ -372,7 +372,7 @@ def _food(setup: dict, uses: list[dict] | None) -> list[dict]:
         tv = float(raw.get("tv") or 0)
         tec = bool(raw.get("tec")) and tv > 0
         out.append({"key": key, "nome": u["nome"], "ha": round(ha, 4), "ha_uso": u["ha"], "classe": u["classe"], "modo": raw["modo"], "forr": forr,
-                    "tec": tec, "tv": round(tv, 2) if tec else 0.0})
+                    "tec": tec, "tv": round(tv, 2) if tec else 0.0, "seca": raw.get("seca") is not False})
     return out
 
 
@@ -402,13 +402,17 @@ def compute(db: Session, scope: Any, prop: AreaProperty, client: AreaClient | No
             continue
         den_ano, den_se = ctx["c_ag"] * ctx["aguas"] + ctx["c_se"] * ctx["seca"], ctx["c_se"] * ctx["seca"]
         t_ha = FORRAGENS[f["forr"]][1]
-        calc_ha = t_ha * 1000 * FORAGE_USE / den_se  # UA por ha na seca pela forragem (a lavoura de apoio entra na seca)
+        # a pessoa escolhe: "só na seca" (a comida toda vai para os dias de seca e não soma na capacidade do ano) ou
+        # "o ano todo" (complemento dividido pelos 365 dias: o mesmo tanto de animais nas águas e na seca). Desenho SisgeoCapUsoSeca, 18/12.
+        den = den_se if f["seca"] else den_ano
+        calc_ha = t_ha * 1000 * FORAGE_USE / den  # UA por ha pela forragem, na seca ou o ano todo
         if f["forr"] == "outra" and not f["tec"]:
             continue  # outra forragem sem o número do técnico não tem como entrar na conta
-        uaha = f["tv"] if f["tec"] else calc_ha  # número do técnico = UA por ha na seca
-        dm = f["ha"] * uaha * den_se  # kg de matéria seca aproveitada no ano
+        uaha = f["tv"] if f["tec"] else calc_ha  # número do técnico na mesma unidade da chave
+        dm = f["ha"] * uaha * den  # kg de matéria seca aproveitada no ano
+        ua_f = dm / den
         apoio.append({**f, "forr_nome": FORRAGENS[f["forr"]][0], "t_ha": t_ha, "dm": dm, "uaha_calc": calc_ha, "uaha": uaha,
-                      "ua_se": dm / den_se, "ua": dm / den_ano})
+                      "ua_se": ua_f, "ua": 0.0 if f["seca"] else ua_f})
     ua_apoio = sum(a["ua"] for a in apoio)
     ua_year = ua_pasto + ua_apoio
     ua_wet = sum(p["r_ua_ag"] for p in pastos)
@@ -596,7 +600,8 @@ def save_food(db: Session, scope: Any, client_id: Any, prop_id: Any, items: Any,
         ha = _num(it.get("ha"))
         if ha is None or ha <= 0 or ha > u["ha"] + 1e-6:
             raise AreaRecordError(f"{u['nome']}: a área usada para o gado vai de 0,0001 a {nf(u['ha'], 4)} ha.")
-        out[u["key"]] = {"modo": modo, "forr": forr if modo == "apoio" else "", "ha": round(ha, 4), "tec": tec, "tv": round(tv or 0, 2)}
+        out[u["key"]] = {"modo": modo, "forr": forr if modo == "apoio" else "", "ha": round(ha, 4), "tec": tec, "tv": round(tv or 0, 2),
+                         "seca": it.get("seca") is not False}
     row = _row(db, scope, prop.id)
     setup = dict((row.data if row else None) or {})
     setup["alimento"] = out

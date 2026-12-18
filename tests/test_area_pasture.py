@@ -155,6 +155,10 @@ def test_report_by_stocking_method_is_in_hectares(cap):
     assert "tabela" not in low and "natureza do resultado" not in low and "banco" not in low
 
 
+def av_ua(c):
+    return sum(p["r_ua"] for p in c["pastos"] if p.get("av"))
+
+
 def test_crop_from_the_valuation_feeds_the_herd_in_the_dry_season(cap):
     from test_area_valuation import _save
 
@@ -176,7 +180,9 @@ def test_crop_from_the_valuation_feeds_the_herd_in_the_dry_season(cap):
     cana = c["apoio"][0]
     assert round(cana["ua_se"], 1) == round(2 * 25000 * 0.8 / (11.25 * 215), 1)  # 16,5 UA na seca
     assert c["total"]["apoio_se"] == cana["ua_se"] and c["total"]["se"] > before["total"]["se"] + cana["ua_se"]
-    assert c["total"]["ano"] > before["total"]["ano"] + cana["ua"] - 0.01
+    # só na seca (padrão): reforça a seca e não soma na capacidade do ano
+    assert cana["seca"] and cana["ua"] == 0 and c["total"]["apoio"] == 0
+    assert round(c["total"]["ano"], 4) == round(before["total"]["ano"] + av_ua(c), 4)
     av = [p for p in c["pastos"] if p["key"] == "av_manual1"][0]
     assert av["ha"] == 0.8 and av["av"]
     from test_area_livestock import _pdf_text
@@ -184,15 +190,28 @@ def test_crop_from_the_valuation_feeds_the_herd_in_the_dry_season(cap):
     pdf = cap.app.get(f"{cap.url}/1/laudo.pdf")
     assert pdf.status_code == 200 and "capacidade_apascentamento_" in pdf.headers.get("content-disposition", "")
     _, text = _pdf_text(pdf.content)
-    assert "Forragem de apoio" in text and "Cana-de-açúcar" in text and "Capacidade de apascentamento" in text
-    # número do técnico na lavoura: UA por ha na seca substitui a conta da forragem; o ano sai na mesma proporção
+    assert "Forragem de apoio" in text and "Cana-de-açúcar" in text and "Capacidade de apascentamento" in text and "só na seca" in text
+    # o ano todo: a mesma comida dividida pelos 365 dias, com o mesmo número no ano e na seca
     ctx = c["ctx"]
     den_ano, den_se = ctx["c_ag"] * ctx["aguas"] + ctx["c_se"] * ctx["seca"], ctx["c_se"] * ctx["seca"]
+    ano = cap.post("alimento", dados=json.dumps([{"key": "lavoura", "modo": "apoio", "forr": "cana", "ha": "2,0000", "seca": False},
+                                                {"key": "manual1", "modo": "pasto", "ha": "0,8"}]))
+    assert ano.status_code == 200, ano.text
+    ca = ano.json()["data"]["cap"]
+    a = ca["apoio"][0]
+    assert not a["seca"] and round(a["ua"], 4) == round(a["ua_se"], 4) == round(2 * 25000 * 0.8 / den_ano, 4)
+    assert round(ca["total"]["ano"], 4) == round(c["total"]["ano"] + a["ua"], 4)
+    _, text = _pdf_text(cap.app.get(f"{cap.url}/1/laudo.pdf").content)
+    assert "complemento o ano todo" in text
+    # número do técnico na lavoura: vale na unidade da chave (só na seca: UA por ha na seca)
     tec = cap.post("alimento", dados=json.dumps([{"key": "lavoura", "modo": "apoio", "forr": "milheto", "ha": "2,0000", "tec": True, "tv": "4,00"}]))
     assert tec.status_code == 200, tec.text
     a = tec.json()["data"]["cap"]["apoio"][0]
-    assert a["tec"] and a["forr_nome"] == "Milheto" and round(a["ua_se"], 2) == 8.0 and round(a["ua"], 2) == round(8 * den_se / den_ano, 2)
+    assert a["tec"] and a["forr_nome"] == "Milheto" and round(a["ua_se"], 2) == 8.0 and a["ua"] == 0
     assert round(a["uaha_calc"], 4) == round(8000 * 0.8 / den_se, 4)
+    tec = cap.post("alimento", dados=json.dumps([{"key": "lavoura", "modo": "apoio", "forr": "milheto", "ha": "2,0000", "tec": True, "tv": "4,00", "seca": False}]))
+    a = tec.json()["data"]["cap"]["apoio"][0]
+    assert round(a["ua"], 2) == round(a["ua_se"], 2) == 8.0 and round(a["uaha_calc"], 4) == round(8000 * 0.8 / den_ano, 4)
     sem = cap.post("alimento", dados=json.dumps([{"key": "lavoura", "modo": "apoio", "forr": "outra", "ha": "2", "tv": ""}]))
     assert sem.status_code == 422 and "técnico" in sem.text
     outra = cap.post("alimento", dados=json.dumps([{"key": "lavoura", "modo": "apoio", "forr": "outra", "ha": "1", "tv": "2,50"},

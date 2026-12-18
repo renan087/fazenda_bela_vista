@@ -246,8 +246,8 @@
       <span class="n"><b>${nf(p.r_ua)} UA</b><small>${nf(p.r_ano, 2)} UA/ha</small></span>${ic('dir', 16, 2.2)}</button>`;
     const apoio = (a) => `<div class="pc-pr pc-ap" role="button" tabindex="0" data-apoio="${esc(a.key)}"><span class="pc-sw ap">${ic('cana', 20, 2)}</span>
       <span><b>${esc(a.nome)}</b><small>${nf(a.ha, 2)} ha · da avaliação do imóvel</small></span>
-      <span class="pc-cpc"><span class="pc-cp"><b>${esc(a.forr_nome)}</b><span class="pc-pi b">Apoio na seca</span></span><small>${a.tec ? `Número do técnico: ${nf(a.uaha, 2)} UA por ha na seca` : `Cortada e dada no cocho · ${nf(a.t_ha)} t de matéria seca por ha`}</small></span>
-      <span class="n"><b class="se">+${nf(a.ua_se)} UA</b><small>na seca (${nf(C.ctx.seca)} dias)</small></span>
+      <span class="pc-cpc"><span class="pc-cp"><b>${esc(a.forr_nome)}</b><span class="pc-pi b">${a.seca === false ? 'O ano todo' : 'Só na seca'}</span></span><small>${a.tec ? `Número do técnico: ${nf(a.uaha, 2)} UA por ha ${a.seca === false ? 'o ano todo' : 'na seca'}` : `Cortada e dada no cocho · ${nf(a.t_ha)} t de matéria seca por ha`}</small></span>
+      <span class="n">${a.seca === false ? `<b>+${nf(a.ua, 1)} UA</b><small>o ano todo</small>` : `<b class="se">+${nf(a.ua_se)} UA</b><small>só na seca (${nf(C.ctx.seca)} dias)</small>`}</span>
       <span class="pc-mw"><button type="button" class="pc-ib pc-mn" data-mn="${esc(a.key)}" aria-label="Mais ações" aria-haspopup="menu">${ic('dots', 20, 3)}</button></span></div>`;
     const avs = C.pastos.filter((p) => p.av), pas = C.pastos.filter((p) => !p.av);
     return `${nota}<section class="pc-cd pc-list" aria-label="Áreas de alimento">${pas.map(pasto).join('')}${avs.map(pasto).join('')}${(C.apoio || []).map(apoio).join('')}</section>
@@ -265,32 +265,33 @@
       return L0;
     }
     const S = {};
-    (C.apoio || []).forEach((a) => { S[a.key] = { on: true, modo: 'apoio', forr: a.forr, ha: nf(a.ha, 4), tec: !!a.tec, tv: a.tec ? nf(a.tv, 2) : '' }; });
-    C.pastos.filter((p) => p.av).forEach((p) => { S[p.key.slice(3)] = { on: true, modo: 'pasto', forr: 'cana', ha: nf(p.ha, 4), tec: false, tv: '' }; });
-    C.usos.forEach((u) => { if (!S[u.key]) S[u.key] = { on: false, modo: /cana|milho|sorgo|palma|capineira|lavoura/i.test(u.nome + u.key) ? 'apoio' : 'pasto', forr: guess(u.nome), ha: nf(u.ha, 4), tec: false, tv: '' }; });
+    (C.apoio || []).forEach((a) => { S[a.key] = { on: true, modo: 'apoio', forr: a.forr, ha: nf(a.ha, 4), tec: !!a.tec, tv: a.tec ? nf(a.tv, 2) : '', seca: a.seca !== false }; });
+    C.pastos.filter((p) => p.av).forEach((p) => { S[p.key.slice(3)] = { on: true, modo: 'pasto', forr: 'cana', ha: nf(p.ha, 4), tec: false, tv: '', seca: true }; });
+    C.usos.forEach((u) => { if (!S[u.key]) S[u.key] = { on: false, modo: /cana|milho|sorgo|palma|capineira|lavoura/i.test(u.nome + u.key) ? 'apoio' : 'pasto', forr: guess(u.nome), ha: nf(u.ha, 4), tec: false, tv: '', seca: true }; });
     const L = openLayer('', 'mo');
     L.box.classList.add('pc-inc');
     let busy = false, novo = null;
     const FO = D.forragens;
     const fo = (k) => FO.find((f) => f.k === k) || { k, t: k, tms: 0 };
     const den = { ano: ctx.c_ag * ctx.aguas + ctx.c_se * ctx.seca, se: ctx.c_se * ctx.seca };
-    const calcHa = (k) => fo(k).tms * 1000 * D.aproveita / den.se;  // UA por ha na seca
+    // "Usar só na seca" (padrão): a comida toda vai para a seca; desligada, é complemento dividido pelo ano todo
+    const calcHa = (k, seca = true) => fo(k).tms * 1000 * D.aproveita / (seca ? den.se : den.ano);  // UA por ha na seca ou o ano todo
     const usaTec = (st) => st.tec || st.forr === 'outra';
+    const unid = (st) => (st.seca ? 'na seca' : 'o ano todo');
     const conta = (st) => {
-      const ha = parseDec(st.ha) || 0, uh = usaTec(st) ? (parseDec(st.tv) || 0) : calcHa(st.forr);
-      const se = ha * uh;  // o número do técnico vale na seca, quando a lavoura entra
-      return { se, ano: se * den.se / den.ano, uh };
+      const uh = usaTec(st) ? (parseDec(st.tv) || 0) : calcHa(st.forr, st.seca);
+      return { ua: (parseDec(st.ha) || 0) * uh, uh };  // o número do técnico vale na mesma unidade da chave
     };
     const pill = (st) => {
       if (!st.on) return '';
       if (st.modo === 'pasto') return `<span class="pc-pill g">Vira pasto</span>`;
       const r = conta(st);
-      return r.uh > 0 ? `<span class="pc-pill">+${nf(r.se)} UA na seca</span>` : '';
+      return r.uh > 0 ? `<span class="pc-pill">+${st.seca ? nf(r.ua) + ' UA na seca' : nf(r.ua, 1) + ' UA no ano'}</span>` : '';
     };
     const res = (st) => {
       const r = conta(st);
       if (!(r.uh > 0)) return `${ic('info', 18, 2)}<span>Informe a UA por hectare do técnico.</span>`;
-      return `${ic('sol', 18, 2)}<span>Sustenta <b>+${nf(r.se)} UA na seca</b> · <b>${nf(r.ano, 1)} UA no ano</b>${usaTec(st) ? '<i class="pc-chip">Do técnico</i>' : ''}</span>`;
+      return `${ic('sol', 18, 2)}<span>${st.seca ? `Sustenta <b>+${nf(r.ua)} UA na seca</b> · não entra na conta do ano` : `Sustenta <b>+${nf(r.ua, 1)} UA o ano todo</b> · vale também na seca`}${usaTec(st) ? '<i class="pc-chip">Do técnico</i>' : ''}</span>`;
     };
     const mark = (t, q) => {
       const i = q ? semAcento(t).indexOf(semAcento(q)) : -1;
@@ -322,8 +323,9 @@
       const tec = usaTec(st);
       return `<div class="pc-op on" data-op="${k}">${head}<div class="pc-ox ${novo === u.key ? 'nv' : ''}">${seg}
         <div class="pc-g2">${cbox(k, st)}${area}</div>
-        <div class="pc-tk"><label class="pc-ck pc-ck2"><input type="checkbox" role="switch" data-tec ${tec ? 'checked' : ''} ${outra ? 'disabled' : ''}><span><b>Usar o número do técnico</b><small>${outra ? 'Outra forragem só entra com o número do técnico' : `Calculado: ${nf(calcHa(st.forr), 2)} UA por ha na seca`}</small></span></label>
-          ${tec ? `<span class="pc-hw"><input class="pc-in" inputmode="numeric" data-tv value="${esc(st.tv)}" placeholder="0,00" aria-label="UA por hectare na seca, do técnico"><em>UA/ha na seca</em></span>` : ''}</div>
+        <label class="pc-ck pc-ck2 pc-sec"><input type="checkbox" role="switch" data-seca ${st.seca ? 'checked' : ''}><span><b>Usar só na seca</b><small>${st.seca ? `Toda a comida vai para os ${nf(ctx.seca)} dias de seca, quando o pasto não cresce.` : 'Desligado: complemento dividido pelo ano todo, o mesmo tanto de animais nas águas e na seca.'}</small></span></label>
+        <div class="pc-tk"><label class="pc-ck pc-ck2"><input type="checkbox" role="switch" data-tec ${tec ? 'checked' : ''} ${outra ? 'disabled' : ''}><span><b>Usar o número do técnico</b><small>${outra ? 'Outra forragem só entra com o número do técnico' : `Calculado: ${nf(calcHa(st.forr, st.seca), 2)} UA por ha ${unid(st)}`}</small></span></label>
+          ${tec ? `<span class="pc-hw"><input class="pc-in" inputmode="numeric" data-tv value="${esc(st.tv)}" placeholder="0,00" aria-label="UA por hectare ${unid(st)}, do técnico"><em>${st.seca ? 'UA/ha na seca' : 'UA/ha no ano'}</em></span>` : ''}</div>
         <p class="pc-res" data-res>${res(st)}</p></div></div>`;
     };
     const render = (foco) => {
@@ -346,8 +348,13 @@
         const tec = el.querySelector('[data-tec]');
         if (tec) tec.addEventListener('change', () => {
           st.tec = tec.checked;
-          if (st.tec && !parseDec(st.tv)) st.tv = st.forr === 'outra' ? '' : nf(calcHa(st.forr), 2);
+          if (st.tec && !parseDec(st.tv)) st.tv = st.forr === 'outra' ? '' : nf(calcHa(st.forr, st.seca), 2);
           render(st.tec ? `[data-op="${key}"] [data-tv]` : `[data-op="${key}"] [data-tec]`);
+        });
+        const sec = el.querySelector('[data-seca]');
+        if (sec) sec.addEventListener('change', () => {
+          st.seca = sec.checked;
+          render(`[data-op="${key}"] [data-seca]`);
         });
         const tv = el.querySelector('[data-tv]');
         if (tv) { maskDec(tv, 2); tv.addEventListener('input', () => { st.tv = tv.value; upd(); }); }
@@ -358,7 +365,7 @@
         if (busy) return;
         const itens = C.usos.filter((u) => u.pode && S[u.key].on).map((u) => {
           const st = S[u.key];
-          return { key: u.key, modo: st.modo, forr: st.forr, ha: st.ha, tec: st.modo === 'apoio' && usaTec(st), tv: st.modo === 'apoio' && usaTec(st) ? st.tv : '' };
+          return { key: u.key, modo: st.modo, forr: st.forr, ha: st.ha, tec: st.modo === 'apoio' && usaTec(st), tv: st.modo === 'apoio' && usaTec(st) ? st.tv : '', seca: st.seca !== false };
         });
         busy = true; render();
         const r = await post('alimento', { dados: itens });
@@ -429,7 +436,7 @@
   };
   const tirar = async (key) => {
     const C = D.cap;
-    const itens = [...(C.apoio || []).map((a) => ({ key: a.key, modo: 'apoio', forr: a.forr, ha: nf(a.ha, 4), tec: !!a.tec, tv: a.tec ? nf(a.tv, 2) : '' })),
+    const itens = [...(C.apoio || []).map((a) => ({ key: a.key, modo: 'apoio', forr: a.forr, ha: nf(a.ha, 4), tec: !!a.tec, tv: a.tec ? nf(a.tv, 2) : '', seca: a.seca !== false })),
       ...C.pastos.filter((p) => p.av).map((p) => ({ key: p.key.slice(3), modo: 'pasto', forr: '', ha: nf(p.ha, 4) }))].filter((i) => i.key !== key);
     afterSave(await post('alimento', { dados: itens }));
   };

@@ -106,7 +106,7 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
     d.need(96)
     d.p.rect(LEFT, d.y, WIDTH, 84, DARK, radius=12)
     d.p.text(LEFT + 20, d.y + 24, "CONCLUSÃO", 9.5, 600, "#C9DDBF", spacing=0.6)
-    d.p.text(LEFT + 20, d.y + 50, f"O {'imóvel' if c.get('apoio') else 'pasto do imóvel'} tem capacidade para {nf(ua_year)} UA no ano.", 16, 800, "#FFFFFF")
+    d.p.text(LEFT + 20, d.y + 50, f"O {'imóvel' if t.get('apoio') else 'pasto do imóvel'} tem capacidade para {nf(ua_year)} UA no ano.", 16, 800, "#FFFFFF")
     d.p.text(LEFT + 20, d.y + 70, f"São {nf(t['uaha'], 2)} UA por hectare em {nf(area, 1)} ha de pasto. Uma UA é um animal de 450 kg de peso vivo.", 10.5, 400, "#DDE8D6")
     d.y += 100
     d.need(92)
@@ -177,9 +177,13 @@ def _pastures_first(d: _Laudo, data: dict, c: dict, area: float, t: dict, ua_yea
     if apoio:  # lavoura da avaliação do imóvel cortada ou ensilada para o gado
         seca = c["ctx"]["seca"]
         d.table([("Forragem de apoio", 2.6, "left"), ("Cultura", 2.2, "left"), ("Área (ha)", 1.1, "right"), ("t MS/ha", 1.0, "right"), ("UA na seca", 1.2, "right"), ("UA no ano", 1.1, "right")],
-                [[a["nome"], a["forr_nome"], nf(a["ha"], 2), "técnico" if a.get("tec") else nf(a["t_ha"]), nf(a["ua_se"], 1), nf(a["ua"], 1)] for a in apoio],
+                [[a["nome"], a["forr_nome"], nf(a["ha"], 2), "técnico" if a.get("tec") else nf(a["t_ha"]), nf(a["ua_se"], 1), "só na seca" if a.get("seca", True) else nf(a["ua"], 1)] for a in apoio],
                 ["Total", "", nf(t["apoio_ha"], 2), "", nf(t["apoio_se"], 1), nf(t["apoio"], 1)])
-        d.note(f"Forragem cortada, ensilada ou dada no cocho na seca ({nf(seca)} dias), com 80% aproveitado. Capacidade total no ano: {nf(ua_year, 1)} UA.")
+        so_seca = all(a.get("seca", True) for a in apoio)
+        uso = f"usada só na seca ({nf(seca)} dias)" if so_seca else ("dada como complemento o ano todo" if not any(a.get("seca", True) for a in apoio)
+                                                                     else f"usada só na seca ({nf(seca)} dias) ou como complemento o ano todo, como indicado")
+        d.note(f"Forragem cortada, ensilada ou dada no cocho, {uso}, com 80% aproveitado. A usada só na seca reforça a seca e não soma no ano. "
+               f"Capacidade total no ano: {nf(ua_year, 1)} UA.")
 
 
 def _method_first(d: _Laudo, c: dict, n: int) -> None:
