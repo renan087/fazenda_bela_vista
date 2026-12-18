@@ -183,41 +183,41 @@
     const passo1 = () => {
       const anos = D.wizard.anos.map((a) => `<button type="button" role="radio" aria-checked="${a === S.ano}" class="${a === S.ano ? 'on' : ''}" data-ano="${a}">${a}</button>`).join('');
       const obt = S.ano < anoAtual();
+      const curto = (d) => (d.slice(6) === String(S.ano) && S.ini.slice(6) === S.fim.slice(6) ? d.slice(0, 5) : d);
       const atv = [['corte', 'Gado de corte'], ['leite', 'Leite'], ['repr', 'Reprodutores']].map(([k, t]) => `<button type="button" role="radio" aria-checked="${S.atv === k}" class="${S.atv === k ? 'on' : ''}" data-atv="${k}">${t}</button>`).join('');
-      const fases = [['c', 'Cria', 'Vacas parem e criam o bezerro até a desmama'], ['r', 'Recria', 'Da desmama até o boi magro ou a novilha'], ['e', 'Engorda', 'Do boi magro até o abate']]
-        .map(([k, t, d]) => { const on = S.fs.includes(k); return `<button type="button" role="checkbox" aria-checked="${on}" class="${on ? 'on' : ''}" data-fase="${k}"><span class="pr-fk">${on ? ic('ok', 14, 3) : ''}</span><b>${t}</b><small>${d}</small></button>`; }).join('');
+      const fases = [['c', 'Cria'], ['r', 'Recria'], ['e', 'Engorda']]
+        .map(([k, t]) => { const on = S.fs.includes(k); return `<button type="button" role="checkbox" aria-checked="${on}" class="${on ? 'on' : ''}" data-fase="${k}"><span class="pr-fk">${on ? ic('ok', 14, 3) : ''}</span>${t}</button>`; }).join('');
       const temSx = S.atv === 'corte' && S.fs && !S.fs.includes('c') && S.fs !== 'r';
       const temLc = S.atv === 'corte' && S.fs === 'e' && S.sx === 'm';
       const temPr = S.atv === 'corte' && S.fs === 'cre';
-      const seg = (attr, cur, ops) => ops.map(([k, t]) => `<button type="button" role="radio" aria-checked="${cur === k}" class="${cur === k ? 'on' : ''}" data-${attr}="${k}">${t}</button>`).join('');
+      const seg = (attr, cur, ops, lb) => `<div class="pr-seg" role="radiogroup" aria-label="${lb}">${ops.map(([k, t]) => `<button type="button" role="radio" aria-checked="${cur === k}" class="${cur === k ? 'on' : ''}" data-${attr}="${k}">${t}</button>`).join('')}</div>`;
+      const opc = temPr ? seg('sx', S.sx, [['m', 'Boi gordo'], ['f', 'Vacas para cria']], 'Produto principal')
+        : temLc ? seg('lc', S.lc, [['pasto', 'No pasto'], ['conf', 'No confinamento']], 'Onde engorda') : '';
+      const sx = temSx ? seg('sx', S.sx, [['m', 'Machos'], ['f', 'Fêmeas']], 'Animais') : '';
       const f = formOf(S.forma);
-      const fxr = f ? `<div class="pr-fxr">${'<span class="ib">' + ic('boi', 22, 2) + '</span>'}<div><small>Forma de exploração</small><b>${esc(f.t)}</b><span>Você informa <b>${esc(f.units)} (${esc(f.inform)})</b> · produto principal: ${esc(f.product.toLowerCase())}</span></div></div>`
-        : `<div class="pr-fxr fw" role="status"><span class="ib">${ic('alerta', 22, 2)}</span><div><small>Forma de exploração</small><b>Marque ao menos uma fase</b><span>Escolha uma fase ou a combinação delas, por exemplo: só Cria, Recria e engorda, ou Cria, recria e engorda.</span></div></div>`;
-      return `<section class="pr-ws"><h4><span>1</span>Ano da produção<em class="pr-st ${obt ? '' : 'az'}">${obt ? 'Obtida' : 'Prevista'}</em></h4>
+      const res = f ? `<div class="pr-fxr"><span class="ib">${ic('boi', 20, 2)}</span><div><b>${esc(f.t)}</b><span>Você informa ${esc(f.units)} · produto principal: ${esc(f.product.toLowerCase())}</span></div>${sx || opc ? `<div class="pr-fxo">${sx}${opc}</div>` : ''}</div>`
+        : `<div class="pr-fxr fw" role="status"><span class="ib">${ic('alerta', 20, 2)}</span><div><b>Marque ao menos uma fase</b><span>Por exemplo: só Cria, Recria e engorda, ou Cria, recria e engorda.</span></div></div>`;
+      return `<section class="pr-ws"><h4>Ano da produção<em class="pr-st ${obt ? '' : 'az'}">${obt ? 'Obtida' : 'Prevista'}</em></h4>
         <div class="pr-ay"><div class="pr-chips" role="radiogroup" aria-label="Ano da produção">${anos}</div>
-        <div class="pr-cy">Ciclo de <input class="pr-in dd" data-ini aria-label="Início do ciclo" value="${esc(S.ini)}" inputmode="numeric" maxlength="10"> a <input class="pr-in dd" data-fim aria-label="Fim do ciclo e da comercialização" value="${esc(S.fim)}" inputmode="numeric" maxlength="10"></div></div>
-        <p class="pr-nt">${ic('info', 14, 2)}<span>${obt ? `Produção obtida: o ciclo fechou em ${esc(S.fim)}. A receita sai com os preços de ${S.ano}.` : `Produção prevista: o ciclo vai até ${esc(S.fim)} e ainda não fechou. A receita é uma previsão.`}</span></p></section>
-        <section class="pr-ws"><h4><span>2</span>Atividade</h4><div class="pr-seg wide" role="radiogroup" aria-label="Atividade">${atv}</div></section>
-        ${S.atv === 'corte' ? `<section class="pr-ws"><h4><span>3</span>Fases que o produtor faz</h4><div class="pr-fz">${fases}</div>
-          ${temSx || temLc || temPr ? `<div class="pr-op">${temPr ? `<div class="pr-f"><span class="pr-lb">Produto principal</span><div class="pr-seg" role="radiogroup" aria-label="Produto principal">${seg('sx', S.sx, [['m', 'Boi gordo'], ['f', 'Vacas para cria']])}</div></div>` : ''}${temSx ? `<div class="pr-f"><span class="pr-lb">Animais</span><div class="pr-seg" role="radiogroup" aria-label="Animais">${seg('sx', S.sx, [['m', 'Machos'], ['f', 'Fêmeas']])}</div></div>` : ''}${temLc ? `<div class="pr-f"><span class="pr-lb">Onde engorda</span><div class="pr-seg" role="radiogroup" aria-label="Onde engorda">${seg('lc', S.lc, [['pasto', 'No pasto'], ['conf', 'No confinamento']])}</div></div>` : ''}</div>` : ''}</section>` : ''}
-        ${sisHtml(f)}
-        ${fxr}`;
+        <span class="pr-cyl">Ciclo ${esc(curto(S.ini))} a ${esc(S.fim)}${S.cyc ? '' : `<button type="button" class="pr-lk" data-cyc aria-expanded="false">${ic('lapis', 14, 2)}Alterar</button>`}</span></div>
+        ${S.cyc ? `<div class="pr-cy">Ciclo de <input class="pr-in dd" data-ini aria-label="Início do ciclo" value="${esc(S.ini)}" inputmode="numeric" maxlength="10"> a <input class="pr-in dd" data-fim aria-label="Fim do ciclo e da comercialização" value="${esc(S.fim)}" inputmode="numeric" maxlength="10"><span style="flex:1"></span><button type="button" class="pr-lk" data-cyc aria-expanded="true">Pronto</button></div>` : ''}</section>
+        <hr class="pr-hr">
+        <section class="pr-ws"><h4>O que o produtor faz</h4><div class="pr-seg pr-atv" role="radiogroup" aria-label="Atividade">${atv}</div>
+        ${S.atv === 'corte' ? `<div class="pr-fz" role="group" aria-label="Fases que o produtor faz">${fases}</div>` : ''}
+        ${res}</section>
+        ${sisHtml(f)}`;
     };
-    // sistema de exploração (tabela de apascentamento da empresa) e cliente tradicional (plantel mínimo)
+    // sistema de exploração: define a lotação do pasto (tabela de apascentamento da empresa)
     const sisHtml = (f) => {
       if (!f) return '';
-      const nro = S.atv === 'corte' ? 4 : 3;
-      const conf = f.place === 'conf';
-      const tb = sim && sim.tabela;
-      const un = f.unit;
-      const sisOps = [['ext', 'Extensivo'], ['semi', 'Semi-intensivo'], ['int', 'Intensivo']].map(([k, t]) => `<button type="button" role="radio" aria-checked="${(S.sis || 'ext') === k}" class="${(S.sis || 'ext') === k ? 'on' : ''}" data-sis="${k}">${t}</button>`).join('');
-      return `<section class="pr-ws"><h4><span>${nro}</span>Sistema de exploração</h4>
-        ${conf ? `<p class="pr-nt">${ic('info', 14, 2)}<span>Confinamento: sistema intensivo, o gado fica no cocho e não entra na conta dos pastos.</span></p>`
-          : `<div class="pr-seg wide" role="radiogroup" aria-label="Sistema de exploração">${sisOps}</div>
-        <p class="pr-sish">Extensivo: só pasto e sal. Semi-intensivo: pasto com suplemento. Intensivo: pasto adubado ou rotacionado, com suplemento o ano todo.</p>
-        ${tb ? `<p class="pr-sist">${ic('broto', 15, 2)}<span>Tabela da empresa: <b>${nf(tb.ua, 2)} UA por ${esc(un)}</b> · ${nf(tb.uaha, 1)} UA/ha no ${esc(tb.sistema.toLowerCase())} → <b>${nf(tb.ha, 2)} ha por ${esc(un)}</b>${S.n > 0 ? ` · ${esc(pl(S.n, un, f.units))} precisam de <b>${nf(tb.precisa_ha, 1)} ha</b>` : ''}</span></p>` : ''}`}
-        <button type="button" role="switch" aria-checked="${!!S.trad}" class="pr-swr" data-trad><span><b>Cliente tradicional</b><small>Com histórico de operações rurais: dispensa os grupos marcados com * no plantel mínimo</small></span><i class="pr-sw ${S.trad ? 'on' : ''}" aria-hidden="true"></i></button></section>`;
+      const hd = '<hr class="pr-hr"><section class="pr-ws"><h4>Sistema de exploração<small>Define a lotação do pasto</small></h4>';
+      if (f.place === 'conf') return `${hd}<p class="pr-nt">${ic('info', 14, 2)}<span>Confinamento: o gado fica no cocho e não entra na conta dos pastos.</span></p></section>`;
+      const ops = [['ext', 'Extensivo', 'Só pasto e sal'], ['semi', 'Semi-intensivo', 'Pasto com suplemento'], ['int', 'Intensivo', 'Pasto adubado ou rotacionado, suplemento o ano todo']]
+        .map(([k, t, d]) => { const on = (S.sis || 'ext') === k; return `<button type="button" role="radio" aria-checked="${on}" class="${on ? 'on' : ''}" data-sis="${k}"><b>${t}</b><small>${d}</small></button>`; }).join('');
+      return `${hd}<div class="pr-sis" role="radiogroup" aria-label="Sistema de exploração">${ops}</div></section>`;
     };
+    // cliente tradicional (plantel mínimo): fica no Conferir, junto do cadastro de semoventes
+    const tradHtml = () => `<button type="button" role="switch" aria-checked="${!!S.trad}" class="pr-swr" data-trad><span><b>Cliente tradicional</b><small>Com histórico de operações rurais: dispensa os grupos marcados com * no plantel mínimo</small></span><i class="pr-sw ${S.trad ? 'on' : ''}" aria-hidden="true"></i></button>`;
     // nível da planilha (baixa, média, alta) e mão de obra (familiar ou contratada)
     const nivelHtml = (f) => {
       const md = sim && sim.modelo;
@@ -320,7 +320,7 @@
       return `<div class="pr-cfck">${pasto}${cad}</div>
         ${rc.faltam.length ? `<p class="pr-av w">${ic('alerta', 16, 2)}<span>Falta o preço de ${esc(rc.faltam.join(', '))} nas planilhas. A receita fica incompleta até ele ser preenchido em Configurações.</span></p>` : ''}
         <section class="pr-cf"><header><h3>Receita bruta</h3><b>${brl(rc.bruta)}</b></header><ul class="pr-li">${rc.linhas.map((l) => `<li class="${l.principal ? 'pri' : ''}"><span><b>${esc(l.t)}</b><small>${l.un === 'L' ? nf(l.qtd) + ' litros' : cabs(l.cab) + (l.un === '@' ? ' · ' + nf(l.qtd) + ' arrobas' : '')}${l.preco != null ? ' · ' + brl(l.preco, 2) + ' cada' : ''}</small></span><em>${brl(l.total)}</em></li>`).join('')}</ul></section>
-        ${sim.cadastro && sim.cadastro.length ? `<section class="pr-cf"><header><h3>Cadastro de semoventes</h3><small>no cadastro / pede a produção</small></header><div class="pr-cg cad">${sim.cadastro.map((c) => `<div><span><b>${esc(c.t)}</b><span class="pr-tg ${c.obrigatorio ? '' : 'tr'}">${c.obrigatorio ? 'obrigatório' : c.dispensado ? 'dispensado' : 'recomendado'}</span></span><em class="pr-pi ${c.ok ? '' : c.obrigatorio ? 'r' : 'w'}">${nf(c.tem)} / ${nf(c.pede)}</em></div>`).join('')}</div></section>` : ''}
+        ${sim.cadastro && sim.cadastro.length ? `<section class="pr-cf"><header><h3>Cadastro de semoventes</h3><small>no cadastro / pede a produção</small></header><div class="pr-cg cad">${sim.cadastro.map((c) => `<div><span><b>${esc(c.t)}</b><span class="pr-tg ${c.obrigatorio ? '' : 'tr'}">${c.obrigatorio ? 'obrigatório' : c.dispensado ? 'dispensado' : 'recomendado'}</span></span><em class="pr-pi ${c.ok ? '' : c.obrigatorio ? 'r' : 'w'}">${nf(c.tem)} / ${nf(c.pede)}</em></div>`).join('')}</div>${tradHtml()}</section>` : tradHtml()}
         <section class="pr-cf"><header><h3>Imóveis usados</h3><small>${nf(r.ha, 1)} ha${sim.fora_do_pasto ? '' : ' · ' + nf(sim.rebanho.ua) + ' UA'}</small></header><ul class="pr-li">${sim.imoveis.filter((v) => v.on).map((v) => `<li><span><b>${esc(v.t)}</b></span><em>${nf(v.ha, 1)} ha${sim.fora_do_pasto ? '' : ' · ' + nf(v.ua) + ' UA'}</em></li>`).join('')}</ul></section>`;
     };
     const resumo = () => {
@@ -396,6 +396,7 @@
       if (d.sx) { S.sx = d.sx; syncForm(); render(); refresh(); return; }
       if (d.lc) { S.lc = d.lc; syncForm(); render(); refresh(); return; }
       if (d.sis) { set({ sis: d.sis }); return; }
+      if ('cyc' in d) { S.cyc = !S.cyc; render(); if (S.cyc) m.mo.querySelector('[data-ini]')?.focus(); return; }
       if ('trad' in d) { set({ trad: !S.trad }); return; }
       if ('menos' in d || 'mais' in d) {
         set({ n: 'mais' in d ? (S.n || 0) + 1 : Math.max(1, (S.n || 1) - 1), nTocado: true });

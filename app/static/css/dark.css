@@ -12776,13 +12776,24 @@ html[data-sf-theme="dark"] .pr-ws h4>span { background: var(--pr-brl); color: va
 html[data-sf-theme="dark"] .pr-chips button { background: #121916; color: var(--pr-ink); }
 html[data-sf-theme="dark"] .pr-chips button.on { border-color: var(--pr-br); background: var(--pr-brl); }
 html[data-sf-theme="dark"] .pr-cy { color: var(--pr-sub); }
-html[data-sf-theme="dark"] .pr-fz button { background: #121916; }
+html[data-sf-theme="dark"] .pr-fz button { background: #121916; color: var(--pr-ink); }
 html[data-sf-theme="dark"] .pr-fz button:hover { background: var(--pr-soft); }
-html[data-sf-theme="dark"] .pr-fz button.on, html[data-sf-theme="dark"] .pr-fz button.on:hover { background: var(--pr-brl); }
+html[data-sf-theme="dark"] .pr-fz button.on, html[data-sf-theme="dark"] .pr-fz button.on:hover { background: var(--pr-brl); border-color: var(--pr-br); }
 html[data-sf-theme="dark"] .pr-fk { border: 1.5px solid #3A4740; background: #121916; color: #fff; }
 html[data-sf-theme="dark"] .pr-fz button.on .pr-fk { background: var(--pr-br); border-color: var(--pr-br); }
 html[data-sf-theme="dark"] .pr-fz b { color: var(--pr-ink); }
 html[data-sf-theme="dark"] .pr-fz small { color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-hr { background: var(--pr-ln2); }
+html[data-sf-theme="dark"] .pr-ws h4 small { color: var(--pr-mut,var(--pr-sub)); }
+html[data-sf-theme="dark"] .pr-cyl { color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-lk { background: none; color: var(--pr-br); }
+html[data-sf-theme="dark"] .pr-lk:hover { background: var(--pr-brl); }
+html[data-sf-theme="dark"] .pr-ws>.pr-cy { background: var(--pr-soft); }
+html[data-sf-theme="dark"] .pr-sis button { background: #121916; }
+html[data-sf-theme="dark"] .pr-sis button:hover { background: var(--pr-soft); }
+html[data-sf-theme="dark"] .pr-sis b { color: var(--pr-ink); }
+html[data-sf-theme="dark"] .pr-sis small { color: var(--pr-sub); }
+html[data-sf-theme="dark"] .pr-sis button.on, html[data-sf-theme="dark"] .pr-sis button.on:hover { border-color: var(--pr-br); background: var(--pr-brl); }
 html[data-sf-theme="dark"] .pr-fxr { background: var(--pr-soft); }
 html[data-sf-theme="dark"] .pr-fxr .ib { background: var(--pr-brl); color: var(--pr-br); }
 html[data-sf-theme="dark"] .pr-fxr small { color: var(--pr-sub); }
