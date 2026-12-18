@@ -279,3 +279,12 @@ def test_reserve_outline_for_the_drawing_is_small_and_not_repeated():
     assert len(rings) == 2 and all(len(r) <= 80 for r in rings)
     assert car_public_lookup._theme_rings(outer.getvalue(), "preservacao_permanente") == []
     assert car_public_lookup._theme_rings(b"quebrado", "reserva_legal") == []
+
+
+def test_sicar_tls_context_accepts_legacy_cipher_and_still_verifies():
+    import ssl
+
+    context = car_public_lookup._sicar_ssl_context()
+    assert context.verify_mode == ssl.CERT_REQUIRED
+    assert context.check_hostname is True
+    assert "AES256-GCM-SHA384" in {cipher["name"] for cipher in context.get_ciphers()}

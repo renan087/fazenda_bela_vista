@@ -4,8 +4,9 @@ Fluxo com duas fontes oficiais públicas (sem autenticação):
 1. Portal oficial novo (`https://consulta.car.gov.br/api`):
    - `GET /totalizer/getDeatilsByIdentifier/{CAR}` -> metadados + `idOrigin`
    - `GET /downloadBase/getShapeByIdOrigin/{idOrigin}` -> `.zip` contendo `Area_do_Imovel.zip` (`.shp` + `.dbf`)
-2. Fallback automático para o GeoServer WFS legado (`https://geoserver.car.gov.br/geoserver/sicar/wfs`),
-   preservado para compatibilidade e contingência.
+   Desde 12/2026 o download do shape exige captcha no portal e devolve 500 para o servidor.
+2. Fallback automático para o GeoServer WFS (`https://geoserver.car.gov.br/geoserver/sicar/wfs`),
+   hoje a fonte que de fato entrega o perímetro (TLS com cifra antiga: ver `_sicar_ssl_context`).
 
 O serviço é público e pode ficar indisponível. Por isso este módulo nunca é fonte obrigatória:
 o usuário sempre confirma e pode ajustar o perímetro retornado antes de salvar a fazenda.
@@ -18,12 +19,14 @@ import json
 import logging
 import re
 import shutil
+import ssl
 import struct
 import subprocess
 import unicodedata
 import zipfile
 from typing import Any
 
+import certifi
 import httpx
 
 
@@ -167,7 +170,7 @@ def _parse_wfs_payload(payload: dict[str, Any], normalized: str) -> dict[str, An
         "name": _suggest_farm_name(properties.get("municipio"), properties.get("uf")),
         "location": _format_location(properties.get("municipio"), properties.get("uf")),
         "total_area": _number_or_none(properties.get("area")),
-        "status": _clean_text(properties.get("status_imovel")),
+        "status": _STATUS_MAP.get(str(properties.get("status_imovel") or "").upper(), _clean_text(properties.get("status_imovel"))),
         "condition": _clean_text(properties.get("condicao")),
         "source": "Consulta Publica SICAR",
     }
@@ -348,10 +351,18 @@ def _ascii_lower(text: str) -> str:
     return "".join(ch for ch in unicodedata.normalize("NFD", text or "") if unicodedata.category(ch) != "Mn").lower()
 
 
+def _sicar_ssl_context() -> ssl.SSLContext:
+    """TLS do GeoServer do SICAR: ele so oferece cifras sem PFS (ex.: AES256-GCM-SHA384),
+    que o Python recusa por padrao. Libera essas cifras mantendo a conferencia do certificado."""
+    context = ssl.create_default_context(cafile=certifi.where())
+    context.set_ciphers("DEFAULT:AES256-GCM-SHA384:AES128-GCM-SHA256:@SECLEVEL=1")
+    return context
+
+
 def _fetch_public_payload(params: dict[str, str]) -> dict[str, Any]:
     """Busca o WFS com fallback para a pilha TLS que o servidor publico aceita."""
     try:
-        with httpx.Client(timeout=httpx.Timeout(12.0, connect=4.0), follow_redirects=True) as client:
+        with httpx.Client(timeout=httpx.Timeout(15.0, connect=6.0), follow_redirects=True, verify=_sicar_ssl_context()) as client:
             response = client.get(SICAR_WFS_URL, params=params)
             response.raise_for_status()
             payload = response.json()
