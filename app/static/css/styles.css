@@ -12777,6 +12777,25 @@ b.fc-filled { animation: none; color: #1f7a3a; }
 .og-drawer-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:16px 20px; border-bottom:1px solid #E3E8E2; }
 .og-drawer-head h2 { margin:0; font-size:19px; font-weight:700; color:#16201A; }
 .og-drawer-tabs { padding:0 20px; background:#FAFBF9; }
+.og-support { display:flex; align-items:center; gap:12px; margin:12px 20px 4px; padding:12px 14px; border:1px solid #E3E8E2; border-radius:14px; background:#F6F8F5; animation:og-support-in .2s ease-out; }
+.og-support.is-on { border-color:#F1D9A6; background:#FFF6E5; }
+.og-support.is-ask { flex-direction:column; align-items:stretch; border-color:#C9D9C0; background:#EEF3EB; }
+.og-support-ico { display:grid; place-items:center; flex:none; width:34px; height:34px; border-radius:10px; background:#FFFFFF; color:#446A36; border:1px solid #E3E8E2; }
+.og-support.is-on .og-support-ico { background:#D18A00; border-color:#D18A00; color:#FFFFFF; }
+.og-support-ico svg, .og-support .sf-btn svg { width:16px; height:16px; }
+.og-support-txt { min-width:0; flex:1; }
+.og-support-txt strong { display:block; color:#16201A; font-size:14px; }
+.og-support-txt small { display:block; margin-top:2px; color:#5B6660; font-size:12.5px; line-height:1.4; }
+.og-support form { margin:0; }
+.og-support .sf-btn { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+.og-support-reason input { width:100%; box-sizing:border-box; }
+@keyframes og-support-in { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
+@media (max-width:639px) {
+    .og-support { flex-wrap:wrap; margin:12px 14px 4px; }
+    .og-support > .sf-btn, .og-support form, .og-support form .sf-btn { width:100%; justify-content:center; min-height:44px; }
+    .og-support.is-ask .og-form-actions .sf-btn { flex:1; justify-content:center; min-height:44px; }
+}
+@media (prefers-reduced-motion: reduce) { .og-support { animation:none; } }
 .og-drawer-body { flex:1; overflow-y:auto; padding:18px 20px; }
 .og-drawer-stack { display:flex; flex-direction:column; gap:14px; }
 .og-subhead { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }

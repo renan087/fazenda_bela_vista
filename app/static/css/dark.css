@@ -5424,6 +5424,13 @@ html[data-sf-theme="dark"] .og-drawer { background: #121916; box-shadow: -12px 0
 html[data-sf-theme="dark"] .og-drawer-head { border-bottom: 1px solid #222C27; }
 html[data-sf-theme="dark"] .og-drawer-head h2 { color: #E8EDE9; }
 html[data-sf-theme="dark"] .og-drawer-tabs { background: #121916; }
+html[data-sf-theme="dark"] .og-support { border: 1px solid #222C27; background: #1A231F; }
+html[data-sf-theme="dark"] .og-support.is-on { border-color: #47371A; background: #2A2110; }
+html[data-sf-theme="dark"] .og-support.is-ask { border-color: #2A4626; background: #1D2A1D; }
+html[data-sf-theme="dark"] .og-support-ico { background: #121916; color: #9BCB6B; border: 1px solid #222C27; }
+html[data-sf-theme="dark"] .og-support.is-on .og-support-ico { background: #D18A00; border-color: #D18A00; color: #FFFFFF; }
+html[data-sf-theme="dark"] .og-support-txt strong { color: #E8EDE9; }
+html[data-sf-theme="dark"] .og-support-txt small { color: #A3ADA6; }
 html[data-sf-theme="dark"] .og-subhead h3 { color: #E8EDE9; }
 html[data-sf-theme="dark"] .og-subhead p { color: #A3ADA6; }
 html[data-sf-theme="dark"] .og-drawer-list { border: 1px solid #222C27; background: #121916; }
@@ -14713,5 +14720,12 @@ html[data-sf-theme="dark"] .sfc-ok { background: #4E7A3E; border-color: #446A36;
 html[data-sf-theme="dark"] .sfc-ok:hover { background: #5A8A48; border-color: #3A5C2E; }
 html[data-sf-theme="dark"] .sfc-box[data-tone="danger"] .sfc-ok { background: #B42318; border-color: #B42318; }
 html[data-sf-theme="dark"] .sfc-box[data-tone="danger"] .sfc-ok:hover { background: #912018; border-color: #912018; }
+/* partials/support_banner.html */
+html[data-sf-theme="dark"] .spb { background: #2A2110; border-bottom: 1px solid #47371A; color: #F2BD5C; }
+html[data-sf-theme="dark"] .spb-ico { background: #D18A00; color: #FFFFFF; }
+html[data-sf-theme="dark"] .spb-txt strong { color: #F2BD5C; }
+html[data-sf-theme="dark"] .spb-txt small { color: #F2BD5C; }
+html[data-sf-theme="dark"] .spb-btn { background: #121916; color: #F2BD5C; }
+html[data-sf-theme="dark"] .spb-btn:hover { background: #D18A00; color: #FFFFFF; }
 /* subscription_plans.html */
 html[data-sf-theme="dark"] .plan-readonly input, html[data-sf-theme="dark"] .plan-readonly textarea { color: rgb(71 85 105); }

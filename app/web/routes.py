@@ -63,6 +63,15 @@ from app.models.shared_report import SharedReport
 from app.services.assistant_queries import AssistantQueries
 from app.services.stock_assistant import STOCK_ITEM_TYPES, FarmAssistant, claim_draft, confirm_consumption, normalized, partial_note, run_farm_assistant, stock_unit
 from app.core.admin_access import has_admin_access, is_super_admin_email
+from app.core.support_session import (
+    SESSION_STARTED_KEY as SUPPORT_STARTED_KEY,
+    apply_support_organization,
+    in_support,
+    real_organization_id,
+    start_support,
+    stop_support,
+    support_organization_id,
+)
 from app.core.permissions_catalog import (
     WRITE_FINANCE,
     BACKUPS_MANAGE,
@@ -1327,6 +1336,7 @@ def _base_context(request: Request, user: User, csrf_token: str, page: str, **kw
     context["maintenance_state"] = current_maintenance_state(lambda: contextlib.nullcontext(db_session)) if db_session is not None else None
     context["now_utc"] = datetime.now(timezone.utc)
     context["is_super_admin"] = bool(user and is_super_admin_email(user.email))
+    context["support_mode"] = {"organization": user.organization} if in_support(user) else None
     if db_session is not None and "onboarding_tour" not in kwargs and not modal_mode:
         greet = not request.session.get(TOUR_GREETED_KEY)
         context["onboarding_tour"] = _onboarding_tour_context(db_session, user, csrf_token, greet=greet)
@@ -2651,6 +2661,8 @@ def _global_scope_context(request: Request, repo: FarmRepository, user: User | N
         email = request.session.get("user_email")
         if email:
             user = repo.db.query(User).filter(User.email == email, User.is_active.is_(True)).first()
+            if user:
+                apply_support_organization(request, repo.db, user)
     if user:
         sync_user_context_from_preferences(request, repo.db, user)
 
@@ -9333,7 +9345,7 @@ def organizations_page(
     farms = repo.list_farms()
     organization_stats = {
         organization.id: {
-            "users": sum(1 for item in users if item.organization_id == organization.id),
+            "users": sum(1 for item in users if real_organization_id(item) == organization.id),
             "farms": sum(1 for item in farms if item.organization_id == organization.id),
         }
         for organization in organizations
@@ -9342,7 +9354,7 @@ def organizations_page(
     users_by_id = {item.id: item for item in users}
     primary_users = {
         org.id: users_by_id.get(org.primary_user_id)
-        if users_by_id.get(org.primary_user_id) and users_by_id[org.primary_user_id].organization_id == org.id else None
+        if users_by_id.get(org.primary_user_id) and real_organization_id(users_by_id[org.primary_user_id]) == org.id else None
         for org in organizations
     }
     signup_suggestions = {}
@@ -9381,6 +9393,7 @@ def organizations_page(
         responsible_history=responsible_history,
         blocked_user_ids={item.id for item in blocked_login_users},
         current_user_id=user.id if user else None,
+        support_org_id=user.organization_id if in_support(user) else None,
     )
     return templates.TemplateResponse(
         "organizations.html",
@@ -9425,6 +9438,58 @@ def unlock_organization_user_login_action(
 
     _unlock_user_login(request, user, target_user)
     return _redirect("/organizacoes")
+
+
+@router.post("/organizacoes/{organization_id}/suporte/entrar")
+def enter_organization_support_action(
+    organization_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    reason: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Super admin passa a ver o SiSFarm como a organização escolhida (só nesta sessão)."""
+    denied = _require_super_admin(request, user)
+    if denied:
+        return denied
+    validate_csrf(request, csrf_token)
+    organization = db.get(Organization, organization_id)
+    if organization is None or organization.archived_at is not None:
+        _flash(request, "error", "Organização não encontrada.")
+        return _redirect("/organizacoes")
+    previous_id = support_organization_id(request)
+    if organization.id == real_organization_id(user):
+        stop_support(request)
+        _flash(request, "success", "Você voltou para a sua organização.")
+        return _redirect("/dashboard")
+    start_support(request, organization, reason)
+    append_audit_event(request=request, actor_user=user, organization_id=organization.id, event_type="suporte.entrar",
+                       metadata={"organizacao": organization.name, "motivo": (reason or "").strip()[:200] or None,
+                                 "organizacao_propria": real_organization_id(user), "suporte_anterior": previous_id}, db=db)
+    db.commit()
+    _flash(request, "success", f"Modo suporte: você está em {organization.name}. Tudo o que fizer fica registrado em seu nome.")
+    return _redirect("/dashboard")
+
+
+@router.post("/suporte/sair")
+def leave_organization_support_action(
+    request: Request,
+    csrf_token: str = Form(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    validate_csrf(request, csrf_token)
+    organization_id = support_organization_id(request)
+    if organization_id:
+        started = request.session.get(SUPPORT_STARTED_KEY)
+        minutes = round((monotonic_time.time() - float(started)) / 60) if started else None
+        append_audit_event(request=request, actor_user=user, organization_id=organization_id, event_type="suporte.sair",
+                           metadata={"minutos": minutes}, db=db)
+        db.commit()
+        stop_support(request)
+        _flash(request, "success", "Você saiu do modo suporte e voltou para a sua organização.")
+    return _redirect("/organizacoes" if is_super_admin_email(user.email) else "/dashboard")
 
 
 @router.get("/organizacoes/avaliacoes-pezinho")

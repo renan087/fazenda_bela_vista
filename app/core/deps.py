@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.admin_access import is_super_admin_email
 from app.core.csrf import ensure_csrf_token
+from app.core.support_session import apply_support_organization
 from app.core.session import authenticator_session_matches, authenticator_session_version, clear_expired_session, touch_session_activity
 from app.core.user_context import sync_user_context_from_preferences
 from app.core.security import decode_token
@@ -77,6 +78,7 @@ def get_current_user_web(
         raise HTTPException(status_code=status.HTTP_303_SEE_OTHER, headers={"Location": SISGEO_HOME})
     if needs_new_password(user) and path != NEW_PASSWORD_PATH:
         raise HTTPException(status_code=status.HTTP_303_SEE_OTHER, headers={"Location": NEW_PASSWORD_PATH})
+    apply_support_organization(request, db, user)  # super admin em modo suporte: outra organização só nesta sessão
     sync_user_context_from_preferences(request, db, user)
     touch_session_activity(request)
     bind_farm_plan_actor(db, user)

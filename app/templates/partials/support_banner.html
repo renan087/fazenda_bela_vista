@@ -1,0 +1,33 @@
+{# Faixa do modo suporte: o super admin está vendo outra organização (só nesta sessão). #}
+{% if support_mode %}
+<style>
+.spb { position: relative; z-index: 21; display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: #FFF6E5; border-bottom: 1px solid #F1D9A6; color: #5C3D00; font-size: 13.5px; line-height: 1.35; animation: spb-in .25s ease-out; }
+.spb-ico { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 9px; background: #D18A00; color: #FFFFFF; }
+.spb-ico svg { width: 17px; height: 17px; }
+.spb-txt { min-width: 0; flex: 1; }
+.spb-txt strong { color: #3D2900; font-weight: 700; }
+.spb-txt small { display: block; color: #7A5A1A; font-size: 12px; }
+.spb form { flex: none; margin: 0; }
+.spb-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border: 1px solid #D18A00; border-radius: 10px; background: #FFFFFF; color: #5C3D00; font-size: 13px; font-weight: 650; cursor: pointer; transition: background .15s ease, color .15s ease; }
+.spb-btn:hover { background: #D18A00; color: #FFFFFF; }
+.spb-btn:focus-visible { outline: 3px solid rgba(209, 138, 0, .35); outline-offset: 2px; }
+.spb-btn svg { width: 15px; height: 15px; }
+body:has(.spb) .hd { box-shadow: inset 0 3px 0 #D18A00; }
+@keyframes spb-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (max-width: 639px) {
+    .spb { flex-wrap: wrap; padding: 8px 12px; }
+    .spb-txt small { display: none; }
+    .spb form { width: 100%; }
+    .spb-btn { width: 100%; justify-content: center; min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .spb { animation: none; } }
+</style>
+<div class="spb" role="status" data-support-banner>
+    <span class="spb-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14v-2a9 9 0 0 1 18 0v2"/><path d="M21 15a2 2 0 0 1-2 2h-1v-5h1a2 2 0 0 1 2 2z"/><path d="M3 15a2 2 0 0 0 2 2h1v-5H5a2 2 0 0 0-2 2z"/><path d="M18 17v1a3 3 0 0 1-3 3h-3"/></svg></span>
+    <p class="spb-txt"><strong>Modo suporte · {{ support_mode.organization.name }}</strong><small>Você está vendo a conta desta organização. Tudo o que fizer fica registrado em seu nome.</small></p>
+    <form method="post" action="/suporte/sair">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="spb-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Sair do suporte</button>
+    </form>
+</div>
+{% endif %}

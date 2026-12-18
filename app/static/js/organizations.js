@@ -13,6 +13,7 @@
     const csrfToken = root.dataset.csrf || '';
     const state = {
         currentUserId: payload.currentUserId || null,
+        supportOrgId: payload.supportOrgId || null,
         orgs: Array.isArray(payload.organizations) ? payload.organizations : [],
         users: Array.isArray(payload.users) ? payload.users : [],
         farms: Array.isArray(payload.farms) ? payload.farms : [],
@@ -38,6 +39,8 @@
     const GROUP_PREVIEW_LIMIT = 5;
 
     const ICONS = {
+        headset: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 14v-2a9 9 0 0 1 18 0v2"/><path d="M21 15a2 2 0 0 1-2 2h-1v-5h1a2 2 0 0 1 2 2z"/><path d="M3 15a2 2 0 0 0 2 2h1v-5H5a2 2 0 0 0-2 2z"/><path d="M18 17v1a3 3 0 0 1-3 3h-3"/></svg>',
+        logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>',
         dots: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg>',
         search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
         chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
@@ -79,6 +82,7 @@
         drawerQuickQuery: '',
         drawerListQuery: '',
         drawerConfirmDelete: false,
+        drawerSupportAsk: false,
         transfer: {
             kind: 'user',
             entityId: null,
@@ -880,6 +884,41 @@
     }
 
     /* ================= GAVETA LATERAL (RAIO-X DA ORGANIZAÇÃO) ================= */
+    /* ================= MODO SUPORTE (entrar na organização sem trocar o próprio cadastro) ================= */
+    function supportBox(org) {
+        const me = getUser(state.currentUserId);
+        if (me && me.orgId === org.id) return '';
+        if (state.supportOrgId === org.id) {
+            return `<div class="og-support is-on" role="status">
+                <span class="og-support-ico">${ICONS.headset}</span>
+                <div class="og-support-txt"><strong>Você está nesta organização em modo suporte</strong><small>As páginas mostram os dados de ${esc(org.name)}.</small></div>
+                <form method="post" action="/suporte/sair">
+                    <input type="hidden" name="csrf_token" value="${esc(csrfToken)}">
+                    <button type="submit" class="sf-btn sf-btn-secondary og-btn-sm">${ICONS.logout} Sair do suporte</button>
+                </form>
+            </div>`;
+        }
+        if (!ui.drawerSupportAsk) {
+            return `<div class="og-support">
+                <span class="og-support-ico">${ICONS.headset}</span>
+                <div class="og-support-txt"><strong>Suporte assistido</strong><small>Veja o SiSFarm como esta organização, sem mudar o seu cadastro.</small></div>
+                <button type="button" class="sf-btn sf-btn-secondary og-btn-sm" data-og-support-ask>${ICONS.headset} Entrar para dar suporte</button>
+            </div>`;
+        }
+        return `<form class="og-support is-ask" method="post" action="/organizacoes/${org.id}/suporte/entrar">
+            <input type="hidden" name="csrf_token" value="${esc(csrfToken)}">
+            <div class="og-support-txt">
+                <strong>Entrar em ${esc(org.name)} para dar suporte?</strong>
+                <small>Você passa a ver as fazendas, safras e cadastros desta organização. Seu cadastro não muda, e tudo o que fizer fica registrado em seu nome. Para voltar, use “Sair do suporte” no topo da página.</small>
+            </div>
+            <label class="og-field og-support-reason"><span>Motivo (opcional)</span><input name="reason" maxlength="200" placeholder="Ex.: ajudar a lançar a colheita" data-og-support-reason></label>
+            <div class="og-form-actions">
+                <button type="button" class="sf-btn sf-btn-secondary og-btn-sm" data-og-support-cancel>Cancelar</button>
+                <button type="submit" class="sf-btn sf-btn-primary og-btn-sm">${ICONS.headset} Entrar na organização</button>
+            </div>
+        </form>`;
+    }
+
     function renderDrawer() {
         if (!ui.drawerOrgId) {
             drawerBackdrop.classList.remove('is-open');
@@ -1126,6 +1165,7 @@
                 </div>
                 <button type="button" class="og-icon-close" data-og-drawer-close aria-label="Fechar gaveta">${ICONS.close}</button>
             </header>
+            ${supportBox(org)}
             <nav class="pd-tabs og-drawer-tabs" role="tablist">
                 ${[
                     ['people', `Pessoas (${members.length})`],
@@ -1286,6 +1326,7 @@
         ui.drawerQuickQuery = '';
         ui.drawerListQuery = '';
         ui.drawerConfirmDelete = false;
+        ui.drawerSupportAsk = false;
         renderDrawer();
     }
 
@@ -1400,7 +1441,7 @@
 
     drawerBackdrop.addEventListener('click', (e) => {
         if (e.target === drawerBackdrop) { closeDrawer(); return; }
-        const btn = e.target.closest('[data-og-drawer-close],[data-og-drawer-tab],[data-og-drawer-quick],[data-og-start-transfer],[data-og-set-primary],[data-og-user-menu],[data-og-farm-menu],[data-og-ask-delete],[data-og-cancel-delete]');
+        const btn = e.target.closest('[data-og-drawer-close],[data-og-drawer-tab],[data-og-drawer-quick],[data-og-start-transfer],[data-og-set-primary],[data-og-user-menu],[data-og-farm-menu],[data-og-ask-delete],[data-og-cancel-delete],[data-og-support-ask],[data-og-support-cancel]');
         if (!btn) return;
         if (btn.hasAttribute('data-og-drawer-close')) { closeDrawer(); return; }
         if (btn.dataset.ogDrawerTab) { ui.drawerTab = btn.dataset.ogDrawerTab; ui.drawerQuickAdd = null; ui.drawerQuickQuery = ''; ui.drawerListQuery = ''; ui.drawerConfirmDelete = false; renderDrawer(); return; }
@@ -1409,6 +1450,12 @@
         if (btn.dataset.ogSetPrimary) { submitPost(`/organizacoes/${btn.dataset.orgId}/responsavel`, { primary_user_id: btn.dataset.ogSetPrimary }); return; }
         if (btn.dataset.ogUserMenu) { e.stopPropagation(); openUserMenu(btn, Number(btn.dataset.ogUserMenu)); return; }
         if (btn.dataset.ogFarmMenu) { e.stopPropagation(); openFarmMenu(btn, Number(btn.dataset.ogFarmMenu)); return; }
+        if (btn.hasAttribute('data-og-support-ask')) {
+            ui.drawerSupportAsk = true; renderDrawer();
+            drawerEl.querySelector('[data-og-support-reason]')?.focus();
+            return;
+        }
+        if (btn.hasAttribute('data-og-support-cancel')) { ui.drawerSupportAsk = false; renderDrawer(); return; }
         if (btn.hasAttribute('data-og-ask-delete')) { ui.drawerConfirmDelete = true; renderDrawer(); return; }
         if (btn.hasAttribute('data-og-cancel-delete')) { ui.drawerConfirmDelete = false; renderDrawer(); }
     });

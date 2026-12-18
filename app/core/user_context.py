@@ -1,5 +1,6 @@
 from datetime import date
 
+from app.core.support_session import in_support
 from app.core.timezone import today_in_app_timezone
 
 from fastapi import Request
@@ -74,6 +75,8 @@ def persist_user_context(
     normalized_farm_id, normalized_season_id = normalize_user_context(db, farm_id, season_id, user.organization_id)
     apply_context_to_session(request, normalized_farm_id, normalized_season_id)
 
+    if in_support(user):
+        return normalized_farm_id, normalized_season_id  # em suporte, a escolha fica só na sessão
     if user.active_farm_id != normalized_farm_id or user.active_season_id != normalized_season_id:
         user.active_farm_id = normalized_farm_id
         user.active_season_id = normalized_season_id

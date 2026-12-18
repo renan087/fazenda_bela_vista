@@ -16,6 +16,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from app.core.admin_access import is_super_admin_email
+from app.core.support_session import support_organization_id
 from app.core.config import get_settings
 from app.core.seo import CRAWLER_FILES, MARKETING_AI_PAGES, PUBLIC_HOST_ALIASES, PUBLIC_PAGES, RENDER_HOST
 from app.db.init_db import create_tables
@@ -273,12 +274,24 @@ async def request_memory_diagnostics(request: Request, call_next):
                     )
 
 
-def _audit_actor_for_email(email):
+def _audit_actor_for_email(email, support_org_id=None):
     with SessionLocal() as db:
         actor = db.query(User).filter(User.email == email, User.is_active.is_(True)).first()
         if actor:
-            return {"actor_user_id": actor.id, "actor_email": actor.email, "organization_id": actor.organization_id}
+            payload = {"actor_user_id": actor.id, "actor_email": actor.email, "organization_id": actor.organization_id}
+            if support_org_id and is_super_admin_email(actor.email):
+                # modo suporte: o que o super admin faz conta para a organização visitada
+                payload["organization_id"] = support_org_id
+                payload["support_from_organization_id"] = actor.organization_id
+            return payload
     return None
+
+
+def _support_org_from_session(request):
+    try:
+        return support_organization_id(request)
+    except Exception:
+        return None
 
 
 class AuditAuthenticatedHttpMiddleware(BaseHTTPMiddleware):
@@ -298,10 +311,10 @@ class AuditAuthenticatedHttpMiddleware(BaseHTTPMiddleware):
             except AssertionError:
                 email = None
             if email:
-                actor_payload = await run_in_threadpool(_audit_actor_for_email, email)
+                actor_payload = await run_in_threadpool(_audit_actor_for_email, email, _support_org_from_session(request))
                 if actor_payload:
                     audit_token = set_data_change_audit_context(
-                        **actor_payload,
+                        **{k: v for k, v in actor_payload.items() if k != "support_from_organization_id"},
                         http_method=request.method,
                         path=path[:500],
                         ip_address=client_ip(request) or None,
@@ -323,7 +336,7 @@ class AuditAuthenticatedHttpMiddleware(BaseHTTPMiddleware):
                     except AssertionError:
                         email = None
                     if email:
-                        actor_payload = await run_in_threadpool(_audit_actor_for_email, email)
+                        actor_payload = await run_in_threadpool(_audit_actor_for_email, email, _support_org_from_session(request))
                 # Nunca use "return" aqui: em finally isso substitui o return do try e devolve None ao Starlette.
                 if actor_payload:
                     await run_in_threadpool(
@@ -336,6 +349,8 @@ class AuditAuthenticatedHttpMiddleware(BaseHTTPMiddleware):
                         organization_id=actor_payload["organization_id"],
                         status_code=status_code,
                         duration_ms=round(duration_ms, 2),
+                        metadata=({"suporte": True, "organizacao_propria": actor_payload["support_from_organization_id"]}
+                                  if "support_from_organization_id" in actor_payload else None),
                     )
             except Exception:
                 logger.exception("Falha no middleware de auditoria HTTP")

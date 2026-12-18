@@ -10,6 +10,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.support_session import real_organization_id
 from app.core.timezone import format_app_datetime, today_in_app_timezone
 from app.models import Plot
 from app.services.entitlements import compute_entitlements
@@ -104,6 +105,7 @@ def build_organizations_overview(
     responsible_history: dict[int, list[dict[str, Any]]],
     blocked_user_ids: set[int],
     current_user_id: int | None,
+    support_org_id: int | None = None,
 ) -> dict[str, Any]:
     today = today_in_app_timezone()
     plot_counts_by_farm = _safe_plot_counts(db)
@@ -179,7 +181,7 @@ def build_organizations_overview(
             "id": item.id,
             "name": item.name,
             "email": item.email,
-            "orgId": item.organization_id,
+            "orgId": real_organization_id(item),
             "isActive": bool(item.is_active),
             "isAdmin": bool(item.is_admin),
             "isBlocked": item.id in blocked_user_ids,
@@ -209,6 +211,7 @@ def build_organizations_overview(
         "duplicate_farm_names": duplicate_farm_names,
         "payload": {
             "currentUserId": current_user_id,
+            "supportOrgId": support_org_id,
             "organizations": orgs_payload,
             "users": users_payload,
             "farms": farms_payload,
