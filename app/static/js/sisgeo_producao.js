@@ -253,9 +253,9 @@
         const wO = v.cap ? Math.min(100, v.outras_ua / v.cap * 100) : 0, wE = v.cap ? Math.min(100 - wO, v.ua / v.cap * 100) : 0;
         const cap = v.sem_analise ? `<span class="pr-cpt"><b>Sem análise de uso do solo</b><small>Faça a análise do imóvel para saber quanto de pasto ele tem.</small></span>`
           : conf ? `<span class="pr-cpt"><b>${nf(v.pasto, 1)} ha de pasto</b><small>Confinamento: o gado come no cocho e não usa o pasto.</small></span>`
-            : `<span class="pr-cpt"><b>${nf(v.livre_ha, 1)} ha livres</b><small>de ${nf(v.pasto, 1)} ha de pasto · sustentam ${nf(v.livre_ua)} UA</small></span>
+            : `<span class="pr-cpt"><b>${nf(v.livre_ha, 1)} ha livres</b><small>de ${nf(v.pasto, 1)} ha de pasto${v.tabela ? '' : ` · sustentam ${nf(v.livre_ua)} UA`}</small></span>
             <span class="pr-cpb" aria-hidden="true"><i class="o" style="width:${wO}%"></i><i class="e${v.cheio ? ' r' : ''}" style="width:${wE}%"></i></span>
-            <span class="pr-cpl">${v.on && v.ua > 0 ? `<em class="e${v.cheio ? ' r' : ''}">Esta produção: ${v.cheio ? 'todo o pasto livre, ' : ''}${nf(v.ha, 1)} ha · ${nf(v.ua)} UA</em>` : ''}${v.outras_ua > 0 ? `<em class="o">Outras produções: ${nf(v.outras_ha, 1)} ha · ${nf(v.outras_ua)} UA</em>` : ''}<em class="s">Sobram ${nf(v.sobra_ha, 1)} ha</em></span>`;
+            <span class="pr-cpl">${v.on && v.ua > 0 ? `<em class="e${v.cheio ? ' r' : ''}">Esta produção: ${v.cheio ? 'todo o pasto livre, ' : ''}${nf(v.ha, 1)} ha${v.tabela ? '' : ` · ${nf(v.ua)} UA`}</em>` : ''}${v.outras_ua > 0 ? `<em class="o">Outras produções: ${nf(v.outras_ha, 1)} ha${v.tabela ? '' : ` · ${nf(v.outras_ua)} UA`}</em>` : ''}<em class="s">Sobram ${nf(v.sobra_ha, 1)} ha</em></span>`;
         return `<div class="pr-ir ${v.on ? 'on' : ''}"><button type="button" role="checkbox" aria-checked="${v.on}" class="pr-ck" data-im="${v.id}" aria-label="Usar ${esc(v.t)}"><span>${v.on ? ic('ok', 14, 3) : ''}</span></button>
           <span class="pr-in1"><b>${esc(v.t)}</b>${v.mun ? `<small>${esc(v.mun)}</small>` : ''}<small>${v.animais ? pl(v.animais, 'bovino', 'bovinos') + ' no cadastro' : 'Nenhum animal vinculado'}</small></span>
           <span class="pr-cp">${cap}</span>
@@ -270,6 +270,7 @@
       const need = sim.rebanho ? sim.rebanho.ua : 0;
       const qtd = pl(S.n, f.unit, f.units);
       if (!need) return '';
+      if (porTabela(sim)) return areaBoxHa(r, f, sim, qtd);
       if (!r.uaha) return `<div class="pr-cx w"><div class="pr-cxh"><i>!</i><div><b>Sem análise de pasto nos imóveis</b><span>Faça a análise de uso do solo do imóvel para saber quantos hectares ${esc(qtd)} precisam.</span></div></div></div>`;
       const precisa = `<div class="pr-ttl"><span>Para ${esc(qtd)} (${nf(need)} UA), a produção precisa de no mínimo <b>${nf(r.precisa_ha, 1)} ha</b> de pasto.</span><span>Conta feita com ${nf(r.uaha, 2)} UA por hectare, a média dos pastos ${r.n ? 'dos imóveis marcados' : 'do cliente'}.</span></div>`;
       if (!r.n) return `<div class="pr-cx w"><div class="pr-cxh"><i>!</i><div><b>Marque ao menos um imóvel</b><span>Escolha onde os animais vão ficar.</span></div></div>${precisa}</div>`;
@@ -281,13 +282,39 @@
         : `<div class="pr-cxh"><i>${ic('ok', 14, 2.8)}</i><div><b>O pasto é suficiente</b><span>Os imóveis marcados têm ${nf(r.livre_ha, 1)} ha livres. ${r.sobra_ha > 0.05 ? `Sobram ${nf(r.sobra_ha, 1)} ha (${nf(r.sobra_ua)} UA) para outras produções.` : 'A produção usa todo o pasto livre.'}</span></div></div>`;
       return `<div class="pr-cx ${falta ? 'r' : 'k'}">${head}${precisa}<div class="pr-gl"><span class="pr-ga" aria-hidden="true"><i class="${falta ? 'r' : ''}" style="width:${pct}%"></i></span><small>${falta ? `Os imóveis marcados cobrem ${nf(pct)}% do que a produção precisa` : 'Cobre tudo o que a produção precisa'}</small></div></div>`;
     };
+    // imóveis marcados (ou, sem marca, todos) pela tabela da empresa: a conta é só em hectares, como na tabela de apascentamento
+    const porTabela = (sim) => {
+      if (!sim || !sim.tabela || sim.fora_do_pasto) return false;
+      const on = sim.imoveis.filter((v) => v.on && !v.sem_analise);
+      const alvo = on.length ? on : sim.imoveis.filter((v) => !v.sem_analise);
+      return alvo.length > 0 && alvo.every((v) => v.tabela);
+    };
+    const contaHa = (f, sim) => {
+      const t = sim.tabela;
+      return `${nf(t.ha, 2)} ha por ${esc(f.unit)} no sistema ${esc(t.sistema.toLowerCase())}, pela tabela da empresa (${nf(t.ua, 2)} UA por ${esc(f.unit)} ÷ ${nf(t.uaha, 1)} UA/ha, arredondado para cima).`;
+    };
+    const areaBoxHa = (r, f, sim, qtd) => {
+      const prec = sim.tabela.precisa_ha;
+      const precisa = `<div class="pr-ttl"><span>Para ${esc(qtd)}, a produção precisa de <b>${nf(prec, 1)} ha</b> de pasto.</span><span>${contaHa(f, sim)}</span></div>`;
+      if (!r.n) return `<div class="pr-cx w"><div class="pr-cxh"><i>!</i><div><b>Marque ao menos um imóvel</b><span>Escolha onde os animais vão ficar.</span></div></div>${precisa}</div>`;
+      const pct = prec ? Math.min(100, r.livre_ha / prec * 100) : 100;
+      const falta = r.falta_ha > 0.05;
+      const menos = r.max_n > 0 ? ` ou diminua para ${pl(r.max_n, f.unit, f.units)}` : '';
+      const head = falta
+        ? `<div class="pr-cxh"><i>!</i><div><b>Faltam ${nf(r.falta_ha, 1)} ha de pasto</b><span>Os imóveis marcados têm ${nf(r.livre_ha, 1)} ha livres. Marque outro imóvel${menos}.</span></div></div>`
+        : `<div class="pr-cxh"><i>${ic('ok', 14, 2.8)}</i><div><b>O pasto é suficiente</b><span>Os imóveis marcados têm ${nf(r.livre_ha, 1)} ha livres. ${r.sobra_ha > 0.05 ? `Sobram ${nf(r.sobra_ha, 1)} ha para outras produções.` : 'A produção usa todo o pasto livre.'}</span></div></div>`;
+      return `<div class="pr-cx ${falta ? 'r' : 'k'}">${head}${precisa}<div class="pr-gl"><span class="pr-ga" aria-hidden="true"><i class="${falta ? 'r' : ''}" style="width:${pct}%"></i></span><small>${falta ? `Os imóveis marcados cobrem ${nf(pct)}% do que a produção precisa` : 'Cobre tudo o que a produção precisa'}</small></div></div>`;
+    };
     const passo4 = () => {
       if (!sim || !sim.receita) return '<p class="pr-tx">Calculando…</p>';
       const f = formOf(S.forma);
       const rc = sim.receita;
       const ck = (ok, t, s) => `<div class="${ok ? '' : 'w'}"><i>${ok ? ic('ok', 16, 2.6) : '!'}</i><div><b>${t}</b><span>${s}</span></div></div>`;
       const r = sim.imoveis_resumo;
-      const pasto = sim.fora_do_pasto ? ck(true, 'Fora do pasto', 'Confinamento: não entra na conta dos pastos.') : sim.cabe ? ck(true, 'Cabe nos pastos', `${nf(sim.rebanho.ua)} UA em ${nf(r.ha, 1)} ha · sobram ${nf(Math.max(0, r.livre_ua - sim.rebanho.ua))} UA livres`) : ck(false, 'Falta pasto', r.precisa_ha ? `Precisa de no mínimo ${nf(r.precisa_ha, 1)} ha (${nf(sim.rebanho.ua)} UA) e os imóveis marcados têm ${nf(r.livre_ha, 1)} ha livres. Faltam ${nf(r.falta_ha, 1)} ha.` : `Precisa de ${nf(sim.rebanho.ua)} UA e há ${nf(r.livre_ua)} UA livres. Marque outro imóvel ou diminua a quantidade.`);
+      const pasto = sim.fora_do_pasto ? ck(true, 'Fora do pasto', 'Confinamento: não entra na conta dos pastos.') : porTabela(sim)
+        ? (sim.cabe ? ck(true, 'Cabe nos pastos', `Precisa de ${nf(sim.tabela.precisa_ha, 1)} ha e usa ${nf(r.ha, 1)} ha · sobram ${nf(Math.max(0, r.sobra_ha || 0), 1)} ha livres`)
+          : ck(false, 'Falta pasto', `Precisa de ${nf(sim.tabela.precisa_ha, 1)} ha e os imóveis marcados têm ${nf(r.livre_ha, 1)} ha livres. Faltam ${nf(r.falta_ha, 1)} ha.`))
+        : sim.cabe ? ck(true, 'Cabe nos pastos', `${nf(sim.rebanho.ua)} UA em ${nf(r.ha, 1)} ha · sobram ${nf(Math.max(0, r.livre_ua - sim.rebanho.ua))} UA livres`) : ck(false, 'Falta pasto', r.precisa_ha ? `Precisa de no mínimo ${nf(r.precisa_ha, 1)} ha (${nf(sim.rebanho.ua)} UA) e os imóveis marcados têm ${nf(r.livre_ha, 1)} ha livres. Faltam ${nf(r.falta_ha, 1)} ha.` : `Precisa de ${nf(sim.rebanho.ua)} UA e há ${nf(r.livre_ua)} UA livres. Marque outro imóvel ou diminua a quantidade.`);
       const cf = cadFalta(sim, f);
       const cad = cf ? ck(false, cf.t, 'Cadastre os animais ou diminua a quantidade.') : ck(true, 'Cadastro confere', 'Os animais da produção estão no cadastro.');
       return `<div class="pr-cfck">${pasto}${cad}</div>
@@ -333,11 +360,12 @@
       const ok = podeSeguir();
       const rc = sim && sim.receita;
       const nota = S.passo === 3 && sim && sim.rebanho && !sim.fora_do_pasto ? `<p class="pr-mfn">${ic('info', 15, 2)}<span>Marcamos os imóveis onde estão os animais do cliente e a área que cada um cede. A produção precisa de pasto para <b>${nf(sim.rebanho.ua)} UA</b> (UA = unidade animal, um boi de 450 kg). Quantas UA cada hectare sustenta vem da análise dos pastos de cada imóvel.</span></p>` : '';
+      const notaHa = S.passo === 3 && porTabela(sim) ? `<p class="pr-mfn">${ic('info', 15, 2)}<span>Marcamos os imóveis onde estão os animais do cliente e a área que cada um cede. A área de cada produção vem da tabela de apascentamento da empresa: cabeças × hectares por cabeça.</span></p>` : '';
       paint(m.mo, `<div class="pr-mh"><div><h2>${S.id ? 'Editar produção' : 'Nova produção'} · pecuária</h2><p>${subs[S.passo - 1]}</p></div><button type="button" class="pr-ib" data-pr-x aria-label="Fechar">${ic('x', 20)}</button></div>
         <ol class="pr-stp" aria-label="Passos">${stp}</ol>
         <div class="pr-wg"><div class="pr-wc" data-key="p${S.passo}">${body}</div><aside class="pr-rs ${S.rsm ? 'aberto' : ''}" aria-label="Resumo da produção" aria-live="polite">${resumo()}</aside></div>
         <div class="pr-rsm"><span>Receita líquida <b>${rc && S.n > 0 && S.forma ? brl(rc.liquida) : '—'}</b></span><button type="button" class="pr-btn sm" data-rsm>${S.rsm ? 'Fechar resumo' : 'Ver resumo'}</button></div>
-        <div class="pr-mf">${nota}<button type="button" class="pr-btn" data-volta>${S.passo === 1 ? 'Cancelar' : 'Voltar'}</button><button type="button" class="pr-btn is-primary ${ok ? '' : 'off'}" aria-disabled="${!ok}" data-segue>${S.passo < 4 ? 'Continuar' : S.busy ? 'Gravando…' : S.id ? 'Gravar alterações' : 'Confirmar produção'}</button></div>`);
+        <div class="pr-mf">${notaHa || nota}<button type="button" class="pr-btn" data-volta>${S.passo === 1 ? 'Cancelar' : 'Voltar'}</button><button type="button" class="pr-btn is-primary ${ok ? '' : 'off'}" aria-disabled="${!ok}" data-segue>${S.passo < 4 ? 'Continuar' : S.busy ? 'Gravando…' : S.id ? 'Gravar alterações' : 'Confirmar produção'}</button></div>`);
       m.mo.querySelectorAll('[data-ha]').forEach((input) => { if (!input.prMask) { maskDec(input, 2); input.prMask = true; } });
     };
     const close = () => { if (m) { m.close(); m = null; } };

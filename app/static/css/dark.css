@@ -12708,7 +12708,7 @@ html[data-sf-theme="dark"] .pr-st { background: var(--pr-okb); color: var(--pr-o
 html[data-sf-theme="dark"] .pr-st.az { background: var(--pr-azb); color: var(--pr-az); }
 html[data-sf-theme="dark"] .pr-vz { color: var(--pr-sub); background: #121916; border: 1px dashed #3A4740; }
 html[data-sf-theme="dark"] .pr-vz b { color: var(--pr-ink); }
-html[data-sf-theme="dark"] .pr-vz svg { color: var(--pr-br); }
+html[data-sf-theme="dark"] .pr-vz>svg { color: var(--pr-br); }
 html[data-sf-theme="dark"] .pr-cf { background: #121916; }
 html[data-sf-theme="dark"] .pr-cf>header, html[data-sf-theme="dark"] .pr-cd>summary { background: var(--pr-soft); }
 html[data-sf-theme="dark"] .pr-cf>header label { color: inherit; }
