@@ -22,7 +22,12 @@
   const toast = (m) => { const t = $('[data-pn-toast]'); t.textContent = m; t.classList.add('is-on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('is-on'), 3000); };
   const erro = (m) => { errEl.textContent = m || ''; errEl.hidden = !m; if (m) errEl.scrollIntoView({ block: 'center' }); };
 
-  passo(1).innerHTML = `${S.campos.cliente(data.clients, data.client)}
+  // Quem tem fazenda no SiSFarm escolhe como começar: preencher aqui ou trazer a fazenda pronta.
+  const COMECO = data.sisfarm ? `<div class="pn-com"><h2 class="gi-h2">Como quer começar?</h2><div class="pn-ops" role="group" aria-label="Como quer começar">
+      <button type="button" class="pn-op" data-pn-modo="aqui" aria-pressed="true"><span class="pn-op-ic">${ic('doc', 20)}</span><span><b>Preencher aqui</b><small>Pelo número do CAR ou digitando os dados</small></span></button>
+      <button type="button" class="pn-op" data-pn-modo="sisfarm" aria-pressed="false"><span class="pn-op-ic">${ic('casa', 20)}</span><span><b>Trazer do SiSFarm</b><small>${data.sisfarm === 1 ? '1 fazenda cadastrada' : `${data.sisfarm} fazendas cadastradas`}. Nome, área, CAR, perímetro e registros vêm prontos</small></span></button></div>
+      <div data-pn-sf aria-live="polite"></div></div>` : '';
+  passo(1).innerHTML = `${S.campos.cliente(data.clients, data.client)}${COMECO}
     <div class="gi-carbox"><h2 class="gi-h2">Tem o número do CAR?</h2><p class="gi-desc">Com ele preenchemos município, área, perímetro, reserva legal e APP. Se o imóvel tiver registro no INCRA, também o nome, o CCIR, a matrícula e o ITR. Se não tiver agora, preencha abaixo.</p>
       <div class="gi-inl" style="margin-top:12px"><input class="gi-in is-mono" name="car_number" aria-label="Número do CAR" maxlength="80" spellcheck="false" autocomplete="off" placeholder="UF-0000000-XXXX…"><button type="button" class="gi-btn" data-pn-car>Buscar dados</button></div>
       <div data-pn-achou aria-live="polite"></div></div>
@@ -131,11 +136,87 @@
     if (s) s.hidden = true;
   });
 
+  // ------------------------------------------------------------ trazer do SiSFarm
+  let sf = null; // { farm_id, name, campos } da fazenda trazida
+  const CAMPOS_SF = [[1, 'name'], [1, 'uf'], [1, 'municipio'], [1, 'declared_area_ha'], [3, 'ccir_number'], [3, 'itr_number'], [3, 'registration'], [3, 'registry_office'], [3, 'legal_reserve_ha'], [3, 'app_ha']];
+  const campoSf = ([p, n]) => passo(p).querySelector(`[name="${n}"]`);
+  const modo = (k) => root.querySelectorAll('[data-pn-modo]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.pnModo === k)));
+  const tiraSf = () => {
+    if (!sf) return;
+    CAMPOS_SF.map(campoSf).filter(Boolean).forEach(S.desfaz);
+    const c = f1('car_number'); if (c.dataset.pnSf && c.value === c.dataset.pnSf) c.value = ''; delete c.dataset.pnSf;
+    if (per.daSisfarm()) { per.usaCar(null); escolhido = null; }
+    sf = null; $('[data-pn-sf]').innerHTML = ''; modo('aqui');
+  };
+  const poeSf = (d) => {
+    tiraSf();
+    const loc = S.separaLocal(d.location);
+    const v = { name: d.name, uf: loc.uf, municipio: loc.municipio, declared_area_ha: d.declared_area_ha && num(d.declared_area_ha), ccir_number: fmtCcir(d.ccir_number),
+      itr_number: d.itr_number, registration: d.registration, registry_office: d.registry_office, legal_reserve_ha: d.legal_reserve_ha && num(d.legal_reserve_ha), app_ha: d.app_ha && num(d.app_ha) };
+    CAMPOS_SF.forEach((k) => { const el = campoSf(k); if (el && v[k[1]]) { S.preenche(el, String(v[k[1]]), 'Do SiSFarm'); if (k[1] === 'uf') el.dispatchEvent(new Event('change')); } });
+    const c = f1('car_number'); if (d.car_number && !c.value.trim() && !car) { c.value = d.car_number; c.dataset.pnSf = d.car_number; }
+    const atv = String(d.activities || '').split(',').filter(Boolean);
+    if (atv.length && !passo(3).querySelector('[data-gi-atv]:checked')) passo(3).querySelectorAll('[data-gi-atv]').forEach((i) => { i.checked = atv.includes(i.value); });
+    if (d.perimeter && !per.modo()) { per.usaCar({ ...d.perimeter, origem: 'sisfarm' }); escolhido = null; }
+    sf = d; mudou = true; modo('sisfarm');
+    const no3 = ['CCIR', 'ITR', 'matrícula', 'cartório', 'reserva legal', 'APP'].filter((_, i) => [d.ccir_number, d.itr_number, d.registration, d.registry_office, d.legal_reserve_ha, d.app_ha][i]);
+    $('[data-pn-sf]').innerHTML = `<div class="gi-box is-ok pn-sfok">${ic('check', 18, 2.2)}<div><b>Dados trazidos da ${esc(d.name)}</b>Neste passo: nome, município, área${d.car_number ? ' e CAR' : ''}.${d.perimeter ? ' No Perímetro: o contorno do mapa.' : ' A fazenda não tem perímetro no SiSFarm: informe no passo 2.'}${no3.length ? ` Em Dados para o laudo: ${no3.join(', ')}.` : ''} Confira antes de salvar.</div>
+      <div class="pn-sfac"><button type="button" class="gi-btn" data-pn-sftroca>${ic('refresh', 15)}Trocar</button><button type="button" class="gi-btn" data-pn-sftira>Desfazer</button></div></div>`;
+    ['name', 'uf', 'municipio', 'declared_area_ha'].map(f1).filter((x) => x.dataset.giAuto).forEach((x, i) => {
+      x.style.setProperty('--i', i); x.classList.add('bc-pousa'); x.addEventListener('animationend', () => x.classList.remove('bc-pousa'), { once: true });
+    });
+  };
+  const abreSf = () => {
+    let lista = []; let marcada = null;
+    const href = (p) => (p.client_id ? `/sisgeo/clientes/${p.client_id}/imoveis?imovel=${p.id}` : `/sisgeo/imoveis?imovel=${p.id}`);
+    const tem = (h) => [['car', 'CAR'], ['perimeter', 'Perímetro'], ['ccir', 'CCIR'], ['registration', 'Matrícula']].filter(([k]) => h[k]).map(([, t]) => `<span class="pn-chip">${t}</span>`).join('') + (h.perimeter ? '' : '<span class="pn-chip is-w">Sem perímetro</span>');
+    const linhas = (g, q) => {
+      const k = String(q || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const vis = lista.filter((f) => !k || `${f.name} ${f.location}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(k));
+      g.corpo.querySelector('[data-sf-lista]').innerHTML = vis.map((f) => (f.property
+        ? `<div class="pn-fz is-off"><span class="pn-fz-t"><b>${esc(f.name)}</b><small>${esc([f.location, f.area_ha && `${num(f.area_ha)} ha`].filter(Boolean).join(' · '))}</small></span><span class="pn-fz-c"><span class="pn-chip is-m">Já está no SiSGeo</span><a class="gi-link" href="${href(f.property)}">Abrir</a></span></div>`
+        : `<label class="pn-fz"><input type="radio" name="sf_farm" value="${f.id}"${marcada === f.id ? ' checked' : ''}><span class="pn-fz-t"><b>${esc(f.name)}</b><small>${esc([f.location, f.area_ha && `${num(f.area_ha)} ha`].filter(Boolean).join(' · '))}</small></span><span class="pn-fz-c">${tem(f.has)}</span></label>`)).join('')
+        || '<p class="gi-desc" style="padding:12px 2px">Nenhuma fazenda com esse nome. Confira a busca.</p>';
+    };
+    S.abreGaveta({
+      titulo: 'Trazer fazenda do SiSFarm', sub: 'Os dados vão para o formulário. Você confere passo a passo e só então salva.', salvar: 'Trazer dados', centro: true, classe: 'pn-sfm',
+      corpo: `<div class="gi-f"><input class="gi-in" type="search" data-sf-busca placeholder="Procurar pelo nome ou município" aria-label="Procurar fazenda" autocomplete="off"></div><div class="pn-fzs" data-sf-lista role="radiogroup" aria-label="Fazendas do SiSFarm"><p class="gi-desc" style="padding:12px 2px">Carregando as fazendas…</p></div><p class="pn-sfnota">${ic('info', 15)}Só as fazendas da sua empresa no SiSFarm.</p>`,
+      pronto: async (g) => {
+        const b = g.corpo.querySelector('[data-sf-busca]');
+        b.addEventListener('input', () => linhas(g, b.value));
+        g.corpo.addEventListener('change', (e) => { if (e.target.name === 'sf_farm') marcada = Number(e.target.value); });
+        try {
+          const r = await fetch('/sisgeo/sisfarm/fazendas', { credentials: 'same-origin' }); const o = await r.json();
+          if (!r.ok || !o.ok) throw new Error(o.message || 'Não consegui abrir as fazendas do SiSFarm agora.');
+          lista = o.data; const livres = lista.filter((f) => !f.property);
+          if (livres.length === 1) marcada = livres[0].id;
+          if (sf && livres.some((f) => f.id === sf.farm_id)) marcada = sf.farm_id;
+          linhas(g, '');
+          if (lista.length > 6) b.focus();
+        } catch (err) { g.erro(err.message); g.corpo.querySelector('[data-sf-lista]').innerHTML = ''; }
+      },
+      aoEnviar: async (g) => {
+        if (!marcada) { g.erro('Escolha a fazenda que vai virar imóvel.'); return false; }
+        const r = await fetch(`/sisgeo/sisfarm/fazendas/${marcada}`, { credentials: 'same-origin' }); const o = await r.json().catch(() => ({}));
+        if (!r.ok || !o.ok) throw new Error(o.message || 'Não consegui trazer os dados agora. Tente de novo.');
+        poeSf(o.data); erro('');
+        return true;
+      },
+    });
+  };
+  root.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pn-modo],[data-pn-sftroca],[data-pn-sftira]');
+    if (!b) return;
+    if (b.matches('[data-pn-sftira]')) { tiraSf(); toast('Os dados trazidos do SiSFarm saíram do formulário.'); return; }
+    if (b.matches('[data-pn-sftroca]') || b.dataset.pnModo === 'sisfarm') { abreSf(); return; }
+    if (!sf) modo('aqui');
+  });
+
   // ------------------------------------------------------------ conferência
   const valores = () => { const v = { ...S.le(passo(1)), ...S.le(passo(3)) }; delete v.uf; delete v.municipio; return v; };
   const confere = () => {
     const v = valores(); const cli = data.clients.find((c) => String(c.id) === v.client_id);
-    const origem = { car: 'Do CAR', desenho: 'Desenhado no mapa', arquivo: 'Do arquivo enviado' }[per.modo()];
+    const origem = per.daSisfarm() ? 'Do SiSFarm' : { car: 'Do CAR', desenho: 'Desenhado no mapa', arquivo: 'Do arquivo enviado' }[per.modo()];
     const linhas = [['Cliente', cli ? cli.name : '', 1, 'Sem cliente'], ['Nome', v.name, 1], ['Localização', v.location, 1], ['Área total', v.declared_area_ha && `${v.declared_area_ha} ha`, 1], ['CAR', v.car_number, 1],
       ['Perímetro', escolhido ? `${origem} · ${escolhido.area_label}` : '', 2, 'Fica para depois'], ['CCIR', fmtCcir(v.ccir_number), 3], ['ITR / NIRF / CIB', v.itr_number, 3], ['Matrícula', v.registration, 3], ['Cartório de registro', v.registry_office, 3],
       ['Reserva legal e APP', [v.legal_reserve_ha && `${v.legal_reserve_ha} ha de reserva`, v.app_ha && `${v.app_ha} ha de APP`].filter(Boolean).join(' · '), 3],
@@ -208,7 +289,7 @@
     if (atual < 4) { const n = atual; if (await guarda(n)) vai(n + 1); return; }
     espera(true, 'Salvando…');
     try {
-      const out = await S.envia('/sisgeo/imoveis/salvar', csrf, { ...valores(), ...(escolhido ? escolhido.campos : {}) });
+      const out = await S.envia('/sisgeo/imoveis/salvar', csrf, { ...valores(), ...(escolhido ? escolhido.campos : {}), ...(sf ? { sisfarm_farm_id: sf.farm_id } : {}) });
       mudou = false;
       const dele = lista !== '/sisgeo/imoveis' && (out.data.properties.find((p) => p.id === out.id) || {}).client_id === Number(data.client); // veio da ficha e continua do mesmo cliente
       location.href = `${dele ? lista : '/sisgeo/imoveis'}?imovel=${out.id}&salvo=1`;

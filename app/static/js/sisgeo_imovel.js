@@ -6,6 +6,8 @@ window.SisgeoImovel = (() => {
   const P = {
     x: 'm6 6 12 12M18 6 6 18', check: 'M5 12l5 5 9-11', up: 'M12 16V4M7 9l5-5 5 5M4 20h16', info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01',
     user: 'M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6', undo: 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3', chev: 'm9 6 6 6-6 6', trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+    doc: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5', casa: 'M3 21h18M5 21V10l7-5 7 5v11M9 21v-6h6v6',
+    refresh: 'M3 12a9 9 0 0 1 15.5-6.3L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.5 6.3L3 16M3 21v-5h5',
   };
   const ic = (k, s = 18, sw = 1.9) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[k]}"/></svg>`;
   const ESTADOS = { AC: 'Acre', AL: 'Alagoas', AP: 'Amapá', AM: 'Amazonas', BA: 'Bahia', CE: 'Ceará', DF: 'Distrito Federal', ES: 'Espírito Santo', GO: 'Goiás', MA: 'Maranhão', MT: 'Mato Grosso', MS: 'Mato Grosso do Sul', MG: 'Minas Gerais', PA: 'Pará', PB: 'Paraíba', PR: 'Paraná', PE: 'Pernambuco', PI: 'Piauí', RJ: 'Rio de Janeiro', RN: 'Rio Grande do Norte', RS: 'Rio Grande do Sul', RO: 'Rondônia', RR: 'Roraima', SC: 'Santa Catarina', SP: 'São Paulo', SE: 'Sergipe', TO: 'Tocantins' };
@@ -857,7 +859,8 @@ window.SisgeoImovel = (() => {
     const pinta = () => {
       const car = st.car; const n = !car && (o.carNumero ? o.carNumero() : '');
       const op = (k, t, d, tag, off) => `<button type="button" class="gi-opt" data-modo="${k}" aria-pressed="${st.modo === k}"${off ? ' disabled' : ''}>${tag || ''}<b>${t}</b><span>${esc(d)}</span></button>`;
-      opts.innerHTML = op('car', 'Usar o perímetro do CAR', car ? `${car.area_label}, já encontrado` : n ? 'Busca pelo número do cadastro' : o.depois ? 'Busque o CAR no passo 1' : 'Informe antes o número do CAR', car ? '<span class="gi-tag">Recomendado</span>' : '', !car && !n)
+      const sf = car && car.origem === 'sisfarm'; // perímetro trazido da fazenda do SiSFarm usa o mesmo lugar do CAR
+      opts.innerHTML = op('car', sf ? 'Usar o perímetro do SiSFarm' : 'Usar o perímetro do CAR', sf ? `${car.area_label}, da fazenda cadastrada` : car ? `${car.area_label}, já encontrado` : n ? 'Busca pelo número do cadastro' : o.depois ? 'Busque o CAR no passo 1' : 'Informe antes o número do CAR', car ? '<span class="gi-tag">Recomendado</span>' : '', !car && !n)
         + op('desenho', 'Desenhar no mapa', 'Marque os cantos da propriedade') + op('arquivo', 'Importar arquivo', 'KML, KMZ, GeoJSON ou .zip') + (o.depois ? op('depois', 'Fazer depois', 'O imóvel fica salvo sem mapa') : '');
     };
     const tira = () => { if (st.mapa) { st.mapa.remove(); st.mapa = null; } st.cantos = []; st.camada = null; };
@@ -944,6 +947,7 @@ window.SisgeoImovel = (() => {
     return {
       modo: () => st.modo,
       arquivoLido: () => st.arquivo,
+      daSisfarm: () => !!(st.car && st.car.origem === 'sisfarm'),
       usaCar(d) { st.car = d; if (d) { st.modo = 'car'; } else if (st.modo === 'car') st.modo = ''; pinta(); tira(); corpo.innerHTML = ''; },
       mostrar() { pinta(); vista(); },
       esconder: tira,
@@ -957,7 +961,7 @@ window.SisgeoImovel = (() => {
         const geometry = this.geometria();
         if (!geometry) return null;
         const d = st.modo === 'desenho' ? (await envia('/sisgeo/perimetro', o.csrf, { mode: 'desenho', geometry: JSON.stringify(geometry) })).data : st.modo === 'car' ? st.car : st.arquivo;
-        return { area_ha: d.area_ha, area_label: d.area_label, campos: { geometry: JSON.stringify(d.geometry), geometry_from: st.modo, geometry_name: st.modo === 'arquivo' ? st.arquivo.nome : '' } };
+        return { area_ha: d.area_ha, area_label: d.area_label, campos: { geometry: JSON.stringify(d.geometry), geometry_from: st.modo === 'car' && st.car.origem === 'sisfarm' ? 'sisfarm' : st.modo, geometry_name: st.modo === 'arquivo' ? st.arquivo.nome : '' } };
       },
     };
   }

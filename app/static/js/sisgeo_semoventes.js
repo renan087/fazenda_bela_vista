@@ -27,6 +27,7 @@
     casa: 'M3 10.5 12 3l9 7.5V21H3zM9 21v-6h6v6', boi: 'M6 8C4 8 3 6.5 3 5c2 0 3.500.500 4.500 2h9C17.500 5.500 19 5 21 5c0 1.500-1 3-3 3M7 8c0 5 1 8 2 10 .6 1.300 1.700 2 3 2s2.400-.7 3-2c1-2 2-5 2-10M10 16.500h.01M14 16.500h.01M9.500 11h.01M14.500 11h.01',
   };
   const ic = (k, s = 18, w = 1.8) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[k]}"/></svg>`;
+  const SF = OP.sisfarm || []; // fazendas do SiSFarm da empresa, para trazer o rebanho
   const grupos = () => D.places.flatMap((p) => p.groups);
   const acha = (id) => grupos().find((g) => g.id === Number(id));
   const nomeGrupo = (g) => `${it(g.quantity)} ${g.category.toLowerCase()}`;
@@ -106,7 +107,7 @@
     return `<section class="smv-cd smv-v">${ic('doc', 44, 1.4)}<h2>Monte a relação de semoventes</h2><p>É a lista de animais que o crédito rural pede, com quantidade, raça, idade e valor. No fim, sai um PDF pronto para assinar.</p>
       <div class="smv-o"><button type="button" data-smv-add>${ic('mais', 22)}<b>Preencher agora</b><small>Informe um grupo de animais por vez</small></button>
       ${u ? `<button type="button" data-smv-copia>${ic('copia', 22)}<b>Copiar a última</b><small>De ${u.date}, com ${pl(u.animals, 'animal', 'animais')}. Depois é só ajustar</small></button>` : ''}
-      <button type="button" disabled>${ic('boi', 22)}<b>Trazer do rebanho</b><small>Para quem usa a Pecuária do SiSFarm</small><span class="smv-breve">Em breve</span></button></div></section>`;
+      ${SF.length ? `<button type="button" data-smv-trazer>${ic('boi', 22)}<b>Trazer do rebanho</b><small>Os animais da Pecuária do SiSFarm, já agrupados</small></button>` : ''}</div></section>`;
   }
   // ------------------------------------------------------------ desenho aprovado: "Para emitir", imóveis à esquerda e composição do rebanho
   let imSel = -1; // -1 = todos os imóveis
@@ -288,6 +289,83 @@
     // só o imóvel vem do grupo anterior; o resto começa limpo
     return { place: onde || (D.places.length ? D.places[D.places.length - 1].name : D.properties.length === 1 ? D.properties[0].name : ''), species: 'Bovino', category: '', quantity: '', breed: '', blood: '', color: '', purpose: '', age_months: '', unit_value: '', all_mine: true, share: '', partner_name: '', partner_document: '', pledgeable: true, lien: 'nao', lien_holder: '', lien_contract: '' };
   }
+  // ------------------------------------------------------------ trazer do rebanho do SiSFarm (canvas SisgeoTrazerRebanho, 18/12)
+  const modoSf = (sf) => `<div class="smv-sg smv-modo" role="group" aria-label="Como adicionar"><button type="button" data-smv-modo="um" aria-pressed="${!sf}">${ic('mais', 15, 2.2)}Preencher<span class="smv-mx"> um grupo</span></button><button type="button" data-smv-modo="sf" aria-pressed="${sf}">${ic('boi', 15)}Trazer do SiSFarm</button></div>`;
+  function abreTrazer(onde) {
+    const lugares = D.properties.map((p) => p.name).concat(D.places.map((p) => p.name)).filter((x, i, a) => a.indexOf(x) === i);
+    const ligado = (fid) => D.properties.find((p) => p.sisfarm === fid);
+    let fazenda = (D.properties.find((p) => p.name === onde && SF.some((f) => f.id === p.sisfarm)) || {}).sisfarm || (SF.find((f) => ligado(f.id)) || SF[0]).id;
+    let lugar = onde || (ligado(fazenda) || {}).name || lugares[0] || '';
+    let linhas = [];
+    const el = janela({
+      titulo: 'Adicionar animais', sub: 'Traga os animais que estão hoje no rebanho do SiSFarm, já agrupados.',
+      corpo: `${modoSf(true)}<div class="smv-sfg"><div class="smv-f"><label for="smv-sffaz">Fazenda do SiSFarm</label><select id="smv-sffaz" class="smv-in" data-sf-faz>${SF.map((f) => `<option value="${f.id}"${f.id === fazenda ? ' selected' : ''}>${esc(f.name)}</option>`).join('')}</select></div>
+        <div class="smv-f"><span class="smv-lb">Em qual imóvel da relação</span><div data-sf-lugar></div></div></div>
+        <div class="smv-sft" data-sf-tab aria-live="polite"></div><p class="smv-sfh">${ic('alerta', 14)}Valor das Configurações › Valor dos animais; pode trocar aqui. Grupo sem valor vem desmarcado.</p>
+        <div data-sf-troca></div>`,
+      pe: '<div class="smv-sftt" data-sf-tot></div><button type="button" class="ct-b" data-smv-x>Cancelar</button><button type="button" class="ct-b is-p" data-sf-vai disabled>Adicionar</button>',
+    });
+    el.classList.add('smv-jsf');
+    el.querySelector('[data-smv-modo=um]').addEventListener('click', () => abreGrupo(null, lugar));
+    const tab = el.querySelector('[data-sf-tab]');
+    const vai = el.querySelector('[data-sf-vai]');
+    const pintaLugar = () => {
+      const box = el.querySelector('[data-sf-lugar]');
+      box.innerHTML = lugares.length ? `<div class="smv-sfl" role="group" aria-label="Em qual imóvel">${lugares.map((n) => `<button type="button" data-sf-l="${esc(n)}" aria-pressed="${n === lugar}">${esc(n)}</button>`).join('')}</div>`
+        : `<input class="smv-in" data-sf-ln value="${esc(lugar)}" maxlength="160" placeholder="Nome do imóvel" aria-label="Nome do imóvel">`;
+      const ja = D.places.find((p) => p.name === lugar);
+      el.querySelector('[data-sf-troca]').innerHTML = ja && ja.groups.length ? chave2('replace', 'Trocar os animais que já estão neste imóvel', `${esc(lugar)} já tem ${pl(ja.groups.length, 'grupo', 'grupos')} na relação. Desligado, os trazidos entram junto com eles.`, false) : '';
+    };
+    const marcados = () => [...tab.querySelectorAll('[data-sf-i]')].filter((i) => i.checked).map((i) => ({ ...linhas[Number(i.dataset.sfI)], unit_value: tab.querySelector(`[data-sf-v="${i.dataset.sfI}"]`).value }));
+    const soma = () => {
+      const m = marcados(); const n = m.reduce((a, x) => a + x.quantity, 0); const t = m.reduce((a, x) => a + x.quantity * (Number(num(x.unit_value)) / 100), 0);
+      linhas.forEach((x, k) => { const c = tab.querySelector(`[data-sf-t="${k}"]`); const v = Number(num(tab.querySelector(`[data-sf-v="${k}"]`).value)) / 100; if (c) c.textContent = v ? val(x.quantity * v) : '—'; });
+      const todos = tab.querySelector('[data-sf-todos]');
+      if (todos) { todos.checked = m.length === linhas.length; todos.indeterminate = m.length > 0 && m.length < linhas.length; }
+      el.querySelector('[data-sf-tot]').innerHTML = m.length ? `<b>${pl(n, 'animal', 'animais')} em ${pl(m.length, 'grupo', 'grupos')}</b><small>${rs(t)} · bovinos que estão no rebanho hoje</small>` : '<small>Marque os grupos que vão para a relação.</small>';
+      vai.disabled = !m.length; vai.textContent = m.length ? `Adicionar ${pl(m.length, 'grupo', 'grupos')}` : 'Adicionar';
+    };
+    const carrega = async () => {
+      tab.innerHTML = '<p class="smv-sfv">Contando os animais da fazenda…</p>'; vai.disabled = true; linhas = [];
+      try {
+        const r = await fetch(`/sisgeo/sisfarm/fazendas/${fazenda}/rebanho`, { headers: { Accept: 'application/json' } }); const j = await r.json();
+        if (!r.ok || !j.ok) throw new Error(j.message || 'Não consegui contar os animais agora.');
+        linhas = j.data.groups;
+      } catch (e) { tab.innerHTML = `<p class="smv-sfv">${esc(e.message || 'Não consegui contar os animais agora. Tente de novo.')}</p>`; soma(); return; }
+      if (!linhas.length) { tab.innerHTML = '<p class="smv-sfv">Essa fazenda não tem bovinos no rebanho do SiSFarm hoje. Escolha outra fazenda ou preencha um grupo.</p>'; soma(); return; }
+      const ck = (a) => `<span class="dt-chk"><input type="checkbox" class="dt-check" ${a}></span>`;
+      tab.innerHTML = `<div class="smv-sfr is-h"><span>${ck('data-sf-todos aria-label="Marcar todos os grupos"')}</span><span>Grupo</span><span class="is-n">Animais</span><span class="is-n">Idade média</span><span>Valor por animal</span><span class="is-n">Total (R$)</span></div>`
+        + linhas.map((x, k) => `<div class="smv-sfr${x.unit_value ? '' : ' is-off'}"><span>${ck(`data-sf-i="${k}" aria-label="Trazer ${esc(x.category)} ${esc(x.breed)}"${x.unit_value ? ' checked' : ''}`)}</span><span class="smv-sfn"><b>${esc(x.category)}</b><small>${esc(x.breed)}</small><small class="smv-sfm">${pl(x.quantity, 'animal', 'animais')}${x.age_months == null ? '' : ` · ${pl(x.age_months, 'mês', 'meses')}`}</small></span><span class="is-n" data-r="Animais">${it(x.quantity)}</span><span class="is-n" data-r="Idade">${x.age_months == null ? '—' : pl(x.age_months, 'mês', 'meses')}</span>
+          <span class="smv-sfvi${x.unit_value ? '' : ' is-w'}"><i>R$</i><input inputmode="numeric" data-m="dinheiro" data-sf-v="${k}" value="${x.unit_value ? val(x.unit_value) : ''}" placeholder="sem valor" aria-label="Valor por animal de ${esc(x.category)} ${esc(x.breed)}"></span><b class="is-n" data-sf-t="${k}"></b></div>`).join('');
+      soma();
+    };
+    ligaMascaras(el);
+    el.addEventListener('change', (e) => {
+      if (e.target.matches('[data-sf-faz]')) { fazenda = Number(e.target.value); const p = ligado(fazenda); if (p) { lugar = p.name; pintaLugar(); } carrega(); return; }
+      if (e.target.matches('[data-sf-todos]')) tab.querySelectorAll('[data-sf-i]').forEach((i) => { i.checked = e.target.checked; });
+      if (e.target.matches('[data-sf-i],[data-sf-todos]')) { tab.querySelectorAll('[data-sf-i]').forEach((i) => i.closest('.smv-sfr').classList.toggle('is-off', !i.checked)); erro(el, ''); soma(); }
+    });
+    el.addEventListener('input', (e) => {
+      if (e.target.matches('[data-sf-v]')) {
+        const i = tab.querySelector(`[data-sf-i="${e.target.dataset.sfV}"]`);
+        if (e.target.value && !i.checked) { i.checked = true; i.closest('.smv-sfr').classList.remove('is-off'); }
+        e.target.parentNode.classList.toggle('is-w', !e.target.value); erro(el, ''); soma();
+      }
+      if (e.target.matches('[data-sf-ln]')) lugar = e.target.value.trim();
+    });
+    el.addEventListener('click', (e) => { const b = e.target.closest('[data-sf-l]'); if (b) { lugar = b.dataset.sfL; pintaLugar(); } });
+    vai.addEventListener('click', () => {
+      const m = marcados(); const sem = m.find((x) => !Number(num(x.unit_value)));
+      if (!lugar) { erro(el, 'Informe em qual imóvel os animais estão.'); return; }
+      if (sem) { erro(el, `Informe o valor por animal de ${sem.category} ${sem.breed} ou desmarque o grupo.`); tab.querySelector(`[data-sf-v="${linhas.indexOf(linhas.find((x) => x.category === sem.category && x.breed === sem.breed))}"]`).focus(); return; }
+      const troca = el.querySelector('[name=replace]');
+      grava(el, async () => {
+        const r = await envia('/trazer', { farm_id: fazenda, place: lugar, replace: !!(troca && troca.checked), groups: m.map((x) => ({ category: x.category, breed: x.breed, quantity: x.quantity, age_months: x.age_months, unit_value: x.unit_value })) });
+        recebe(r); fecha();
+      });
+    });
+    pintaLugar(); carrega();
+  }
   function abreGrupo(g, onde, { mexido, depois } = {}) {
     const tinha = !g && !!rascunho;
     const f = mexido || (g ? { ...g, all_mine: g.share === 100, share: g.share === 100 ? '' : g.share, unit_value: val(g.unit_value), age_months: g.age_months == null ? '' : g.age_months } : rascunho ? { ...rascunho, place: onde || rascunho.place } : novoGrupo(onde));
@@ -300,6 +378,10 @@
         <div class="smv-f"><span class="smv-lb">Já está preso a alguma dívida?</span>${segm('lien', 'Já está preso a alguma dívida?', [['nao', 'Não'], ['interno', 'Sim, neste banco'], ['externo', 'Sim, com outro']], f.lien)}${dobra('divida', f.lien !== 'nao', `<div class="smv-g">${campo('lien_holder', 'Banco ou credor', f.lien_holder, { c: 'is-3 is-m' })}${campo('lien_contract', 'Número do contrato', f.lien_contract, { c: 'is-3 is-m', max: 60 })}</div>`)}</div>`,
       pe: `${g ? `<button type="button" class="ct-b is-esq" data-exclui>${ic('lixo', 16)}Excluir</button>` : '<button type="button" class="ct-b" data-outro>Salvar e pôr outro</button>'}<button type="button" class="ct-b is-p" data-salva>${g ? 'Salvar' : 'Adicionar'}</button>`,
     });
+    if (!g && SF.length) {
+      el.querySelector('.ct-mb').insertAdjacentHTML('afterbegin', modoSf(false));
+      el.querySelector('[data-smv-modo=sf]').addEventListener('click', () => abreTrazer(q('place').value));
+    }
     const q = (n) => el.querySelector(`[name="${n}"]`);
     const le = () => { const o = {}; ['place', 'species', 'category', 'quantity', 'breed', 'blood', 'color', 'purpose', 'age_months', 'unit_value', 'share', 'partner_name', 'partner_document', 'lien_holder', 'lien_contract'].forEach((k) => { o[k] = q(k).value.trim(); }); o.all_mine = q('all_mine').checked; o.pledgeable = q('pledgeable').checked; o.lien = el.querySelector('[data-seg=lien] [aria-pressed=true]').dataset.v; return o; };
     const conta = () => {
@@ -636,7 +718,7 @@
     let x;
     if ((x = b('[data-smv-exclui]'))) abreExclui(acha(x.dataset.smvExclui));
     else if ((x = b('[data-smv-corrige]'))) abreGrupo(acha(x.dataset.smvCorrige));
-    else if ((x = b('[data-smv-add]'))) abreGrupo(null, x.dataset.smvAdd === '' ? '' : D.places[Number(x.dataset.smvAdd)].name);
+    else if (b('[data-smv-trazer]')) abreTrazer(''); else if ((x = b('[data-smv-add]'))) abreGrupo(null, x.dataset.smvAdd === '' ? '' : D.places[Number(x.dataset.smvAdd)].name);
     else if (b('[data-smv-marca]')) abreMarca();
     else if (b('[data-smv-decl]')) abreDecl();
     else if ((x = b('[data-smv-im]'))) { imSel = Number(x.dataset.smvIm); pinta(); const f = pg.querySelector(`.smv-ims [data-smv-im="${imSel}"]`); if (f) f.focus({ preventScroll: true }); }

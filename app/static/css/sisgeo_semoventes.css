@@ -223,3 +223,29 @@ html[data-sf-theme="dark"] .smv-sg button[aria-pressed=true]{background:#2A3530}
 .smv-vp.is-on{max-height:60px;opacity:1}
 .smv-vpc{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:99px;background:#E6F4E2;color:#1F7A3A;font-size:11.5px;font-weight:700}
 @media (prefers-reduced-motion:reduce){.smv-vp{transition:none}}
+/* Adicionar animais › Trazer do SiSFarm (canvas SisgeoTrazerRebanho) */
+.smv-modo{flex:none}.smv-modo button{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+@media (min-width:640px){.smv-jsf .ct-mo{width:840px}}
+.smv-sfg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.smv-sfg select.smv-in{appearance:auto;cursor:pointer}
+.smv-sfl{display:flex;flex-wrap:wrap;gap:6px}.smv-sfl button{min-height:44px;max-width:100%;padding:0 14px;border:1px solid #E3E8E2;border-radius:12px;background:#FFFFFF;color:#16201A;font-size:13.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:background-color .15s,border-color .15s,color .15s}
+.smv-sfl button[aria-pressed=true]{border-color:#9DBF8C;background:#EEF3EB;color:#294127}
+.smv-sft{border:1px solid #E3E8E2;border-radius:14px;overflow:hidden}
+.smv-sfr{display:grid;grid-template-columns:44px minmax(0,1fr) 76px 96px 150px 110px;align-items:center;gap:8px;min-height:56px;padding:6px 14px;border-top:1px solid #EEF1ED;transition:color .15s,background-color .15s}
+.smv-sfr:first-child{border-top:0}.smv-sfr .is-n{text-align:right;font-variant-numeric:tabular-nums}
+.smv-sfr.is-h{min-height:44px;background:#F6F8F5;color:#5B6660;font-size:12px;font-weight:700;letter-spacing:.02em;text-transform:uppercase}
+.smv-sfr.is-off:not(.is-h){color:#7A857E}.smv-sfr.is-off .smv-sfn b{color:#5B6660}
+.smv-sfn{min-width:0}.smv-sfn b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.smv-sfn small{display:block;color:#7A857E;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.smv-sfn .smv-sfm{display:none}
+.smv-sfvi{display:flex;align-items:center;gap:6px;height:40px;padding:0 10px;border:1px solid #E3E8E2;border-radius:10px;background:#FFFFFF;transition:border-color .15s,background-color .15s}.smv-sfvi:focus-within{border-color:#446A36;box-shadow:0 0 0 3px #EEF3EB}
+.smv-sfvi i{font-style:normal;color:#7A857E;font-size:13px}.smv-sfvi input{min-width:0;width:100%;border:0;background:none;color:#16201A;font:600 13.5px Inter,system-ui,sans-serif;outline:0}
+.smv-sfvi.is-w{border-color:#E7C77A;background:#FFFBF2}
+.smv-sfv{margin:0;padding:22px 16px;color:#5B6660;text-align:center}
+.smv-sfh{display:flex;align-items:center;gap:6px;margin:-8px 0 0;color:#5B6660;font-size:12.5px}
+.smv-sftt{margin-right:auto;min-width:0}.smv-sftt b{display:block;font-size:15px}.smv-sftt small{display:block;color:#5B6660;font-size:12.5px}
+@media (max-width:639px){
+ .smv-sfg{grid-template-columns:minmax(0,1fr)}
+ .smv-sfr{grid-template-columns:40px minmax(0,1fr) 150px;gap:6px;padding:8px 10px}.smv-sfvi{padding:0 8px;gap:4px}.smv-sfvi input{font-size:16px}.smv-sfvi input::placeholder{font-size:13px}.smv-modo .smv-mx{display:none}.smv-sfr>:nth-child(3),.smv-sfr>:nth-child(4),.smv-sfr>:nth-child(6){display:none}
+ .smv-sfr.is-h>:nth-child(5){text-align:right}.smv-sfn .smv-sfm{display:block}
+ .smv-jsf .ct-mf{flex-wrap:wrap}.smv-sftt{width:100%;margin:0 0 2px}.smv-jsf .ct-mf .ct-b{flex:1}
+}
+html[data-sf-theme="dark"] .smv-sfvi.is-w{background:#2A2414;border-color:#6B5520}

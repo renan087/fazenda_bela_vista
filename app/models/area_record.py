@@ -86,6 +86,7 @@ class AreaProperty(Base):
     access_route: Mapped[str | None] = mapped_column(Text, nullable=True)  # como chegar, para os contratos
     parcels: Mapped[list | None] = mapped_column(JSON, nullable=True)  # matrícula de cada parcela: name, registration, book, sheet, date, office
     notes: Mapped[str] = mapped_column(Text, default="")
+    sisfarm_farm_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # fazenda do SiSFarm de onde o imóvel veio
     area_ha: Mapped[float | None] = mapped_column(Float, nullable=True)
     geometry: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     geometry_source: Mapped[str] = mapped_column(String(160), default="")

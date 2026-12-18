@@ -27174,12 +27174,13 @@ def area_records_property_new_page(
     denied = _require_sisgeo(request, user)
     if denied:
         return denied
-    from app.services import area_records
+    from app.services import area_records, area_sisfarm_import
 
     return templates.TemplateResponse(
         "area_property_new.html",
         _base_context(request, user, csrf_token, "area_analysis", title="Novo imóvel", ax_active="imoveis", **_sisgeo_ctx(user),
-                      pn_data={"clients": area_records.overview(db, _area_scope(user))["clients"], "client": request.query_params.get("cliente") or ""}),
+                      pn_data={"clients": area_records.overview(db, _area_scope(user))["clients"], "client": request.query_params.get("cliente") or "",
+                               "sisfarm": len(area_sisfarm_import.farms(db, _area_scope(user)))}),
     )
 
 
@@ -28659,7 +28660,7 @@ async def area_records_property_save(
             name = arquivo.filename.rsplit("/", 1)[-1]
             perimeter = area_analysis.describe_perimeter(area_analysis.parse_upload(name, content), source=f"Arquivo {name}")
         elif form.get("geometry", "").strip():  # perímetro já conferido na tela: CAR, desenho ou arquivo
-            origin = {"car": "CAR (SICAR)", "arquivo": f"Arquivo {form.get('geometry_name', '')[:120]}".strip()}.get(form.get("geometry_from", ""), "Desenhado no mapa")
+            origin = {"car": "CAR (SICAR)", "sisfarm": "Do SiSFarm", "arquivo": f"Arquivo {form.get('geometry_name', '')[:120]}".strip()}.get(form.get("geometry_from", ""), "Desenhado no mapa")
             perimeter = area_analysis.describe_perimeter(form["geometry"], source=origin)
         elif form.get("buscar_car") and form.get("car_number", "").strip():
             try:
@@ -28743,6 +28744,63 @@ def area_records_property_delete(request: Request, prop_id: int, csrf_token: str
     return _area_record_reply(db, user, lambda: area_records.delete_property(db, _area_scope(user), prop_id), "Imóvel excluído. Os laudos dele continuam salvos.")
 
 
+# ---- Trazer do SiSFarm: a fazenda vira imóvel e o rebanho vira grupos da relação (só leitura do SiSFarm)
+
+def _sisfarm_json(user: User, action) -> JSONResponse:
+    from app.services import area_records
+
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    try:
+        return JSONResponse({"ok": True, "data": action()})
+    except area_records.AreaRecordError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+
+
+@router.get("/sisgeo/sisfarm/fazendas")
+def area_sisfarm_farms(db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    from app.services import area_sisfarm_import as imp
+
+    return _sisfarm_json(user, lambda: imp.farms(db, _area_scope(user)))
+
+
+@router.get("/sisgeo/sisfarm/fazendas/{farm_id}")
+def area_sisfarm_farm(farm_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    from app.services import area_sisfarm_import as imp
+
+    return _sisfarm_json(user, lambda: imp.farm_data(db, _area_scope(user), farm_id))
+
+
+@router.get("/sisgeo/sisfarm/fazendas/{farm_id}/rebanho")
+def area_sisfarm_herd(farm_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    from app.services import area_sisfarm_import as imp
+
+    return _sisfarm_json(user, lambda: imp.herd(db, _area_scope(user), farm_id))
+
+
+@router.post("/sisgeo/clientes/{client_id}/semoventes/trazer")
+def area_livestock_import(request: Request, client_id: int, csrf_token: str = Form(...), dados: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_livestock as live, area_sisfarm_import as imp
+
+    holder = {}
+
+    def run():
+        holder["n"] = imp.import_herd(db, _area_scope(user), client_id, live.parse_payload(dados), user.email or "")
+
+    reply = _area_livestock_reply(db, user, client_id, run, "Animais trazidos do SiSFarm.")
+    if reply.status_code == 200:
+        body = json.loads(reply.body)
+        n = holder.get("n", 0)
+        body["message"] = f"{n} {'grupo trazido' if n == 1 else 'grupos trazidos'} do SiSFarm. Confira cada um."
+        return JSONResponse(body)
+    return reply
+
+
 # ---- Relação de semoventes do cliente (declaração de animais para o banco)
 
 @router.get("/sisgeo/semoventes")
@@ -28776,7 +28834,7 @@ def area_livestock_page(
     denied = _require_sisgeo(request, user)
     if denied:
         return denied
-    from app.services import area_animal_values, area_livestock, area_records
+    from app.services import area_animal_values, area_livestock, area_records, area_sisfarm_import
 
     try:
         data = area_livestock.overview(db, _area_scope(user), client_id)
@@ -28785,7 +28843,8 @@ def area_livestock_page(
     return templates.TemplateResponse(
         "area_livestock.html",
         _base_context(request, user, csrf_token, "area_analysis", title="Relação de semoventes", ax_active="clientes" if request.query_params.get("de") == "cliente" else "semoventes", **_sisgeo_ctx(user),
-                      smv_from_client=request.query_params.get("de") == "cliente", smv_data=data, smv_options={**area_livestock.options(), "valores": area_animal_values.table(db, _area_scope(user))},
+                      smv_from_client=request.query_params.get("de") == "cliente", smv_data=data, smv_options={**area_livestock.options(), "valores": area_animal_values.table(db, _area_scope(user)),
+                                   "sisfarm": [{"id": f["id"], "name": f["name"]} for f in area_sisfarm_import.farms(db, _area_scope(user))]},
                       cm=area_records.client_menu(db, _area_scope(user), client_id), cm_on="semoventes/relacao"),
     )
 

@@ -472,7 +472,7 @@ def overview(db: Session, scope: Any, client_id: Any) -> dict:
     documents = _rows(db, scope, AreaLivestockDocument, client).order_by(AreaLivestockDocument.id.desc()).limit(50).all()
     return {
         "client": {"id": client.id, "name": client.name, "document": fmt_document(client.document), "document_kind": "CNPJ" if len(client.document or "") == 14 else "CPF", "phone": digits(client.phone)},
-        "properties": [{"name": p.name, "location": p.location or ""} for p in mine],
+        "properties": [{"id": p.id, "name": p.name, "location": p.location or "", "sisfarm": p.sisfarm_farm_id} for p in mine],
         "places": places, "totals": totals(groups), "agency": _agency([props[g.property_id].location for g in groups if g.property_id in props]),
         "brand": {
             "label": brand_label(sheet), "place": sheet.brand_place if sheet else "", "side": sheet.brand_side if sheet else "",

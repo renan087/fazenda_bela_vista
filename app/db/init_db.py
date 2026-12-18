@@ -1881,6 +1881,8 @@ def _sync_schema() -> None:
         connection.execute(text("ALTER TABLE area_properties ADD COLUMN IF NOT EXISTS activities VARCHAR(60)"))
         connection.execute(text("ALTER TABLE area_properties ADD COLUMN IF NOT EXISTS declared_area_ha DOUBLE PRECISION"))
         connection.execute(text("ALTER TABLE area_properties ADD COLUMN IF NOT EXISTS normalized_name VARCHAR(160)"))
+        connection.execute(text("ALTER TABLE area_properties ADD COLUMN IF NOT EXISTS sisfarm_farm_id INTEGER"))
+        connection.execute(text("CREATE INDEX IF NOT EXISTS ix_area_properties_sisfarm_farm_id ON area_properties (sisfarm_farm_id)"))
         connection.execute(text("ALTER TABLE area_livestock_sheets ADD COLUMN IF NOT EXISTS brand_for VARCHAR(300) NOT NULL DEFAULT ''"))
         connection.execute(text("ALTER TABLE area_cessions ADD COLUMN IF NOT EXISTS clauses JSON"))
         connection.execute(text("ALTER TABLE area_cessions ADD COLUMN IF NOT EXISTS template_id INTEGER"))

@@ -479,6 +479,10 @@ def save_property(db: Session, org_id: int | None, data: dict, user_email: str =
         setattr(prop, key, number or None)
     if "activities" in data:
         prop.activities = clean_activities(data.get("activities"))
+    if str(data.get("sisfarm_farm_id") or "").strip():  # trazido do SiSFarm: guarda de qual fazenda veio
+        from app.services.area_sisfarm_import import farm_id_of
+
+        prop.sisfarm_farm_id = farm_id_of(db, org_id, data.get("sisfarm_farm_id"))
     if perimeter:
         set_perimeter(prop, perimeter)
     db.flush()
