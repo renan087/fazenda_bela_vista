@@ -305,7 +305,7 @@ from app.services.dashboard_map_preview import (
     dashboard_map_preview_relative_path,
     generate_dashboard_map_preview,
 )
-from app.services.car_public_lookup import CarPublicLookupError, lookup_public_car, normalize_car_number
+from app.services.car_public_lookup import CarNotFoundError, CarPublicLookupError, car_from_browser, lookup_public_car, normalize_car_number
 from app.services.farm_kml_export import farm_boundary_to_kml
 from app.services import area_analysis, area_buildings, area_report, area_restrictions, map_tiles
 from app.services.finance_payables import roll_recurrences
@@ -26324,6 +26324,7 @@ async def area_analysis_perimeter(
     csrf_token: str = Form(...),
     mode: str = Form("car"),
     car: str = Form(""),
+    car_dados: str = Form(""),
     geometry: str = Form(""),
     imovel_id: str = Form(""),
     laudo_id: str = Form(""),
@@ -26339,7 +26340,16 @@ async def area_analysis_perimeter(
         return await _area_saved_perimeter(db, user, mode, imovel_id if mode == "imovel" else laudo_id)
     try:
         if mode == "car":
-            data = await run_in_threadpool(lookup_public_car, car)
+            data = None
+            if car_dados:  # o navegador (no Brasil) já buscou no SICAR, que não responde ao servidor no exterior
+                try:
+                    data = car_from_browser(car, car_dados)
+                except CarNotFoundError:
+                    raise
+                except CarPublicLookupError as exc:
+                    logger.info("CAR vindo do navegador recusado: %s", exc)
+            if data is None:
+                data = await run_in_threadpool(lookup_public_car, car)
             result = area_analysis.describe_perimeter(
                 data["geometry"], source="CAR (SICAR)", label=data.get("location") or "", location=data.get("location") or "",
                 car_number=data.get("car_number") or "",

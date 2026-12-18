@@ -224,7 +224,22 @@ window.SisgeoImovel = (() => {
   }, true);
 
   const achouCar = (d) => `<div class="gi-box is-ok">${ic('check', 18, 2.2)}<div><b>Imóvel encontrado no CAR</b>${esc([d.location, d.area_label].filter(Boolean).join(' · '))}</div></div>`;
-  const buscaCar = (csrf, numero) => envia('/sisgeo/perimetro', csrf, { mode: 'car', car: numero }).then((o) => o.data);
+  // Os servidores do CAR só respondem a acessos do Brasil e o nosso servidor fica fora: o navegador busca direto no
+  // SICAR e o servidor confere a resposta. Sem resposta aqui (null), o servidor tenta sozinho.
+  const carNoNavegador = async (numero) => {
+    const c = String(numero || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (c.length < 16) return null;
+    const cod = `${c.slice(0, 2)}-${c.slice(2, 9)}-${c.slice(9)}`;
+    const q = new URLSearchParams({ service: 'WFS', version: '1.0.0', request: 'GetFeature', typeName: `sicar:sicar_imoveis_${c.slice(0, 2).toLowerCase()}`,
+      CQL_FILTER: `cod_imovel='${cod}'`, outputFormat: 'application/json', maxFeatures: '2' });
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 12000);
+    try {
+      const r = await fetch(`https://geoserver.car.gov.br/geoserver/sicar/wfs?${q}`, { signal: ctl.signal, credentials: 'omit' });
+      const txt = r.ok ? await r.text() : '';
+      return txt.trim().startsWith('{') ? txt : null;
+    } catch { return null; } finally { clearTimeout(t); }
+  };
+  const buscaCar = async (csrf, numero) => envia('/sisgeo/perimetro', csrf, { mode: 'car', car: numero, car_dados: await carNoNavegador(numero) }).then((o) => o.data);
   // Registro do imóvel no INCRA (SIGEF): { nome, cadastro: { ccir, matricula, cartorio } }, com textos vazios quando não há
   // registro ou a área tem vários imóveis. Sem resposta do INCRA, volta null.
   const registroNoIncra = (csrf, geometry) => envia('/sisgeo/sigef', csrf, { geometry: JSON.stringify(geometry) }).then((o) => (o.data.available ? o.data.grupos : null)).catch(() => null);

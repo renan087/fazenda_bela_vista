@@ -50,6 +50,10 @@ class CarPublicLookupError(ValueError):
     """Erro seguro para apresentar ao usuario durante a consulta publica."""
 
 
+class CarNotFoundError(CarPublicLookupError):
+    """O SICAR respondeu e nao tem imovel com esse numero."""
+
+
 def normalize_car_number(value: str | None) -> str:
     # O recibo do CAR costuma ser copiado com pontos em diferentes agrupamentos.
     # O servico publico compara o codigo sem pontuacao interna.
@@ -74,6 +78,33 @@ def lookup_public_car(car_number: str | None) -> dict[str, Any]:
 
     # 2) Fallback: GeoServer WFS legado (geoserver.car.gov.br)
     return _lookup_via_wfs(normalized)
+
+
+MAX_BROWSER_PAYLOAD_BYTES = 6_000_000
+
+
+def car_from_browser(car_number: str | None, raw_payload: str) -> dict[str, Any]:
+    """Imovel buscado pelo navegador do usuario direto no WFS do SICAR.
+
+    Os servidores do CAR so respondem a acessos do Brasil; o servidor do site fica fora do pais.
+    O navegador busca e envia a resposta crua; aqui ela passa pelo mesmo parser do WFS e precisa
+    ser do mesmo numero de CAR pedido. O perimetro continua sendo conferido pela pessoa antes de salvar.
+    """
+    normalized = normalize_car_number(car_number)
+    if not raw_payload or len(raw_payload) > MAX_BROWSER_PAYLOAD_BYTES:
+        raise CarPublicLookupError("A resposta do CAR veio vazia ou grande demais.")
+    try:
+        payload = json.loads(raw_payload)
+    except (TypeError, ValueError) as exc:
+        raise CarPublicLookupError("A resposta do CAR veio incompleta.") from exc
+    if not isinstance(payload, dict):
+        raise CarPublicLookupError("A resposta do CAR veio incompleta.")
+    features = payload.get("features")
+    first = features[0] if isinstance(features, list) and features and isinstance(features[0], dict) else {}
+    props = first.get("properties") if isinstance(first.get("properties"), dict) else {}
+    if features and str(props.get("cod_imovel") or "").upper() != normalized:
+        raise CarPublicLookupError("O imóvel recebido não confere com o número do CAR.")
+    return _parse_wfs_payload(payload, normalized)
 
 
 def _lookup_via_portal(normalized: str) -> dict[str, Any] | None:
@@ -153,7 +184,9 @@ def _lookup_via_wfs(normalized: str) -> dict[str, Any]:
 
 def _parse_wfs_payload(payload: dict[str, Any], normalized: str) -> dict[str, Any]:
     features = payload.get("features") if isinstance(payload, dict) else None
-    if not isinstance(features, list) or not features:
+    if isinstance(features, list) and not features:
+        raise CarNotFoundError("Nenhum imóvel foi encontrado com este número do CAR.")
+    if not isinstance(features, list):
         raise CarPublicLookupError("Nenhum imóvel foi encontrado com este número do CAR.")
     feature = features[0] if isinstance(features[0], dict) else None
     geometry = _normalize_geometry(feature.get("geometry") if feature else None)

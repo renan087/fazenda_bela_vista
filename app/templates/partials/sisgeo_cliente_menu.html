@@ -43,7 +43,7 @@
   ]),
 ] %}
 {% set on_g, on_i = (cm_on or 'imoveis/lista').split('/') %}
-<nav class="cm" aria-label="Menu do cliente" data-cm data-csrf="{{ csrf_token or '' }}" data-cm-deps="/static/css/sisgeo_imovel.css?v=16 /static/js/sisgeo_endereco.js?v=4 /static/js/sisgeo_imovel.js?v=15">
+<nav class="cm" aria-label="Menu do cliente" data-cm data-csrf="{{ csrf_token or '' }}" data-cm-deps="/static/css/sisgeo_imovel.css?v=16 /static/js/sisgeo_endereco.js?v=4 /static/js/sisgeo_imovel.js?v=16">
   <div class="cm-tabs">
     {% for g, nome, ico, itens in M %}
     <div class="cm-box" data-cm-box>

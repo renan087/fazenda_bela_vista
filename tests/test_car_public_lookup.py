@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from app.services import car_public_lookup
@@ -288,3 +290,19 @@ def test_sicar_tls_context_accepts_legacy_cipher_and_still_verifies():
     assert context.verify_mode == ssl.CERT_REQUIRED
     assert context.check_hostname is True
     assert "AES256-GCM-SHA384" in {cipher["name"] for cipher in context.get_ciphers()}
+
+
+def test_car_from_browser_checks_number_and_reads_wfs():
+    car = "BA-1234567-ABCDEF"
+    square = {"type": "Polygon", "coordinates": [[[-43.0, -13.0], [-42.99, -13.0], [-42.99, -12.99], [-43.0, -12.99], [-43.0, -13.0]]]}
+    payload = {"features": [{"geometry": square, "properties": {"cod_imovel": car, "municipio": "Malhada", "uf": "BA", "status_imovel": "AT"}}]}
+    data = car_public_lookup.car_from_browser("ba-1234567.abcdef", json.dumps(payload))
+    assert data["car_number"] == car and data["status"] == "ATIVO" and data["location"] == "Malhada, BA"
+
+    payload["features"][0]["properties"]["cod_imovel"] = "BA-1234567-OUTRO1"
+    with pytest.raises(car_public_lookup.CarPublicLookupError, match="não confere"):
+        car_public_lookup.car_from_browser(car, json.dumps(payload))
+    with pytest.raises(car_public_lookup.CarPublicLookupError, match="encontrado"):
+        car_public_lookup.car_from_browser(car, json.dumps({"features": []}))
+    with pytest.raises(car_public_lookup.CarPublicLookupError):
+        car_public_lookup.car_from_browser(car, "<html>erro</html>")

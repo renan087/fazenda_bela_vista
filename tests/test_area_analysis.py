@@ -2491,3 +2491,27 @@ def test_client_identity_document_is_optional_and_follows_the_type(area_app):
     assert mine(save(id=out["id"], **{**cnh, "id_doc_type": ""}).json())["id_doc_number"] == ""
     bad = save(id=out["id"], **{**cnh, "id_doc_expiry": "31/02/2031"})
     assert bad.status_code == 422 and "validade" in bad.json()["message"]
+
+
+def test_car_perimeter_uses_what_the_browser_fetched_from_sicar(area_app, monkeypatch):
+    # Os servidores do CAR só respondem a acessos do Brasil; o navegador busca e o servidor confere.
+    import app.web.routes as web_routes
+
+    car = "BA-2923407-8F6216CB30324ED98718CBE6B4089E05"
+    wfs = {"features": [{"geometry": SQUARE, "properties": {"cod_imovel": car, "municipio": "Palmas de Monte Alto", "uf": "BA", "area": 100.1, "status_imovel": "AT"}}]}
+    calls = []
+    monkeypatch.setattr(web_routes, "lookup_public_car", lambda numero: calls.append(numero) or (_ for _ in ()).throw(web_routes.CarPublicLookupError("O site do CAR não respondeu agora.")))
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+
+    ok = area_app.post("/sisgeo/perimetro", data={"csrf_token": csrf, "mode": "car", "car": "BA-2923407-8F62.16CB.3032.4ED9.8718.CBE6.B408.9E05", "car_dados": json.dumps(wfs)})
+    assert ok.status_code == 200 and not calls
+    data = ok.json()["data"]
+    assert data["car_number"] == car and data["car_status"] == "ATIVO" and 99 < data["area_ha"] < 101.5
+
+    # resposta de outro imóvel não vale: o servidor ignora e tenta sozinho
+    wfs["features"][0]["properties"]["cod_imovel"] = "BA-2923407-OUTRO0000000000000000000000000000"
+    other = area_app.post("/sisgeo/perimetro", data={"csrf_token": csrf, "mode": "car", "car": car, "car_dados": json.dumps(wfs)})
+    assert other.status_code == 422 and calls == [car]
+    # o SICAR respondeu ao navegador que não existe: avisa na hora, sem o servidor tentar de novo
+    none = area_app.post("/sisgeo/perimetro", data={"csrf_token": csrf, "mode": "car", "car": car, "car_dados": json.dumps({"features": []})})
+    assert none.status_code == 422 and "Nenhum imóvel" in none.json()["message"] and calls == [car]
