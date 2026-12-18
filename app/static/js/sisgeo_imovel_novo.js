@@ -33,7 +33,15 @@
   S.liga(passo(1), { csrf, clientes: (c) => { data.clients = c; }, avisa: toast });
   S.liga(passo(3));
   const f1 = (name) => passo(1).querySelector(`[name="${name}"]`);
-  const per = S.perimetro($('[data-pn-per]'), { csrf, depois: true, erro, carNumero: () => '', local: () => ({ uf: f1('uf').value, municipio: f1('municipio').value }), mudou: () => { escolhido = null; } });
+  const per = S.perimetro($('[data-pn-per]'), { csrf, depois: true, erro, carNumero: () => '', local: () => ({ uf: f1('uf').value, municipio: f1('municipio').value }), mudou: () => { escolhido = null; },
+    // .zip do portal do CAR enviado no Perímetro: completa o número do CAR (se vazio), a reserva legal e a APP
+    doCar: (d) => {
+      const n = f1('car_number');
+      if (!n.value.trim() && d.car_number) S.preenche(n, d.car_number, 'Do arquivo do CAR');
+      S.areasDoCar(passo(3), d);
+      const t = [d.legal_reserve_ha && `reserva legal ${num(d.legal_reserve_ha)} ha`, d.app_ha && `APP ${num(d.app_ha)} ha`].filter(Boolean).join(' e ');
+      avisaAuto(t ? 'ok' : 'info', t ? 'Arquivo do CAR lido' : 'Arquivo do CAR sem reserva legal e APP', t ? `Preenchemos ${t} no passo Dados para o laudo. Confira antes de salvar.` : 'Preencha as áreas com o recibo do CAR.');
+    } });
 
   // ------------------------------------------------------------ busca no CAR
   const selos = (on) => passo(1).querySelectorAll('[data-gi-docar]').forEach((s) => { s.hidden = !on.has(s.closest('.gi-f').querySelector('[name]').name); });
@@ -100,7 +108,7 @@
       selos(on);
       per.usaCar(d);
       const box = $('[data-pn-achou]');
-      box.innerHTML = `<div style="margin-top:12px">${S.achouCar(d)}</div>`;
+      box.innerHTML = `<div style="margin-top:12px">${S.achouCar(d)}</div>${d.legal_reserve_ha || d.app_ha ? '' : '<p class="gi-desc" style="margin-top:8px">Reserva legal e APP: baixe o arquivo do imóvel no portal do CAR (consulta.car.gov.br) e envie no passo Perímetro, em Importar arquivo.</p>'}`;
       box.querySelector('.gi-box').insertAdjacentHTML('beforeend', '<button type="button" class="gi-link" data-pn-limpa>Limpar</button>');
       box.querySelector('[data-pn-limpa]').addEventListener('click', () => { inp.value = ''; limpaCar(); inp.focus(); });
       S.areasDoCar(passo(3), d);

@@ -2515,3 +2515,14 @@ def test_car_perimeter_uses_what_the_browser_fetched_from_sicar(area_app, monkey
     # o SICAR respondeu ao navegador que não existe: avisa na hora, sem o servidor tentar de novo
     none = area_app.post("/sisgeo/perimetro", data={"csrf_token": csrf, "mode": "car", "car": car, "car_dados": json.dumps({"features": []})})
     assert none.status_code == 422 and "Nenhum imóvel" in none.json()["message"] and calls == [car]
+
+
+def test_perimeter_from_the_zip_downloaded_on_the_car_portal(area_app):
+    from tests.test_car_public_lookup import portal_car_zip
+
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    res = area_app.post("/sisgeo/perimetro", data={"csrf_token": csrf, "mode": "arquivo"}, files={"arquivo": ("SHAPE_7411355.zip", portal_car_zip(), "application/zip")})
+    assert res.status_code == 200
+    data = res.json()["data"]
+    assert data["from_car_file"] is True and data["legal_reserve_ha"] == 20.5 and data["app_ha"] == 3.25
+    assert data["car_status"] == "ATIVO" and data["legal_reserve_rings"] == [] and data["area_ha"] > 0

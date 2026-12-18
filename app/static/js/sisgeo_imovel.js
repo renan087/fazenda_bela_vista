@@ -864,7 +864,10 @@ window.SisgeoImovel = (() => {
       if (!/\.(kml|kmz|geojson|json|zip)$/i.test(f.name)) { o.erro('Esse arquivo não serve. Use KML, KMZ, GeoJSON ou .zip do shapefile.'); return; }
       o.erro('');
       const b = corpo.querySelector('[data-solta]'); b.disabled = true; b.querySelector('b').textContent = 'Lendo o arquivo…';
-      try { const r = await envia('/sisgeo/perimetro', o.csrf, { mode: 'arquivo', arquivo: f }); st.arquivo = { ...r.data, nome: f.name }; if (o.mudou) o.mudou(); } catch (err) { o.erro(err.message); }
+      try {
+        const r = await envia('/sisgeo/perimetro', o.csrf, { mode: 'arquivo', arquivo: f }); st.arquivo = { ...r.data, nome: f.name }; if (o.mudou) o.mudou();
+        if (r.data.from_car_file && o.doCar) o.doCar(r.data); // .zip baixado no portal do CAR: traz reserva legal e APP
+      } catch (err) { o.erro(err.message); }
       if (st.modo === 'arquivo') vista();
     };
     const vista = () => {

@@ -209,6 +209,37 @@ def _parse_wfs_payload(payload: dict[str, Any], normalized: str) -> dict[str, An
     }
 
 
+def read_car_zip(zip_bytes: bytes) -> dict[str, Any] | None:
+    """Arquivo .zip baixado pela pessoa no portal consulta.car.gov.br (um .zip por tema dentro do .zip).
+
+    O download agora pede captcha, então só a pessoa consegue baixar; ela envia e lemos aqui o perímetro,
+    a reserva legal e a APP. Devolve None quando o arquivo não é do CAR (segue como shapefile comum)."""
+    try:
+        names = zipfile.ZipFile(io.BytesIO(zip_bytes)).namelist()
+    except (zipfile.BadZipFile, OSError):
+        return None
+    if not any("area_do_imovel" in _ascii_lower(n).replace(" ", "_") and n.lower().endswith(".zip") for n in names):
+        return None
+    geometry, meta = _extract_area_imovel_from_zip(zip_bytes)
+    if geometry is None:
+        raise CarPublicLookupError("O arquivo do CAR não tem o perímetro do imóvel. Baixe de novo no portal do CAR.")
+    raw_status = meta.get("status")
+    number = _clean_text(meta.get("cod_imovel") or meta.get("cod_imov") or meta.get("car"))
+    return {
+        "car_number": number,
+        "geometry": geometry,
+        "location": _format_location(meta.get("municipio") or meta.get("nom_munici"), meta.get("uf") or meta.get("cod_estado")),
+        "total_area": _number_or_none(meta.get("area") or meta.get("num_area")),
+        "status": _STATUS_MAP.get(str(raw_status or "").upper(), _clean_text(raw_status)),
+        "condition": _clean_text(meta.get("tipo") or meta.get("condicao")),
+        "legal_reserve_ha": _declared_area(zip_bytes, "reserva_legal"),
+        "app_ha": _declared_area(zip_bytes, "preservacao_permanente"),
+        "legal_reserve_rings": _theme_rings(zip_bytes, "reserva_legal"),
+        "app_rings": _theme_rings(zip_bytes, "preservacao_permanente"),
+        "source": "Arquivo do CAR",
+    }
+
+
 def _extract_area_imovel_from_zip(zip_bytes: bytes) -> tuple[dict[str, Any] | None, dict[str, str]]:
     """Extrai o polígono oficial de 'Área do Imóvel' (sem duplicar com 'Área Líquida') e metadados DBF."""
     try:

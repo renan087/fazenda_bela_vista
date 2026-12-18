@@ -306,3 +306,37 @@ def test_car_from_browser_checks_number_and_reads_wfs():
         car_public_lookup.car_from_browser(car, json.dumps({"features": []}))
     with pytest.raises(car_public_lookup.CarPublicLookupError):
         car_public_lookup.car_from_browser(car, "<html>erro</html>")
+
+
+def _merge_zips(*parts: bytes) -> bytes:
+    import io
+    import zipfile
+
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as merged:
+        for part in parts:
+            src = zipfile.ZipFile(io.BytesIO(part))
+            for name in src.namelist():
+                merged.writestr(name, src.read(name))
+    return out.getvalue()
+
+
+def portal_car_zip() -> bytes:
+    """Arquivo como o que a pessoa baixa no portal do CAR: um .zip por tema dentro do .zip."""
+    ring = [(-43.0, -13.0), (-42.99, -13.0), (-42.99, -12.99), (-43.0, -12.99), (-43.0, -13.0)]
+    return _merge_zips(
+        _make_poly_shp_zip([ring, ring], ["Área do Imóvel", "Área Líquida do Imóvel"]),
+        _theme_zip("Reserva_Legal", [("Reserva Legal Proposta", "20.5"), ("Área de Reserva Legal Total", "20.5")]),
+        _theme_zip("Area_de_Preservacao_Permanente", [("APP Total", "3.25")]),
+    )
+
+
+def test_reads_the_zip_downloaded_from_the_car_portal():
+    data = car_public_lookup.read_car_zip(portal_car_zip())
+    assert data["geometry"]["type"] in ("Polygon", "MultiPolygon") and data["status"] == "ATIVO"
+    assert data["legal_reserve_ha"] == 20.5 and data["app_ha"] == 3.25 and data["source"] == "Arquivo do CAR"
+    # shapefile comum segue o caminho de sempre; arquivo que não é .zip também
+    assert car_public_lookup.read_car_zip(_theme_zip("Talhoes", [("a", "1")])) is None
+    assert car_public_lookup.read_car_zip(b"nao e zip") is None
+    from app.services import area_analysis
+    assert area_analysis.parse_upload("car.zip", portal_car_zip())["type"] in ("Polygon", "MultiPolygon")

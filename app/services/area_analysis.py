@@ -218,6 +218,14 @@ def parse_upload(filename: str, data: bytes) -> dict[str, Any]:
         geo = next((n for n in names if n.lower().endswith((".geojson", ".json"))), None)
         if geo:
             return parse_upload(geo, archive.read(geo))
+        from app.services.car_public_lookup import CarPublicLookupError, read_car_zip
+
+        try:
+            car_zip = read_car_zip(data)
+        except CarPublicLookupError as exc:
+            raise AreaAnalysisError(str(exc)) from exc
+        if car_zip:
+            return car_zip["geometry"]
         raise AreaAnalysisError("Não achei KML nem shapefile (.shp) dentro do arquivo compactado.")
     if name.endswith(".shp"):
         raise AreaAnalysisError("Envie o shapefile compactado em .zip, com todos os arquivos juntos.")

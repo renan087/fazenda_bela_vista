@@ -305,7 +305,7 @@ from app.services.dashboard_map_preview import (
     dashboard_map_preview_relative_path,
     generate_dashboard_map_preview,
 )
-from app.services.car_public_lookup import CarNotFoundError, CarPublicLookupError, car_from_browser, lookup_public_car, normalize_car_number
+from app.services.car_public_lookup import CarNotFoundError, CarPublicLookupError, car_from_browser, lookup_public_car, normalize_car_number, read_car_zip
 from app.services.farm_kml_export import farm_boundary_to_kml
 from app.services import area_analysis, area_buildings, area_report, area_restrictions, map_tiles
 from app.services.finance_payables import roll_recurrences
@@ -26349,6 +26349,17 @@ def area_analysis_page(
     )
 
 
+def _area_car_result(data: dict, source: str, label: str) -> dict:
+    """Perímetro do CAR (consulta ou arquivo do portal) com situação, reserva legal e APP."""
+    result = area_analysis.describe_perimeter(
+        data["geometry"], source=source, label=label, location=data.get("location") or "", car_number=data.get("car_number") or "",
+    )
+    result["car_status"] = data.get("status") or ""
+    result["legal_reserve_ha"], result["app_ha"] = data.get("legal_reserve_ha"), data.get("app_ha")
+    result["legal_reserve_rings"], result["app_rings"] = data.get("legal_reserve_rings") or [], data.get("app_rings") or []
+    return result
+
+
 @router.post("/sisgeo/perimetro")
 async def area_analysis_perimeter(
     request: Request,
@@ -26372,19 +26383,19 @@ async def area_analysis_perimeter(
     try:
         if mode == "car":
             data = await run_in_threadpool(_lookup_car, car, car_dados)
-            result = area_analysis.describe_perimeter(
-                data["geometry"], source="CAR (SICAR)", label=data.get("location") or "", location=data.get("location") or "",
-                car_number=data.get("car_number") or "",
-            )
-            result["car_status"] = data.get("status") or ""
-            result["legal_reserve_ha"], result["app_ha"] = data.get("legal_reserve_ha"), data.get("app_ha")
-            result["legal_reserve_rings"], result["app_rings"] = data.get("legal_reserve_rings") or [], data.get("app_rings") or []
+            result = _area_car_result(data, "CAR (SICAR)", data.get("location") or "")
         elif mode == "arquivo":
             if arquivo is None or not arquivo.filename:
                 raise area_analysis.AreaAnalysisError("Escolha o arquivo do perímetro.")
             content = await arquivo.read(area_analysis.MAX_UPLOAD_BYTES + 1)
             name = arquivo.filename.rsplit("/", 1)[-1]
-            result = area_analysis.describe_perimeter(area_analysis.parse_upload(name, content), source=f"Arquivo {name}", label=name.rsplit(".", 1)[0])
+            # .zip baixado no portal do CAR: além do perímetro, traz reserva legal, APP e o número do CAR
+            car_zip = read_car_zip(content) if name.lower().endswith(".zip") and len(content) <= area_analysis.MAX_UPLOAD_BYTES else None
+            if car_zip:
+                result = _area_car_result(car_zip, f"Arquivo do CAR {name}", name.rsplit(".", 1)[0])
+                result["from_car_file"] = True
+            else:
+                result = area_analysis.describe_perimeter(area_analysis.parse_upload(name, content), source=f"Arquivo {name}", label=name.rsplit(".", 1)[0])
         else:
             result = area_analysis.describe_perimeter(geometry, source="Desenhado no mapa", label="Área desenhada")
     except (area_analysis.AreaAnalysisError, CarPublicLookupError) as exc:
