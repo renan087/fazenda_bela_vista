@@ -53,7 +53,7 @@
     return `<div class="cfc-head"><div class="cfc-head-t"><span class="cfc-hic">${ic('cfg', 24, 1.8)}</span><div><small>Empresa · Configurações</small><h1>Contratos padrão</h1></div></div>
       <div class="cfc-head-a">${k.active ? `<a class="cfc-btn cfc-hide-m" href="${pdfUrl(k.active)}" target="_blank" rel="noopener">${ic('eye', 17)}Ver padrão em PDF</a>` : ''}
         <a class="cfc-btn is-primary" href="${editUrl()}">${ic('lapis', 17)}${k.draft ? 'Continuar rascunho' : 'Editar contrato padrão'}</a></div></div>
-      <nav class="cfc-sec" aria-label="Seções das configurações"><span class="is-on" aria-current="page">${ic('doc', 17)}Contratos</span><a href="/sisgeo/configuracoes/planilhas">${ic('planilha', 17)}Planilhas</a><a href="/sisgeo/configuracoes/pastos-rebanho">${ic('boi', 17)}Pastos e rebanho</a><span>${ic('laudo', 17)}Laudos<u>Em breve</u></span><span>${ic('emp', 17)}Dados da empresa<u>Em breve</u></span></nav>`;
+      <nav class="cfc-sec" aria-label="Seções das configurações"><span class="is-on" aria-current="page">${ic('doc', 17)}Contratos</span><a href="/sisgeo/configuracoes/planilhas">${ic('planilha', 17)}Planilhas</a><a href="/sisgeo/configuracoes/pastos-rebanho">${ic('boi', 17)}Pastos e rebanho</a><span>${ic('laudo', 17)}Laudos<u>Em breve</u></span><a href="/sisgeo/empresa">${ic('emp', 17)}Dados da empresa</a></nav>`;
   };
   const kpis = () => {
     const k = K();

@@ -174,3 +174,9 @@
   .cfc-kinds button svg{display:none}
 }
 @media (prefers-reduced-motion:reduce){.cfc *,.cfc-shade,.cfc-dlg,.cfc-sheet,.cfc-toast{animation:none!important;transition:none!important}}
+@media (max-width:639px){
+.cfc-sec{flex-wrap:wrap;gap:6px;border-bottom:0;overflow:visible}
+.cfc-sec span,.cfc-sec a{height:40px;padding:0 12px;border:1px solid var(--cfc-line,#E3E8E2);border-radius:10px;margin:0;font-size:13.5px}
+.cfc-sec span:not(.is-on){border-style:dashed}
+.cfc-sec span.is-on{background:#EEF3EB;border-color:#C9DABF;color:#294127}
+}

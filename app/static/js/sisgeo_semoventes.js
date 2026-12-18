@@ -103,7 +103,7 @@
   }
   function vazia() {
     const u = D.documents[0];
-    return `<section class="smv-cd smv-v">${ic('doc', 44, 1.4)}<h2>Monte a relação de semoventes</h2><p>É a lista de animais que o banco pede, com quantidade, raça, idade e valor. No fim, sai um PDF pronto para assinar.</p>
+    return `<section class="smv-cd smv-v">${ic('doc', 44, 1.4)}<h2>Monte a relação de semoventes</h2><p>É a lista de animais que o crédito rural pede, com quantidade, raça, idade e valor. No fim, sai um PDF pronto para assinar.</p>
       <div class="smv-o"><button type="button" data-smv-add>${ic('mais', 22)}<b>Preencher agora</b><small>Informe um grupo de animais por vez</small></button>
       ${u ? `<button type="button" data-smv-copia>${ic('copia', 22)}<b>Copiar a última</b><small>De ${u.date}, com ${pl(u.animals, 'animal', 'animais')}. Depois é só ajustar</small></button>` : ''}
       <button type="button" disabled>${ic('boi', 22)}<b>Trazer do rebanho</b><small>Para quem usa a Pecuária do SiSFarm</small><span class="smv-breve">Em breve</span></button></div></section>`;
@@ -136,11 +136,10 @@
   }
   function pinta(novo) {
     const cheia = D.places.length > 0;
-    const c = D.client;
-    const id = `<div class="smv-id"><span>${c.document ? `${c.document_kind} ${esc(c.document)}` : 'CPF não informado'}</span>${cheia ? `<span class="is-im">· ${pl(D.places.length, 'imóvel', 'imóveis')}</span>` : ''}</div>`;
+    const id = cheia ? `<div class="smv-id"><span>${pl(D.places.length, 'imóvel', 'imóveis')}</span></div>` : '';  // nome e CPF ficam na barra do cliente
     pg.classList.toggle('is-vazia', !cheia);
     pg.innerHTML = cheia ? `<div class="smv-ph">${id}<div class="smv-ac"><button type="button" class="smv-b" data-smv-add>${ic('mais', 16, 2.2)}<span>Adicionar<span class="is-cpu"> animais</span></span></button>${D.documents.length ? `<button type="button" class="smv-b" data-smv-emitidas>${ic('doc', 16)}<span>Emitidas</span><span class="smv-b-n">${D.documents.length}</span></button>` : ''}<button type="button" class="smv-b is-p" data-smv-conf>${ic('doc', 16)}Conferir e emitir</button></div></div>
-      ${resumo()}${paraEmitir()}<div class="smv-dupla">${imoveis()}<div class="smv-dir">${(() => { if (imSel >= D.places.length) imSel = -1; const lista = imSel < 0 ? D.places : [D.places[imSel]]; return `<div class="smv-cd smv-cph"><div><h2>${imSel < 0 ? 'Todos os imóveis' : esc(D.places[imSel].name)}</h2><p>${pl(lista.reduce((n, p) => n + p.animals, 0), 'animal', 'animais')}${imSel < 0 ? ` em ${pl(D.places.length, 'imóvel', 'imóveis')}` : ''} · clique num grupo para corrigir</p></div>${composicao(lista)}</div>${D.places.map((p, i) => (imSel < 0 || imSel === i ? imovel(p, i, novo) : '')).join('')}`; })()}</div></div>${cartoes()}` : `<div class="smv-ph">${id}</div>${vazia()}${D.documents.length ? cartoes() : ''}`;
+      ${resumo()}${paraEmitir()}<div class="smv-dupla">${imoveis()}<div class="smv-dir">${(() => { if (imSel >= D.places.length) imSel = -1; const lista = imSel < 0 ? D.places : [D.places[imSel]]; return `<div class="smv-cd smv-cph"><div><h2>${imSel < 0 ? 'Todos os imóveis' : esc(D.places[imSel].name)}</h2><p>${pl(lista.reduce((n, p) => n + p.animals, 0), 'animal', 'animais')}${imSel < 0 ? ` em ${pl(D.places.length, 'imóvel', 'imóveis')}` : ''} · clique num grupo para corrigir</p></div>${composicao(lista)}</div>${D.places.map((p, i) => (imSel < 0 || imSel === i ? imovel(p, i, novo) : '')).join('')}`; })()}</div></div>${cartoes()}` : `${vazia()}${D.documents.length ? cartoes() : ''}`;
   }
   const recebe = (r, t) => { D = r.data; pinta(r.id); avisa(t || r.message); };
 

@@ -73,6 +73,8 @@
     clearTimeout(toastT);
     toastT = setTimeout(() => toastEl.classList.remove('is-on'), warn ? 6000 : 3200);
   };
+  // o envio pela área de arrastar acontece sem clique em botão da ficha: a chave e o aviso já vão de início
+  if (window.SisgeoDocumentos) window.SisgeoDocumentos.configura({ csrf, avisa: toast });
   const post = async (url, fields) => {
     const body = new FormData();
     body.append('csrf_token', csrf);

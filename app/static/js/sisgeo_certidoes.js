@@ -251,7 +251,7 @@
           leg: temRes ? `<b>${ruim ? 'Consta embargo' : 'Nada consta'}</b>${daCne ? `Da certidão do IBAMA (${q})` : `Consultado em ${q}`}` : 'Consulta gratuita, só para conferência.',
           corpo: (temRes ? certo(titulo, desc, fatos, ruim)
             : `<div class="ct-tr"><p class="ct-ex">Veja na hora se há alguma área embargada no nome do cliente.</p>${st.erro ? aviso(...st.erro) : ''}</div>`)
-            + `<button type="button" class="ct-lk" data-ct-cne${st.carr ? ' disabled' : ''}><span>${daCne ? 'Ver ou baixar a' : 'Vai levar ao banco?'} <b>${daCne ? 'Certidão do IBAMA' : 'Use a Certidão do IBAMA'}</b></span>${ic('vai', 17, 2)}</button>`,
+            + `<button type="button" class="ct-lk" data-ct-cne${st.carr ? ' disabled' : ''}><span>${daCne ? 'Ver ou baixar a' : 'Vai precisar dela?'} <b>${daCne ? 'Certidão do IBAMA' : 'Use a Certidão do IBAMA'}</b></span>${ic('vai', 17, 2)}</button>`,
           pe: temRes ? fechar + denovo('Consultar na hora') : fechar + acao('Consultar', st.carr),
         };
       },
@@ -268,8 +268,8 @@
         return {
           t: 'Certidão do IBAMA', d: `Embargo ambiental de ${item.name}`,
           papel: ['Certidão', 'Embargos no IBAMA', cliente, vazio('Resultado', 104) + vazio('Vale até', 70), r && campo('Resultado', r.lida ? (r.negativa ? 'Negativa' : 'Com embargo') : 'Veja no PDF') + campo('Vale até', r.lida ? r.x.validade_data : 'Veja no PDF'), r && r.ruim],
-          leg: r ? `<b>${esc(r.titulo)}</b>${r.lida && r.x.validade_data ? `${r.velha ? 'Valeu' : 'Vale'} até ${esc(r.x.validade_data)}` : `Guardada em ${r.dia}`}` : 'É a certidão que o banco costuma pedir.',
-          corpo: r ? certo(r.titulo, !r.lida ? 'Confira no PDF o resultado e a validade.' : !r.negativa ? 'Confira com o cliente antes de seguir com o laudo.' : r.velha ? 'Emita uma nova para levar ao banco.' : `Nenhum embargo no nome de ${item.name}.`,
+          leg: r ? `<b>${esc(r.titulo)}</b>${r.lida && r.x.validade_data ? `${r.velha ? 'Valeu' : 'Vale'} até ${esc(r.x.validade_data)}` : `Guardada em ${r.dia}`}` : 'É a certidão que o crédito rural costuma pedir.',
+          corpo: r ? certo(r.titulo, !r.lida ? 'Confira no PDF o resultado e a validade.' : !r.negativa ? 'Confira com o cliente antes de seguir com o laudo.' : r.velha ? 'Emita uma nova antes de apresentar.' : `Nenhum embargo no nome de ${item.name}.`,
             bloco(linha('Número', r.x.numero_certidao, true) + (r.lida ? linha('Emitida em', r.x.emissao_data) + linha('Vale até', r.x.validade_data) : linha('Guardada em', r.dia))), r.ruim) : corpo(),
           pe: r ? denovo('Emitir de novo') + (r.x.has_pdf ? baixar(`/sisgeo/clientes/${item.id}/ibama/cne/pdf`, 'Baixar PDF') : fechar) : fechar + (st.via === 'a' ? acao('Emitir certidão', st.carr || !st.aut || saldo < custo) : ''),
         };

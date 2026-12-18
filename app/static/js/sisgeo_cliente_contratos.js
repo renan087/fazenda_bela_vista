@@ -13,6 +13,7 @@ window.SisgeoClienteContratos = (() => {
   const pl = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
   const sigla = (t) => String(t || '?').trim().split(/\s+/).filter((w) => w.length > 2).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
   const num4 = (v) => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
+  const num2 = (v) => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const dt = (s) => { const m = String(s || '').match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null; };
   const reduz = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const estreito = () => matchMedia('(max-width: 899px)').matches;
@@ -94,7 +95,7 @@ window.SisgeoClienteContratos = (() => {
         <span class="cc-li-t"><b>${esc(p.name)}</b><small>${esc(x.kind_label)} · ${esc(quem)}</small><strong>${esc(num4(x.area_ha))} ha ${recebe ? 'recebidos' : 'cedidos'}</strong></span><span class="cc-pill is-${cor}">${esc(txt)}</span></button>`;
     };
     box.innerHTML = `<header class="cc-top"><div><small>Imóveis cedidos para ${esc(c.name)} ou por ${esc(c.name)}</small><h2>Cessão de imóvel</h2></div>${ceder}</header>
-      <section class="cc-card cc-kpis" aria-label="Resumo dos contratos">${kpi('ok', 'ok', 'Em vigor', vigor, pl(vigor, 'contrato assinado', 'contratos assinados'))}${kpi('warn', 'lapis', 'Falta assinar', assinar, assinar ? 'guarde o PDF assinado' : 'nada pendente')}${kpi('info', 'doc', 'Área recebida', `${num4(recebida)}`, nImo ? `ha em ${pl(nImo, 'imóvel', 'imóveis')}` : 'ha')}</section>
+      <section class="cc-card cc-kpis" aria-label="Resumo dos contratos">${kpi('ok', 'ok', 'Em vigor', vigor, pl(vigor, 'contrato assinado', 'contratos assinados'))}${kpi('warn', 'lapis', 'Falta assinar', assinar, assinar ? 'guarde o PDF assinado' : 'nada pendente')}${kpi('info', 'doc', 'Área recebida', `${num2(recebida)}`, nImo ? `ha em ${pl(nImo, 'imóvel', 'imóveis')}` : 'ha')}</section>
       ${itens.length ? `<div class="cc-dupla cc-in"><section class="cc-card cc-lista" aria-label="Contratos">${ativos.map(linha).join('') || '<p class="cc-vz">Nenhum contrato em andamento.</p>'}
           ${antigos.length ? `<details class="cc-old"><summary>Encerrados e vencidos <span>${antigos.length}</span></summary>${antigos.map(linha).join('')}</details>` : ''}</section>
         <div class="cc-veu" data-cc-veu${S.folha ? '' : ' hidden'}></div>

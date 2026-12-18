@@ -164,6 +164,24 @@
     const COR_AT = { ok: '#1F7A3A', info: '#1F5FA8', marca: '#446A36' };
     const at = (c.P.atividade || []).map((a) => `<div class="pn-ac"><i class="pn-dot" style="background:${COR_AT[a.tipo] || '#446A36'}"></i><span><span class="pn-ac-t" title="${esc(a.texto)}">${esc(a.texto)}</span><small>${esc([a.quem, a.quando].filter(Boolean).join(' · '))}</small></span></div>`).join('') || '<p class="pn-vazio">Ainda não há atividade.</p>';
 
+    // cartão sem dados não mostra gráfico em branco: vira faixa baixa, no fim (desenho aprovado no canvas UP7dH31… em 17/12/2026)
+    const SV = (d) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+    const faixa = (rot, tit, txt, d, bt) => `<div class="pn-fa"><span class="pn-fa-ic">${SV(d)}</span><span class="pn-fa-t"><em>${rot}</em><b>${tit}</b><small>${txt}</small></span>${bt ? `<a class="ri-btn pn-fa-b" href="${bt[1]}">${bt[0]}</a>` : ''}</div>`;
+    const cards = [
+      [c.meses.some((m) => m.v), `<section class="pn-cd" aria-labelledby="pn-lm-t"><div class="pn-h"><h2 id="pn-lm-t">Laudos emitidos por mês</h2><small class="pn-h-r" aria-live="polite">${esc(mesTxt)} · ${plural(c.noAno, 'laudo', 'laudos')} em ${c.hoje.getFullYear()}</small></div>
+          <div class="pn-bars">${barras}</div></section>`, faixa('Laudos emitidos por mês', `Nenhum laudo emitido em ${c.hoje.getFullYear()}`, 'O gráfico aparece quando o primeiro laudo for salvo.', 'M4 20V10M10 20V4M16 20v-7M22 20H2', ['Nova análise', '/sisgeo?nova=1'])],
+      [!!(uso.grupos && uso.grupos.length), `<section class="pn-cd" aria-labelledby="pn-us-t"><div class="pn-h"><h2 id="pn-us-t">Uso do solo dos imóveis</h2>${uso.imoveis ? `<small>${plural(uso.imoveis, 'analisado', 'analisados')}</small>` : ''}</div>${usoH}</section>`, faixa('Uso do solo dos imóveis', 'Nenhum imóvel analisado ainda', 'Analise o uso do solo de um imóvel para ver o resumo aqui.', 'M12 3c5 2 7 6 6 11-1 4-5 6-9 5-4-1-5-5-3-9 1-3 4-5 6-7zM8 18c2-4 5-7 9-9', ['Analisar imóvel', '/sisgeo?nova=1'])],
+      [c.munL.length > 0, `<section class="pn-cd" aria-labelledby="pn-mu-t"><div class="pn-h"><h2 id="pn-mu-t">Área por município</h2></div><div class="pn-mus">${mun}</div></section>`, faixa('Área por município', 'Sem área cadastrada', 'Aparece quando um imóvel tiver perímetro.', 'M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11zM12 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4z')],
+      [c.venc.length > 0, `<section class="pn-cd" aria-labelledby="pn-vc-t"><div class="pn-h"><h2 id="pn-vc-t">Vencimentos em 90 dias</h2></div><div class="pn-vfs">${fx}</div><div>${vl}</div></section>`, faixa('Vencimentos em 90 dias', 'Nada vence nos próximos 90 dias', 'Certidões e contratos com prazo aparecem aqui.', 'M4 6h16v14H4zM4 10h16M9 3v4M15 3v4')],
+      [(c.P.atividade || []).length > 0, `<section class="pn-cd" aria-labelledby="pn-ac-t"><div class="pn-h"><h2 id="pn-ac-t">Atividade recente</h2></div><div>${at}</div></section>`, faixa('Atividade recente', 'Nenhuma atividade ainda', 'O que a equipe fizer nos clientes aparece aqui.', 'M12 8v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z')],
+    ];
+    const cheiosA = cards.slice(0, 2).filter((x) => x[0]).map((x) => x[1]);
+    const cheiosB = cards.slice(2).filter((x) => x[0]).map((x) => x[1]);
+    const vazios = cards.filter((x) => !x[0]).map((x) => x[2]);
+    const outros = (cheiosA.length ? `<div class="${cheiosA.length > 1 ? 'pn-g2' : 'pn-g1'}">${cheiosA.join('')}</div>` : '')
+      + (cheiosB.length ? `<div class="${cheiosB.length > 2 ? 'pn-g3' : cheiosB.length > 1 ? 'pn-g2 is-meio' : 'pn-g1'}">${cheiosB.join('')}</div>` : '')
+      + (vazios.length ? `<div class="pn-vz">${vazios.join('')}</div>` : '');
+
     el.innerHTML = `<div class="pn-ks">${kpis}</div>
       <div class="pn-g2">
         <section class="pn-cd" aria-labelledby="pn-at-t"><div class="pn-h"><h2 id="pn-at-t">Precisa de atenção</h2><small>o que resolver primeiro</small></div>
@@ -171,16 +189,7 @@
         <section class="pn-cd" aria-labelledby="pn-fu-t"><div class="pn-h"><h2 id="pn-fu-t">Andamento dos imóveis</h2><small>do cadastro ao laudo</small></div>
           <div class="pn-fus">${funil}</div>${semAval > 0 ? `<p class="pn-nota">${plural(semAval, 'imóvel analisado ainda não tem', 'imóveis analisados ainda não têm')} avaliação.</p>` : ''}</section>
       </div>
-      <div class="pn-g2">
-        <section class="pn-cd" aria-labelledby="pn-lm-t"><div class="pn-h"><h2 id="pn-lm-t">Laudos emitidos por mês</h2><small class="pn-h-r" aria-live="polite">${esc(mesTxt)} · ${plural(c.noAno, 'laudo', 'laudos')} em ${c.hoje.getFullYear()}</small></div>
-          <div class="pn-bars">${barras}</div></section>
-        <section class="pn-cd" aria-labelledby="pn-us-t"><div class="pn-h"><h2 id="pn-us-t">Uso do solo dos imóveis</h2>${uso.imoveis ? `<small>${plural(uso.imoveis, 'analisado', 'analisados')}</small>` : ''}</div>${usoH}</section>
-      </div>
-      <div class="pn-g3">
-        <section class="pn-cd" aria-labelledby="pn-mu-t"><div class="pn-h"><h2 id="pn-mu-t">Área por município</h2></div><div class="pn-mus">${mun}</div></section>
-        <section class="pn-cd" aria-labelledby="pn-vc-t"><div class="pn-h"><h2 id="pn-vc-t">Vencimentos em 90 dias</h2></div><div class="pn-vfs">${fx}</div><div>${vl}</div></section>
-        <section class="pn-cd" aria-labelledby="pn-ac-t"><div class="pn-h"><h2 id="pn-ac-t">Atividade recente</h2></div><div>${at}</div></section>
-      </div>`;
+      ${outros}`;
     if (!el.dataset.ligado) {
       el.dataset.ligado = '1';
       el.addEventListener('click', (e) => {

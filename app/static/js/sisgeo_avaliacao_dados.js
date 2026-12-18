@@ -300,7 +300,7 @@ window.SisgeoLaudoDados = (() => {
           <div class="avd-oe-a"><button type="button" class="av-lk is-danger" data-o-tira="${i}">${ic('trash', 15)}Tirar da lista</button><button type="button" class="av-btn is-primary" data-o-ok="${i}">${ic('check', 15, 2.4)}Pronto</button></div></div>` : '';
       const detBox = aberto && !editando ? `<div class="avd-odt">${det}<button type="button" class="avd-oc" data-o-cor="${i}">${ic('edit', 14)}Corrigir</button></div>` : '';
       const baixa = sit === 'baixada' && (o.baixa_ref || o.baixa) ? `<div class="avd-obl"><b>Baixa</b>${pgCert(o.baixa_ref || String(o.baixa).split(' ')[0], o.baixa_pg)}${o.baixa_motivo ? `<span>${esc(o.baixa_motivo)}</span>` : ''}${o.baixa_aviso ? `<span class="w">${ic('alert', 13)}${esc(o.baixa_aviso)}</span>` : ''}</div>` : '';
-      const nota = sit === 'vencida' ? `<p class="avd-ont">${ic('alert', 13)}Grava o imóvel até a baixa. Peça ao banco o termo de quitação.</p>` : '';
+      const nota = sit === 'vencida' ? `<p class="avd-ont">${ic('alert', 13)}Grava o imóvel até a baixa. Peça ao credor o termo de quitação.</p>` : '';
       return `<div class="avd-ox${cls}${aberto ? ' is-ab' : ''}"><div class="avd-ox-r"><button type="button" class="avd-ox-b" data-o-ed="${i}" aria-expanded="${aberto}"><span class="bk">${ic('banco', 20)}</span><span class="avd-ox-t"><b>${esc(tit)}</b><small>${esc(sub || '—')}</small></span><span class="avd-ox-v">${esc(o.valor || '—')}</span><span class="avd-ox-d">${venc}</span></button><span class="avd-ox-c">${pgCert(o.ref, o.pg)}</span>${pills[sit] || '<span></span>'}<span class="avd-ox-cv" aria-hidden="true">${ic('chev', 16)}</span></div>${detBox}${baixa}${nota}${edit}</div>`;
     };
     const p3 = () => {

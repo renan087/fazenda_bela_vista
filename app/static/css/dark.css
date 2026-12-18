@@ -12075,6 +12075,10 @@ html[data-sf-theme="dark"] .mb-pg-nums .is-gap { background: transparent; }
 html[data-sf-theme="dark"] .mb-pg-nums button:focus-visible { outline: 3px solid #3F6634; }
 html[data-sf-theme="dark"] .mb-pg-size select { border: 1px solid #222C27; color: #E8EDE9; background-color: #121916; }
 html[data-sf-theme="dark"] .mb-pg-size select:focus { border-color: #446A36; box-shadow: 0 0 0 3px #2A4626; }
+html[data-sf-theme="dark"] .pn-fa { background: #121916; border: 1px solid #222C27; }
+html[data-sf-theme="dark"] .pn-fa-ic { background: #1A231F; color: #A3ADA6; }
+html[data-sf-theme="dark"] .pn-fa-t em { color: #8C978F; }
+html[data-sf-theme="dark"] .pn-fa-t small { color: #A3ADA6; }
 /* sisgeo_configuracoes_contratos.css */
 html[data-sf-theme="dark"] .cfc { --cfc-ink: #E8EDE9; --cfc-sub: #A3ADA6; --cfc-line: #222C27; --cfc-line2: #222C27; --cfc-soft: #1A231F; --cfc-brand: #4E7A3E; --cfc-brand-h: #5A8A48; --cfc-brand-l: #1D2A1D; color: var(--cfc-ink); background: #1A231F; }
 html[data-sf-theme="dark"] .cfc-btn { background: #121916; color: var(--cfc-ink); }
@@ -12157,6 +12161,10 @@ html[data-sf-theme="dark"] .cfc-toast { background: #294127; color: #fff; box-sh
 html[data-sf-theme="dark"] .cfc-toast.is-err { background: #B42318; }
 @media (max-width:639px) {
   html[data-sf-theme="dark"] .cfc-ev.is-sel { background: none; }
+}
+@media (max-width:639px) {
+  html[data-sf-theme="dark"] .cfc-sec span, html[data-sf-theme="dark"] .cfc-sec a { border: 1px solid var(--cfc-line,#222C27); }
+  html[data-sf-theme="dark"] .cfc-sec span.is-on { background: #1D2A1D; border-color: #2A4626; color: #9BCB6B; }
 }
 /* sisgeo_contrato_clausulas.css */
 html[data-sf-theme="dark"] .ccl { --ccl-ink: #E8EDE9; --ccl-sub: #A3ADA6; --ccl-line: #222C27; --ccl-line2: #222C27; --ccl-soft: #1A231F; --ccl-brand: #4E7A3E; --ccl-brand-h: #5A8A48; --ccl-brand-l: #1D2A1D; color: var(--ccl-ink); background: #1A231F; }
@@ -13068,6 +13076,9 @@ html[data-sf-theme="dark"] .pr-plr .rb .c { background: #F2C46D; }
 html[data-sf-theme="dark"] .pr-plr .rb .l { background: #9BCB6B; }
 html[data-sf-theme="dark"] .pr-plr .ix span { background: var(--pr-ln2); color: var(--pr-sub); }
 html[data-sf-theme="dark"] .pr-plr .vr { color: var(--pr-br); }
+@media (max-width:639px) {
+  html[data-sf-theme="dark"] .pr-tabs>.on { background: #1D2A1D; border-color: #2A4626; color: #9BCB6B; }
+}
 /* sisgeo_rodape.css */
 html[data-sf-theme="dark"] .sr-bar { background: rgba(15,21,19,.82); color: #fff; }
 html[data-sf-theme="dark"] .aa .sr-bar .leaflet-control-attribution, html[data-sf-theme="dark"] .aa .sr-bar .maplibregl-ctrl-attrib { background: none!important; color: rgba(255,255,255,.82); }

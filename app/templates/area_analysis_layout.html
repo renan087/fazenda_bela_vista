@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex">
     <script>window.sfThemeKey = 'sisfarm.painelTema.' + {{ user.id|tojson }}; try { if (localStorage.getItem(window.sfThemeKey) === 'escuro') document.documentElement.dataset.sfTheme = 'dark'; } catch (e) {} try { if (localStorage.getItem('sisgeo.menuRecolhido') === '1') document.documentElement.classList.add('ax-rec'); } catch (e) {}</script>
-    <title>{% block title %}Análise de área{% endblock %} · SiSFarm</title>
+    <title>{% block title %}Análise de área{% endblock %}{% if cm and cm.name and cm.name not in self.title() %} · {{ cm.name }}{% endif %} · SiSFarm</title>
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='favicon.svg') }}?v=20261208">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

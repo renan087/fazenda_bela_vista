@@ -105,16 +105,28 @@ window.SisgeoDocumentos = (() => {
     else setTimeout(() => document.querySelectorAll(`[data-dx="${p.id}"]`).forEach((el) => liga(el, p.id)), 0);
     return `<div class="dx-box" data-dx="${p.id}">${conteudo(p.id)}</div>`;
   };
-  const liga = (el, pid) => {
-    const drop = el.querySelector('[data-dx-drop]');
-    if (!drop || drop.dataset.ligado) return;
-    drop.dataset.ligado = '1';
-    const inp = drop.querySelector('input');
-    inp.addEventListener('change', () => { if (inp.files[0]) conferir(pid, inp.files[0]); inp.value = ''; });
-    ['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('is-over'); }));
-    ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove('is-over'); }));
-    drop.addEventListener('drop', (e) => { const f = e.dataTransfer.files[0]; if (f) conferir(pid, f); });
-  };
+  // a ficha do imóvel é redesenhada a todo momento e pode voltar com HTML antigo: a escuta fica no documento, não no elemento
+  const liga = () => {};
+  const dropDe = (e) => e.target.closest && e.target.closest('[data-dx-drop]');
+  document.addEventListener('change', (e) => {
+    const inp = e.target.closest && e.target.closest('[data-dx-file]');
+    if (!inp) return;
+    if (inp.files[0]) conferir(Number(inp.dataset.dxFile), inp.files[0]);
+    inp.value = '';
+  });
+  ['dragenter', 'dragover'].forEach((t) => document.addEventListener(t, (e) => { const d = dropDe(e); if (d) { e.preventDefault(); d.classList.add('is-over'); } }));
+  document.addEventListener('dragleave', (e) => { const d = dropDe(e); if (d) d.classList.remove('is-over'); });
+  document.addEventListener('drop', (e) => {
+    const d = dropDe(e);
+    if (!d) return;
+    e.preventDefault(); d.classList.remove('is-over');
+    const f = e.dataTransfer.files[0];
+    if (f) conferir(Number(d.dataset.dxDrop), f);
+  });
+  // caixa que voltou ainda "carregando" com os dados já em mãos: pinta de novo
+  new MutationObserver(() => {
+    document.querySelectorAll('[data-dx] > .dx-load').forEach((l) => { const pid = l.parentElement.dataset.dx; if (cache[pid]) pinta(pid); });
+  }).observe(document.body, { childList: true, subtree: true });
   const escolhe = (pid, kind) => {
     const inp = document.createElement('input');
     inp.type = 'file'; inp.accept = 'application/pdf,.pdf';

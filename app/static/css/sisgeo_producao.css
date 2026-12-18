@@ -596,3 +596,12 @@
 @media (max-width:639px){.pr-ltop{grid-template-columns:1fr}.pr-lr{grid-template-columns:44px minmax(0,1fr) 20px;row-gap:10px;padding:12px 14px}.pr-lr .lq{grid-column:2;grid-row:2}.pr-lr .pl{grid-column:1/-1}.pr-lr .chev{grid-row:1;grid-column:3}
   .pr-ldcv{grid-template-columns:1fr}.pr-plfh small{display:none}.pr-plfh em{white-space:normal;text-align:right}}
 .pr-plr .pr-pd{margin-left:0}
+/* Abas das Configurações no celular: viram pílulas que quebram linha, nada cortado na borda */
+@media (max-width:639px){
+.pr-tabs{flex-wrap:wrap;gap:6px;border-bottom:0;overflow:visible}
+.pr-tabs>*{min-height:40px;padding:0 12px;border:1px solid var(--pr-ln);border-radius:10px;margin:0;font-size:13.5px}
+.pr-tabs>.on{background:#EEF3EB;border-color:#C9DABF;color:#294127}
+.pr-tabs>.off{border-style:dashed}
+.pr-rbtb{padding:0 8px}
+.pr-rbtb button{flex:1 1 0;min-width:0;flex-direction:column;justify-content:center;gap:2px;white-space:normal;text-align:center;line-height:1.2;padding:8px 6px;font-size:13.5px}
+}
