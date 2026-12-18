@@ -16,6 +16,7 @@
     x: 'M6 6l12 12M18 6 6 18', dir: 'm9 6 6 6-6 6', baixo: 'm6 9 6 6 6-6', info: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01',
     alerta: 'M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z', lapis: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
     ok: 'M20 6 9 17l-5-5', gota: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z', mais: 'M12 5v14M5 12h14', sol: 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4',
+    busca: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3',
     cana: 'M8 21V3M8 7l4-2M8 12l-4-2M8 16l4-2M16 21V6M16 10l4-2M16 15l-4-2', dots: 'M5 12h.01M12 12h.01M19 12h.01',
     lixo: 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14',
     pdf: 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M12 18v-6M9 15l3 3 3-3', casa: 'M3 10.5 12 3l9 7.5V21H3zM9 21v-6h6v6',
@@ -245,7 +246,7 @@
       <span class="n"><b>${nf(p.r_ua)} UA</b><small>${nf(p.r_ano, 2)} UA/ha</small></span>${ic('dir', 16, 2.2)}</button>`;
     const apoio = (a) => `<div class="pc-pr pc-ap" role="button" tabindex="0" data-apoio="${esc(a.key)}"><span class="pc-sw ap">${ic('cana', 20, 2)}</span>
       <span><b>${esc(a.nome)}</b><small>${nf(a.ha, 2)} ha · da avaliação do imóvel</small></span>
-      <span class="pc-cpc"><span class="pc-cp"><b>${esc(a.forr_nome)}</b><span class="pc-pi b">Apoio na seca</span></span><small>Cortada e dada no cocho · ${nf(a.t_ha)} t de matéria seca por ha</small></span>
+      <span class="pc-cpc"><span class="pc-cp"><b>${esc(a.forr_nome)}</b><span class="pc-pi b">Apoio na seca</span></span><small>${a.tec ? `Número do técnico: ${nf(a.uaha, 2)} UA por ha no ano` : `Cortada e dada no cocho · ${nf(a.t_ha)} t de matéria seca por ha`}</small></span>
       <span class="n"><b class="se">+${nf(a.ua_se)} UA</b><small>na seca (${nf(C.ctx.seca)} dias)</small></span>
       <span class="pc-mw"><button type="button" class="pc-ib pc-mn" data-mn="${esc(a.key)}" aria-label="Mais ações" aria-haspopup="menu">${ic('dots', 20, 3)}</button></span></div>`;
     const avs = C.pastos.filter((p) => p.av), pas = C.pastos.filter((p) => !p.av);
@@ -254,6 +255,7 @@
   };
 
   // ------------------------------------------------------------------ incluir uso do solo (usos da avaliação do imóvel)
+  const semAcento = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const incluir = () => {
     const C = D.cap, ctx = C.ctx;
     const avUrl = `/sisgeo/imoveis/${D.imovel}/avaliacao`;
@@ -263,51 +265,160 @@
       return L0;
     }
     const S = {};
-    (C.apoio || []).forEach((a) => { S[a.key] = { on: true, modo: 'apoio', forr: a.forr, ha: nf(a.ha, 4) }; });
-    C.pastos.filter((p) => p.av).forEach((p) => { S[p.key.slice(3)] = { on: true, modo: 'pasto', forr: 'cana', ha: nf(p.ha, 4) }; });
-    C.usos.forEach((u) => { if (!S[u.key]) S[u.key] = { on: false, modo: /cana|milho|sorgo|palma|capineira|lavoura/i.test(u.nome + u.key) ? 'apoio' : 'pasto', forr: guess(u.nome), ha: nf(u.ha, 4) }; });
+    (C.apoio || []).forEach((a) => { S[a.key] = { on: true, modo: 'apoio', forr: a.forr, ha: nf(a.ha, 4), tec: !!a.tec, tv: a.tec ? nf(a.tv, 2) : '' }; });
+    C.pastos.filter((p) => p.av).forEach((p) => { S[p.key.slice(3)] = { on: true, modo: 'pasto', forr: 'cana', ha: nf(p.ha, 4), tec: false, tv: '' }; });
+    C.usos.forEach((u) => { if (!S[u.key]) S[u.key] = { on: false, modo: /cana|milho|sorgo|palma|capineira|lavoura/i.test(u.nome + u.key) ? 'apoio' : 'pasto', forr: guess(u.nome), ha: nf(u.ha, 4), tec: false, tv: '' }; });
     const L = openLayer('', 'mo');
     L.box.classList.add('pc-inc');
-    let busy = false;
-    const tms = (k) => (D.forragens.find((f) => f.k === k) || { tms: 0 }).tms;
-    const res = (u, st) => {
-      const ha = parseDec(st.ha) || 0;
-      if (st.modo === 'pasto') return `${ic('capim', 18, 2)}<span><b>Vira pasto</b><br>Depois escolha o capim, como nos outros pastos</span>`;
-      const ua = ha * tms(st.forr) * 1000 * D.aproveita / (ctx.c_se * ctx.seca);
-      return `${ic('sol', 18, 2)}<span><b>+${nf(ua)} UA na seca</b><br>${nf(tms(st.forr))} t de matéria seca por ha, ${nf(D.aproveita * 100)}% aproveitado</span>`;
+    let busy = false, novo = null;
+    const FO = D.forragens;
+    const fo = (k) => FO.find((f) => f.k === k) || { k, t: k, tms: 0 };
+    const den = { ano: ctx.c_ag * ctx.aguas + ctx.c_se * ctx.seca, se: ctx.c_se * ctx.seca };
+    const calcHa = (k) => fo(k).tms * 1000 * D.aproveita / den.ano;
+    const usaTec = (st) => st.tec || st.forr === 'outra';
+    const conta = (st) => {
+      const ha = parseDec(st.ha) || 0, uh = usaTec(st) ? (parseDec(st.tv) || 0) : calcHa(st.forr);
+      const ano = ha * uh;
+      return { ano, se: ano * den.ano / den.se, uh };
+    };
+    const pill = (st) => {
+      if (!st.on) return '';
+      if (st.modo === 'pasto') return `<span class="pc-pill g">Vira pasto</span>`;
+      const r = conta(st);
+      return r.uh > 0 ? `<span class="pc-pill">+${nf(r.se)} UA na seca</span>` : '';
+    };
+    const res = (st) => {
+      const r = conta(st);
+      if (!(r.uh > 0)) return `${ic('info', 18, 2)}<span>Informe a UA por hectare do técnico.</span>`;
+      return `${ic('sol', 18, 2)}<span>Sustenta <b>${nf(r.ano, 1)} UA no ano</b> · <b>+${nf(r.se)} UA na seca</b>${usaTec(st) ? '<i class="pc-chip">Do técnico</i>' : ''}</span>`;
+    };
+    const mark = (t, q) => {
+      const i = q ? semAcento(t).indexOf(semAcento(q)) : -1;
+      return i < 0 ? esc(t) : `${esc(t.slice(0, i))}<u>${esc(t.slice(i, i + q.length))}</u>${esc(t.slice(i + q.length))}`;
+    };
+    const opcoes = (q) => {
+      const n = semAcento(q.trim());
+      const L1 = FO.filter((f) => f.k !== 'outra' && (!n || semAcento(f.t).includes(n)));
+      return [...L1, fo('outra')];
+    };
+    const cbox = (key, st) => {
+      const f = fo(st.forr), id = `pc-fo-${key}`;
+      return `<div class="pc-f"><label class="pc-lb" for="${id}">Forragem</label><div class="pc-cb" data-cb>${ic('busca', 16, 2)}
+        <input id="${id}" class="pc-cbi" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}-l" autocomplete="off" spellcheck="false" placeholder="Digite para achar" value="${esc(f.t)}" data-cbi>
+        <span class="t">${f.k === 'outra' ? 'pelo técnico' : nf(f.tms) + ' t MS/ha'}</span>${ic('baixo', 16, 2.2)}
+        <div class="pc-dd" id="${id}-l" role="listbox" aria-label="Forragens" hidden></div></div></div>`;
     };
     const op = (u) => {
       const st = S[u.key];
-      if (!u.pode) return `<div class="pc-op off"><div class="pc-oh"><span class="pc-oc"><i></i></span><span><b>${esc(u.nome)}</b><small>${esc(u.motivo)}</small></span><span class="ha">${nf(u.ha, 4)} ha</span></div></div>`;
-      return `<div class="pc-op ${st.on ? 'on' : ''}" data-op="${esc(u.key)}"><label class="pc-oh"><span class="pc-oc"><input type="checkbox" class="dt-check" ${st.on ? 'checked' : ''} data-chk><i>${ic('ok', 14, 2.6)}</i></span><span><b>${esc(u.nome)}</b><small>${u.classe ? 'Classe ' + esc(u.classe) : 'Da avaliação do imóvel'}</small></span><span class="ha">${nf(u.ha, 4)} ha</span></label>
-        ${st.on ? `<div class="pc-ox"><div><span class="pc-lb">Como alimenta o gado</span><div class="pc-sg">${Object.entries({ pasto: ['O gado pasta no lugar', 'Conta como pasto, com capim'], apoio: ['Forragem de apoio', 'Cortada, ensilada ou dada no cocho'] }).map(([k, [t, d]]) => `<button type="button" class="${st.modo === k ? 'on' : ''}" aria-pressed="${st.modo === k}" data-modo="${k}">${t}<small>${d}</small></button>`).join('')}</div></div>
-          ${st.modo === 'apoio' ? `<div><span class="pc-lb">Forragem</span><div class="pc-pl">${D.forragens.map((f) => `<button type="button" class="${st.forr === f.k ? 'on' : ''}" aria-pressed="${st.forr === f.k}" data-forr="${f.k}">${esc(f.t)}</button>`).join('')}</div></div>` : ''}
-          <div class="pc-r2"><label class="pc-fd2"><span class="pc-lb">Área usada para o gado</span><span class="pc-hw"><input class="pc-in" inputmode="numeric" data-ha value="${esc(st.ha)}" aria-label="Área usada para o gado, em hectares"><em>ha</em></span></label><div class="pc-res" data-res>${res(u, st)}</div></div></div>` : ''}</div>`;
+      const k = esc(u.key);
+      const head = `<label class="pc-oh"><span class="pc-oc"><input type="checkbox" class="dt-check" ${st.on ? 'checked' : ''} data-chk aria-label="${esc(u.nome)}"><i>${ic('ok', 14, 2.6)}</i></span><span><b>${esc(u.nome)}</b><small>${nf(u.ha, 4)} ha na avaliação do imóvel</small></span><span data-pill>${pill(st)}</span></label>`;
+      if (!st.on) return `<div class="pc-op" data-op="${k}">${head}</div>`;
+      const area = `<div class="pc-f"><label class="pc-lb" for="pc-ha-${k}">Área para o gado</label><span class="pc-hw"><input id="pc-ha-${k}" class="pc-in" inputmode="numeric" data-ha value="${esc(st.ha)}"><em>ha</em></span></div>`;
+      const seg = `<div class="pc-r1"><span class="pc-lb" id="pc-mo-${k}">Como o gado come</span><div class="pc-seg2" role="group" aria-labelledby="pc-mo-${k}">${[['pasto', 'Pasta no lugar'], ['apoio', 'No cocho']].map(([m, t]) => `<button type="button" class="${st.modo === m ? 'on' : ''}" aria-pressed="${st.modo === m}" data-modo="${m}">${t}</button>`).join('')}</div></div>`;
+      if (st.modo === 'pasto') {
+        return `<div class="pc-op on" data-op="${k}">${head}<div class="pc-ox ${novo === u.key ? 'nv' : ''}">${seg}<div class="pc-g2 pz">${area}<p class="pc-res">${ic('capim', 18, 2)}<span>Conta como pasto. Depois escolha o capim, como nos outros pastos.</span></p></div></div></div>`;
+      }
+      const outra = st.forr === 'outra';
+      const tec = usaTec(st);
+      return `<div class="pc-op on" data-op="${k}">${head}<div class="pc-ox ${novo === u.key ? 'nv' : ''}">${seg}
+        <div class="pc-g2">${cbox(k, st)}${area}</div>
+        <div class="pc-tk"><label class="pc-ck pc-ck2"><input type="checkbox" role="switch" data-tec ${tec ? 'checked' : ''} ${outra ? 'disabled' : ''}><span><b>Usar o número do técnico</b><small>${outra ? 'Outra forragem só entra com o número do técnico' : `Calculado: ${nf(calcHa(st.forr), 2)} UA por ha no ano`}</small></span></label>
+          ${tec ? `<span class="pc-hw"><input class="pc-in" inputmode="numeric" data-tv value="${esc(st.tv)}" placeholder="0,00" aria-label="UA por hectare no ano, do técnico"><em>UA/ha no ano</em></span>` : ''}</div>
+        <p class="pc-res" data-res>${res(st)}</p></div></div>`;
     };
-    const render = () => {
+    const render = (foco) => {
+      const top = L.box.querySelector('.pc-mb')?.scrollTop || 0;
       const pode = C.usos.filter((u) => u.pode), nao = C.usos.filter((u) => !u.pode);
       const n = pode.filter((u) => S[u.key].on).length;
-      L.box.innerHTML = `<div class="pc-mh"><div><h2>Incluir uso do solo</h2><p>Os usos do solo da avaliação de ${esc(C.imovel.nome)}. Marque o que alimenta o gado.</p></div><button type="button" class="pc-ib" data-x aria-label="Fechar">${ic('x', 20, 2)}</button></div>
-        <div class="pc-mb">${pode.length ? `<p class="pc-stt">Da avaliação do imóvel</p>${pode.map(op).join('')}` : `<div class="pc-vz">${ic('info', 28, 1.8)}<b>Nenhum uso da avaliação alimenta o gado</b><span>Adicione na avaliação as áreas de lavoura, capineira ou palma.</span></div>`}
-          ${nao.length ? `<p class="pc-stt">Não entram</p>${nao.map(op).join('')}` : ''}</div>
+      L.box.innerHTML = `<div class="pc-mh"><div><h2>Incluir uso do solo</h2><p>${esc(C.imovel.nome)} · marque o que alimenta o gado</p></div><button type="button" class="pc-ib" data-x aria-label="Fechar">${ic('x', 20, 2)}</button></div>
+        <div class="pc-mb">${pode.length ? pode.map(op).join('') : `<div class="pc-vz">${ic('info', 28, 1.8)}<b>Nenhum uso da avaliação alimenta o gado</b><span>Adicione na avaliação as áreas de lavoura, capineira ou palma.</span></div>`}
+          ${nao.length ? `<p class="pc-ft">${ic('info', 15, 2)}<span>Não entram: ${nao.map((u) => `${esc(u.nome)} (${esc(String(u.motivo || '').toLowerCase())})`).join(', ')}.</span></p>` : ''}</div>
         <div class="pc-mf pc-mf2"><span class="sp">Falta algum uso? <a href="${avUrl}">Adicionar na avaliação</a></span><button type="button" class="pc-btn" data-x>Cancelar</button><button type="button" class="pc-btn is-primary" data-salvar ${busy ? 'disabled' : ''}>${busy ? 'Salvando…' : n ? `Incluir ${pl(n, 'uso', 'usos')}` : 'Salvar'}</button></div>`;
+      L.box.querySelector('.pc-mb').scrollTop = top;
       L.box.querySelectorAll('[data-x]').forEach((b) => b.addEventListener('click', L.close));
       L.box.querySelectorAll('[data-op]').forEach((el) => {
-        const key = el.dataset.op, st = S[key], u = C.usos.find((x) => x.key === key);
-        el.querySelector('[data-chk]').addEventListener('change', (e) => { st.on = e.target.checked; render(); });
-        el.querySelectorAll('[data-modo]').forEach((b) => b.addEventListener('click', () => { st.modo = b.dataset.modo; render(); }));
-        el.querySelectorAll('[data-forr]').forEach((b) => b.addEventListener('click', () => { st.forr = b.dataset.forr; render(); }));
+        const key = el.dataset.op, st = S[key];
+        const upd = () => { const r = el.querySelector('[data-res]'); if (r) r.innerHTML = res(st); el.querySelector('[data-pill]').innerHTML = pill(st); };
+        el.querySelector('[data-chk]').addEventListener('change', (e) => { st.on = e.target.checked; novo = st.on ? key : null; render(`[data-op="${key}"] [data-chk]`); });
+        el.querySelectorAll('[data-modo]').forEach((b) => b.addEventListener('click', () => { st.modo = b.dataset.modo; render(`[data-op="${key}"] [data-modo="${b.dataset.modo}"]`); }));
         const inp = el.querySelector('[data-ha]');
-        if (inp) { maskDec(inp, 4); inp.addEventListener('input', () => { st.ha = inp.value; el.querySelector('[data-res]').innerHTML = res(u, st); }); }
+        if (inp) { maskDec(inp, 4); inp.addEventListener('input', () => { st.ha = inp.value; upd(); }); }
+        const tec = el.querySelector('[data-tec]');
+        if (tec) tec.addEventListener('change', () => {
+          st.tec = tec.checked;
+          if (st.tec && !parseDec(st.tv)) st.tv = st.forr === 'outra' ? '' : nf(calcHa(st.forr), 2);
+          render(st.tec ? `[data-op="${key}"] [data-tv]` : `[data-op="${key}"] [data-tec]`);
+        });
+        const tv = el.querySelector('[data-tv]');
+        if (tv) { maskDec(tv, 2); tv.addEventListener('input', () => { st.tv = tv.value; upd(); }); }
+        const cb = el.querySelector('[data-cb]');
+        if (cb) combo(cb, key, st);
       });
       L.box.querySelector('[data-salvar]').addEventListener('click', async () => {
         if (busy) return;
-        const itens = C.usos.filter((u) => u.pode && S[u.key].on).map((u) => ({ key: u.key, modo: S[u.key].modo, forr: S[u.key].forr, ha: S[u.key].ha }));
+        const itens = C.usos.filter((u) => u.pode && S[u.key].on).map((u) => {
+          const st = S[u.key];
+          return { key: u.key, modo: st.modo, forr: st.forr, ha: st.ha, tec: st.modo === 'apoio' && usaTec(st), tv: st.modo === 'apoio' && usaTec(st) ? st.tv : '' };
+        });
         busy = true; render();
         const r = await post('alimento', { dados: itens });
         busy = false;
         if (!afterSave(r, L.close)) render();
       });
+      novo = null;
+      if (foco) { const f = L.box.querySelector(foco); if (f) f.focus({ preventScroll: true }); }
+    };
+    // lista de forragens em que se digita para achar (setas, Enter, Esc; fecha ao sair do campo)
+    const combo = (cb, key, st) => {
+      const inp = cb.querySelector('[data-cbi]'), dd = cb.querySelector('.pc-dd');
+      let lista = [], ativo = 0, aberto = false;
+      const pinta = () => {
+        const q = inp.value === fo(st.forr).t ? '' : inp.value;
+        lista = opcoes(q);
+        const nada = lista.length === 1 && q.trim();
+        dd.innerHTML = `${nada ? `<p class="vz">Nenhuma forragem com “${esc(q.trim())}”.</p>` : ''}${lista.map((f, i) => `<div role="option" id="${inp.id}-o${i}" aria-selected="${i === ativo}" class="${i === ativo ? 'hl' : ''} ${f.k === st.forr ? 'sel' : ''}" data-k="${f.k}"><b>${mark(f.t, q.trim())}</b><small>${f.k === 'outra' ? 'informe a UA/ha' : nf(f.tms) + ' t MS/ha'}</small>${f.k === st.forr ? ic('ok', 15, 2.4) : ''}</div>`).join('')}
+          <p>Não achou? Escolha “Outra forragem” e informe a UA por ha.</p>`;
+        inp.setAttribute('aria-activedescendant', `${inp.id}-o${ativo}`);
+        dd.querySelectorAll('[data-k]').forEach((o) => {
+          o.addEventListener('mousedown', (e) => { e.preventDefault(); escolhe(o.dataset.k); });
+        });
+        dd.querySelector('.hl')?.scrollIntoView({ block: 'nearest' });
+      };
+      const abre = () => {
+        if (aberto) return;
+        aberto = true; cb.classList.add('open'); dd.hidden = false; inp.setAttribute('aria-expanded', 'true');
+        const mb = L.box.querySelector('.pc-mb').getBoundingClientRect(), r = cb.getBoundingClientRect();
+        cb.classList.toggle('up', mb.bottom - r.bottom < 300 && r.top - mb.top > mb.bottom - r.bottom);  // perto do fim, abre para cima
+        const q = inp.value === fo(st.forr).t ? '' : inp.value;
+        ativo = Math.max(0, opcoes(q).findIndex((f) => f.k === st.forr));
+        pinta();
+      };
+      const fecha = () => {
+        aberto = false; cb.classList.remove('open'); dd.hidden = true; inp.setAttribute('aria-expanded', 'false'); inp.removeAttribute('aria-activedescendant');
+        inp.value = fo(st.forr).t;
+      };
+      const escolhe = (k) => {
+        st.forr = k;
+        if (k === 'outra') st.tec = true;
+        fecha();
+        render(k === 'outra' ? `[data-op="${key}"] [data-tv]` : `[data-op="${key}"] [data-cbi]`);
+      };
+      inp.addEventListener('focus', () => inp.select());
+      inp.addEventListener('click', abre);
+      inp.addEventListener('input', () => { if (!aberto) abre(); ativo = 0; pinta(); });
+      inp.addEventListener('blur', fecha);
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (!aberto) { abre(); return; }
+          ativo = (ativo + (e.key === 'ArrowDown' ? 1 : -1) + lista.length) % lista.length; pinta();
+        } else if (e.key === 'Enter') {
+          if (aberto && lista[ativo]) { e.preventDefault(); escolhe(lista[ativo].k); }
+        } else if (e.key === 'Escape' && aberto) {
+          e.preventDefault(); e.stopPropagation(); fecha(); inp.select();
+        }
+      });
+      cb.addEventListener('mousedown', (e) => { if (e.target !== inp && !e.target.closest('.pc-dd')) { e.preventDefault(); inp.focus(); abre(); } });
     };
     render();
     return L;
@@ -318,7 +429,7 @@
   };
   const tirar = async (key) => {
     const C = D.cap;
-    const itens = [...(C.apoio || []).map((a) => ({ key: a.key, modo: 'apoio', forr: a.forr, ha: nf(a.ha, 4) })),
+    const itens = [...(C.apoio || []).map((a) => ({ key: a.key, modo: 'apoio', forr: a.forr, ha: nf(a.ha, 4), tec: !!a.tec, tv: a.tec ? nf(a.tv, 2) : '' })),
       ...C.pastos.filter((p) => p.av).map((p) => ({ key: p.key.slice(3), modo: 'pasto', forr: '', ha: nf(p.ha, 4) }))].filter((i) => i.key !== key);
     afterSave(await post('alimento', { dados: itens }));
   };

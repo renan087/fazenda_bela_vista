@@ -50,8 +50,12 @@ DEFAULT_CEILING = {"ext": 1.5, "semi": 2.0, "int": 3.0}
 PASTURE_CLASSES = {"pastagem": "Pastagem", "campo_nativo": "Campo nativo"}
 # Usos do solo da avaliação do imóvel que também alimentam o gado (aba Áreas de alimento).
 # Forragem de apoio: toneladas de matéria seca por hectare no ano; entra na seca, quando falta capim.
+# "outra": forragem fora da lista; só entra com a UA por ha do técnico.
 FORRAGENS = {"cana": ("Cana-de-açúcar", 25.0), "milho": ("Milho para silagem", 15.0), "sorgo": ("Sorgo para silagem", 12.0),
-             "palma": ("Palma forrageira", 8.0), "capineira": ("Capineira", 25.0)}
+             "palma": ("Palma forrageira", 8.0), "capineira": ("Capineira", 25.0), "milheto": ("Milheto", 8.0),
+             "girassol": ("Girassol para silagem", 7.0), "capiacu": ("Capim-elefante BRS Capiaçu", 30.0), "leucena": ("Leucena", 6.0),
+             "gliricidia": ("Gliricídia", 5.0), "guandu": ("Guandu", 5.0), "mandioca": ("Rama de mandioca", 4.0), "aveia": ("Aveia", 5.0),
+             "outra": ("Outra forragem", 0.0)}
 FORAGE_USE = 0.8  # parte da forragem de apoio que o gado aproveita (perdas no corte, silo e cocho)
 FOOD_MODES = {"pasto": "O gado pasta no lugar", "apoio": "Forragem de apoio"}
 NOT_FOOD = {"reserva": "Não alimenta o gado", "app": "Não alimenta o gado", "sede": "Sede, estradas e outras: não alimenta o gado"}
@@ -365,7 +369,10 @@ def _food(setup: dict, uses: list[dict] | None) -> list[dict]:
         ha = min(float(raw.get("ha") or 0), u["ha"])
         if ha <= 0:
             continue
-        out.append({"key": key, "nome": u["nome"], "ha": round(ha, 4), "ha_uso": u["ha"], "classe": u["classe"], "modo": raw["modo"], "forr": forr})
+        tv = float(raw.get("tv") or 0)
+        tec = bool(raw.get("tec")) and tv > 0
+        out.append({"key": key, "nome": u["nome"], "ha": round(ha, 4), "ha_uso": u["ha"], "classe": u["classe"], "modo": raw["modo"], "forr": forr,
+                    "tec": tec, "tv": round(tv, 2) if tec else 0.0})
     return out
 
 
@@ -393,9 +400,15 @@ def compute(db: Session, scope: Any, prop: AreaProperty, client: AreaClient | No
     for f in food:
         if f["modo"] != "apoio":
             continue
-        dm = f["ha"] * FORRAGENS[f["forr"]][1] * 1000 * FORAGE_USE  # kg de matéria seca aproveitada no ano
-        apoio.append({**f, "forr_nome": FORRAGENS[f["forr"]][0], "t_ha": FORRAGENS[f["forr"]][1], "dm": dm,
-                      "ua_se": dm / (ctx["c_se"] * ctx["seca"]), "ua": dm / (ctx["c_ag"] * ctx["aguas"] + ctx["c_se"] * ctx["seca"])})
+        den_ano, den_se = ctx["c_ag"] * ctx["aguas"] + ctx["c_se"] * ctx["seca"], ctx["c_se"] * ctx["seca"]
+        t_ha = FORRAGENS[f["forr"]][1]
+        calc_ha = t_ha * 1000 * FORAGE_USE / den_ano  # UA por ha no ano pela forragem
+        if f["forr"] == "outra" and not f["tec"]:
+            continue  # outra forragem sem o número do técnico não tem como entrar na conta
+        uaha = f["tv"] if f["tec"] else calc_ha
+        dm = f["ha"] * uaha * den_ano  # kg de matéria seca aproveitada no ano
+        apoio.append({**f, "forr_nome": FORRAGENS[f["forr"]][0], "t_ha": t_ha, "dm": dm, "uaha_calc": calc_ha, "uaha": uaha,
+                      "ua_se": dm / den_se, "ua": dm / den_ano})
     ua_apoio = sum(a["ua"] for a in apoio)
     ua_year = ua_pasto + ua_apoio
     ua_wet = sum(p["r_ua_ag"] for p in pastos)
@@ -576,10 +589,14 @@ def save_food(db: Session, scope: Any, client_id: Any, prop_id: Any, items: Any,
             raise AreaRecordError(f"{u['nome']}: diga como o uso alimenta o gado.")
         if modo == "apoio" and forr not in FORRAGENS:
             raise AreaRecordError(f"{u['nome']}: escolha a forragem.")
+        tec = modo == "apoio" and (bool(it.get("tec")) or forr == "outra")
+        tv = _num(it.get("tv")) if tec else 0.0
+        if tec and (tv is None or tv <= 0 or tv > 20):
+            raise AreaRecordError(f"{u['nome']}: informe a UA por hectare do técnico, entre 0,01 e 20.")
         ha = _num(it.get("ha"))
         if ha is None or ha <= 0 or ha > u["ha"] + 1e-6:
             raise AreaRecordError(f"{u['nome']}: a área usada para o gado vai de 0,0001 a {nf(u['ha'], 4)} ha.")
-        out[u["key"]] = {"modo": modo, "forr": forr if modo == "apoio" else "", "ha": round(ha, 4)}
+        out[u["key"]] = {"modo": modo, "forr": forr if modo == "apoio" else "", "ha": round(ha, 4), "tec": tec, "tv": round(tv or 0, 2)}
     row = _row(db, scope, prop.id)
     setup = dict((row.data if row else None) or {})
     setup["alimento"] = out

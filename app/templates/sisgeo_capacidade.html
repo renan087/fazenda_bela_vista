@@ -2,7 +2,7 @@
 {# SiSGeo · Capacidade de apascentamento: quantas UA o pasto de cada imóvel do cliente sustenta no ano (método da Embrapa).
    Tudo montado por sisgeo_capacidade.js a partir de cap_data. Desenho aprovado no canvas NGZAWZS6… em 17/12/2026. #}
 {% block title %}Capacidade de apascentamento{% if cap_data.client %} · {{ cap_data.client.name }}{% endif %}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_capacidade.css') }}?v=7">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_capacidade.css') }}?v=8">{% endblock %}
 {% block body_class %} ax-rola{% endblock %}
 {% block content %}
 <div class="pc" data-pc data-csrf="{{ csrf_token }}">
@@ -11,4 +11,4 @@
 <div class="pc-toast" data-pc-toast role="status" aria-live="polite"></div>
 <script type="application/json" data-pc-data>{{ cap_data|tojson }}</script>
 {% endblock %}
-{% block scripts_extra %}<script src="{{ url_for('static', path='js/sisgeo_capacidade.js') }}?v=7" defer></script>{% endblock %}
+{% block scripts_extra %}<script src="{{ url_for('static', path='js/sisgeo_capacidade.js') }}?v=8" defer></script>{% endblock %}

@@ -177,7 +177,7 @@ def _pastures_first(d: _Laudo, data: dict, c: dict, area: float, t: dict, ua_yea
     if apoio:  # lavoura da avaliação do imóvel cortada ou ensilada para o gado
         seca = c["ctx"]["seca"]
         d.table([("Forragem de apoio", 2.6, "left"), ("Cultura", 2.2, "left"), ("Área (ha)", 1.1, "right"), ("t MS/ha", 1.0, "right"), ("UA na seca", 1.2, "right"), ("UA no ano", 1.1, "right")],
-                [[a["nome"], a["forr_nome"], nf(a["ha"], 2), nf(a["t_ha"]), nf(a["ua_se"], 1), nf(a["ua"], 1)] for a in apoio],
+                [[a["nome"], a["forr_nome"], nf(a["ha"], 2), "técnico" if a.get("tec") else nf(a["t_ha"]), nf(a["ua_se"], 1), nf(a["ua"], 1)] for a in apoio],
                 ["Total", "", nf(t["apoio_ha"], 2), "", nf(t["apoio_se"], 1), nf(t["apoio"], 1)])
         d.note(f"Forragem cortada, ensilada ou dada no cocho na seca ({nf(seca)} dias), com 80% aproveitado. Capacidade total no ano: {nf(ua_year, 1)} UA.")
 
