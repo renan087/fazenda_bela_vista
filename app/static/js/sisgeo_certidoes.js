@@ -251,14 +251,22 @@
       },
       cnd_itr: () => {
         const d = tem();
+        const custoItr = Number(dados.itr_cost || 1);
+        const saldoItr = Number(dados.credits_balance || 0);
+        const daquiItr = !!dados.itr_configured;
+        const cartI = (v, i, t, dd, p) => `<button type="button" class="ct-ec${st.via === v ? ' is-on' : ''}" aria-pressed="${st.via === v}" data-ct-via="${v}"${st.carr ? ' disabled' : ''}>${ic(i, 22, 1.7)}<b>${t}</b><small>${dd}</small><span>${p}</span></button>`;
+        const siteItr = passos('da Receita Federal', cibCod ? `O número do imóvel na Receita (CIB) já vai copiado.${largo() ? ' Ele também fica numa janelinha ao lado do site.' : ''}` : 'Com o número do ITR (CIB) preenchido no cadastro do imóvel, ele já vai copiado.');
+        const corpoItr = () => (daquiItr ? `<div class="ct-es">${cartI('s', 'fora', 'Emitir pelo site', 'Você emite e guarda o PDF aqui', 'Grátis')}${cartI('a', 'raio', 'Emitir por aqui', 'O SiSGeo busca a certidão para você', `${custoItr} ${custoItr === 1 ? 'crédito' : 'créditos'}`)}</div>` : '')
+          + (st.via === 's' || !daquiItr ? siteItr
+            : `<div class="ct-tr">${st.erro ? aviso(...st.erro) : num(cibCod).length !== 8 ? aviso('Falta o CIB do imóvel', 'Preencha o CIB (8 números) no cadastro do imóvel.') : saldoItr < custoItr ? aviso('Faltam créditos para emitir por aqui', 'Pelo site da Receita a emissão é gratuita.') : ''}<div class="ct-fa">${linha('CIB do imóvel', cibCod)}${linha('Seus créditos', String(saldoItr))}${saldoItr >= custoItr ? linha('Depois desta emissão', String(saldoItr - custoItr)) : ''}</div>${autoriza('O proprietário autorizou esta emissão')}</div>`);
         const velha = !!(d && vencido(d.year_ref));
         return {
           t: 'Certidão do ITR', d: `Imposto da terra de ${item.name}`,
           papel: ['Certidão', 'Imposto da terra (ITR)', campo('Imóvel', item.name) + campo('CIB / NIRF', cibCod) + campo('Município', item.location), vazio('Vale até', 70), d && campo('Vale até', d.year_ref || 'Veja no PDF'), velha],
           leg: d ? `<b>${velha ? 'Certidão vencida' : 'Guardada no cadastro'}</b>${d.year_ref ? `${velha ? 'Valeu' : 'Vale'} até ${esc(d.year_ref)}` : dia(d.uploaded_at)}` : 'Emissão gratuita no site da Receita Federal.',
           corpo: d ? certo(velha ? 'Certidão vencida' : 'Certidão guardada', velha ? 'Emita uma nova no site da Receita Federal.' : 'Confira no PDF o resultado e a validade.', bloco(linha('CIB / NIRF', cibCod, true) + linha('Código de controle', d.doc_number || 'Veja no PDF', !!d.doc_number) + linha('Vale até', d.year_ref || 'Veja no PDF') + linha('Guardada em', dia(d.uploaded_at))), velha)
-            : passos('da Receita Federal', cibCod ? `O número do imóvel na Receita (CIB) já vai copiado.${largo() ? ' Ele também fica numa janelinha ao lado do site.' : ''}` : 'Com o número do ITR (CIB) preenchido no cadastro do imóvel, ele já vai copiado.'),
-          pe: d ? denovo('Trocar o PDF') + baixar(`/sisgeo/imoveis/${item.id}/cnd-itr/pdf`, 'Baixar PDF') : fechar,
+            : corpoItr(),
+          pe: d ? denovo(daquiItr ? 'Trocar / Emitir' : 'Trocar o PDF') + baixar(`/sisgeo/imoveis/${item.id}/cnd-itr/pdf`, 'Baixar PDF') : fechar + (daquiItr && st.via === 'a' ? acao('Emitir certidão', st.carr || !st.aut || num(cibCod).length !== 8 || saldoItr < custoItr) : ''),
         };
       },
       caf: () => {
@@ -391,6 +399,7 @@
       if (e.status === 402) return st.k === 'caf' ? ['Faltam créditos para consultar por aqui', 'Pelo site do MDA a consulta é gratuita.'] : ['Faltam créditos para emitir por aqui', 'Pelo site do IBAMA a emissão é gratuita.'];
       if (e.status === 422) return [`Confira o ${docNome} do cliente`, 'O número cadastrado não foi aceito na consulta.'];
       if (e.status === 429) return /limite mensal/i.test(e.message) ? ['Limite de consultas do mês', 'A contagem recomeça no dia 1º.'] : ['Muitas consultas seguidas', 'Espere alguns minutos e tente de novo.'];
+      if (st.k === 'cnd_itr') return e.status === 422 ? ['Confira o CIB do imóvel', e.message || 'A Receita não aceitou o CIB.'] : e.status === 402 ? ['Faltam créditos para emitir por aqui', 'Pelo site da Receita a emissão é gratuita.'] : ['A Receita Federal não respondeu', `${e.status === 503 || /devolvido/i.test(e.message) ? 'Nenhum crédito foi usado. ' : ''}Tente de novo ou emita pelo site.`];
       if (st.k === 'ccir') return e.status === 422 ? ['Confira os dados do imóvel', e.message || 'O INCRA não aceitou os dados.'] : e.status === 402 ? ['Faltam créditos para emitir por aqui', 'Pelo site do INCRA a emissão é gratuita.'] : ['O INCRA não respondeu', `${e.status === 503 || /devolvido|estornado/i.test(e.message) ? 'Nenhum crédito foi usado. ' : ''}Tente de novo ou emita pelo site.`];
       if (st.k === 'caf') return ['O serviço do governo está fora do ar', 'Não é problema no cadastro. Tente de novo daqui a pouco.'];
       if (st.k === 'cne') return ['O IBAMA não respondeu', `${e.status === 503 || /estornado/i.test(e.message) ? 'Nenhum crédito foi usado. ' : ''}Tente de novo ou emita pelo site.`];
@@ -404,12 +413,15 @@
       pinta('[data-ct-x]');
       try {
         const id = String(item.id);
-        const d = await envia({ ccir: `/sisgeo/imoveis/${id}/ccir/emitir`, caf: '/sisgeo/caf/consultar', emb: '/sisgeo/ibama/triagem', cne: '/sisgeo/ibama/cne/emitir', cnd_cpf: '/sisgeo/cnd-cpf/emitir' }[k],
-          k === 'ccir' ? { consent: '1' }
+        const d = await envia({ cnd_itr: `/sisgeo/imoveis/${id}/cnd-itr/emitir`, ccir: `/sisgeo/imoveis/${id}/ccir/emitir`, caf: '/sisgeo/caf/consultar', emb: '/sisgeo/ibama/triagem', cne: '/sisgeo/ibama/cne/emitir', cnd_cpf: '/sisgeo/cnd-cpf/emitir' }[k],
+          k === 'ccir' || k === 'cnd_itr' ? { consent: '1' }
             : k === 'emb' ? { client_id: id }
             : k === 'cnd_cpf' ? { client_id: id, birthdate: st.nasc, consent: '1', ...(item.cnd_cpf ? { force: '1' } : {}) }
             : { client_id: id, consent: '1', ...((k === 'caf' ? item.caf : item.ibama_cne) ? { force: '1' } : {}) });
-        if (k === 'ccir') {
+        if (k === 'cnd_itr') {
+          if (d.cnd_itr_doc) item.cnd_itr_doc = d.cnd_itr_doc; else ctx.avisa('A Receita respondeu, mas não mandou o PDF. Tente de novo ou emita pelo site.', true);
+          if (typeof d.credits_balance === 'number') dados.credits_balance = d.credits_balance;
+        } else if (k === 'ccir') {
           const { ccir_doc: novo, credits_balance: sb, ...resto } = d;
           item.ccir_emissao = resto;
           if (novo) item.ccir_doc = novo;
@@ -630,6 +642,7 @@
         if (v) v.disabled = !st.aut
           || (st.k === 'cne' && Number(dados.credits_balance || 0) < Number(dados.ibama_cne_cost || 1))
           || (st.k === 'caf' && Number(dados.credits_balance || 0) < Number(dados.caf_cost || 1))
+          || (st.k === 'cnd_itr' && (num(item.itr_number).length !== 8 || Number(dados.credits_balance || 0) < Number(dados.itr_cost || 1)))
           || (st.k === 'ccir' && (!item.ccir_number || Number(dados.credits_balance || 0) < Number(dados.ccir_cost || 1)))
           || (st.k === 'cnd_cpf' && (!st.nasc || Number(dados.credits_balance || 0) < Number(dados.cnd_cpf_cost || 1)));
       } else if (e.target.matches('[data-ct-nasc]')) {

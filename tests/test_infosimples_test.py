@@ -47,8 +47,9 @@ def te(area_app, monkeypatch):  # noqa: F811
 def test_lists_every_enabled_certificate_with_what_is_missing(area_app, te):  # noqa: F811
     d = area_app.get(f"/sisgeo/clientes/{te['cid']}/teste-emissao").json()["data"]
     keys = [i["key"] for i in d["itens"]]
-    assert keys == ["caf", "cne", "cnd_cpf", "ccir:1"]
-    assert all(i["ligada"] and not i["falta"] for i in d["itens"]) and d["credits_balance"] == 10
+    assert keys == ["caf", "cne", "cnd_cpf", "ccir:1", "cnd_itr:1"]
+    assert all(i["ligada"] and not i["falta"] for i in d["itens"][:4]) and d["credits_balance"] == 10
+    assert "CIB" in d["itens"][4]["falta"]  # sem CIB no cadastro e com a chave do ITR desligada
     assert "52998224725" not in str(d)  # o CPF só aparece mascarado
 
 
@@ -65,7 +66,7 @@ def test_emits_keeps_pdf_apart_and_does_not_touch_the_dossier(area_app, te):  # 
     # nada foi para o dossiê
     assert area_app.get("/sisgeo/imoveis/1/ccir/pdf").status_code == 404
     page = area_app.get(f"/sisgeo/clientes/{te['cid']}/teste-emissao").json()["data"]
-    assert all(i["resultado"]["has_pdf"] for i in page["itens"])
+    assert all(i["resultado"]["has_pdf"] for i in page["itens"][:4])
 
 
 def test_needs_consent_and_refunds_when_not_billed(area_app, te):  # noqa: F811

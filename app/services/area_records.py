@@ -638,6 +638,10 @@ def reports_overview(db: Session, org_id: int | None) -> dict:
     data["caf_configured"] = caf_lookup.is_configured()
     data["caf_cost"] = caf_lookup.credit_cost()
     data["ccir_configured"] = ccir_lookup.is_configured()
+    from app.services import itr_lookup
+
+    data["itr_configured"] = itr_lookup.is_configured()
+    data["itr_cost"] = itr_lookup.credit_cost()
     data["ccir_cost"] = ccir_lookup.credit_cost()
     data["ibama_cne_configured"] = ibama_cne_lookup.is_cne_configured()
     data["ibama_cne_cost"] = ibama_cne_lookup.cne_credit_cost()

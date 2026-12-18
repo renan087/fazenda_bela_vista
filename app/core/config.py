@@ -194,6 +194,8 @@ class Settings(BaseSettings):
     infosimples_cnd_federal_credit_cost: int = 1
     infosimples_ccir_enabled: bool = False  # emissão do CCIR (SNCR) pelo SiSGeo; desativada até a homologação
     infosimples_ccir_credit_cost: int = 1
+    infosimples_itr_enabled: bool = False  # certidão do ITR (receita-federal/nirf) pelo SiSGeo; desativada até a homologação
+    infosimples_itr_credit_cost: int = 1
     supabase_url: str | None = None
     supabase_service_role_key: str | None = None
     # Token da Management API. Usado exclusivamente no backend ao executar backups.

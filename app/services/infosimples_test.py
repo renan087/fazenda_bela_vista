@@ -18,11 +18,11 @@ from app.core.config import get_settings
 from app.models.area_cession import AreaPropertyOwner
 from app.models.area_record import AreaProperty
 from app.models.infosimples_test import InfosimplesTestDoc
-from app.services import caf_lookup, ccir_lookup, cnd_federal_lookup, ibama_cne_lookup, sisgeo_credits
+from app.services import caf_lookup, ccir_lookup, cnd_federal_lookup, ibama_cne_lookup, itr_lookup, sisgeo_credits
 
 logger = logging.getLogger(__name__)
 
-NOMES = {"caf": "Agricultura familiar (CAF)", "cne": "Certidão do IBAMA", "cnd_cpf": "CND Federal (CPF)", "ccir": "CCIR"}
+NOMES = {"caf": "Agricultura familiar (CAF)", "cne": "Certidão do IBAMA", "cnd_cpf": "CND Federal (CPF)", "ccir": "CCIR", "cnd_itr": "Certidão do ITR"}
 
 
 class TestEmissionError(Exception):
@@ -82,6 +82,10 @@ def _plan(db: Session, scope: Any, client: Any, s: Any) -> list[dict[str, Any]]:
             falta = "Cadastre o CPF ou CNPJ do proprietário."
         out.append({"key": f"ccir:{p.id}", "kind": "ccir", "nome": f"CCIR · {p.name}", "alvo": codigo, "ligada": ccir_lookup.is_configured(s),
                     "custo": ccir_lookup.credit_cost(s), "falta": falta})
+        cib = itr_lookup.cib_of(p.itr_number)
+        out.append({"key": f"cnd_itr:{p.id}", "kind": "cnd_itr", "nome": f"Certidão do ITR · {p.name}", "alvo": f"CIB {cib}" if cib else "",
+                    "ligada": itr_lookup.is_configured(s), "custo": itr_lookup.credit_cost(s),
+                    "falta": "" if cib else "Informe o CIB do imóvel (8 números) no cadastro do imóvel."})
     return out
 
 
@@ -131,6 +135,9 @@ def _request(db: Session, scope: Any, client: Any, key: str) -> tuple[str, dict[
     prop = get_property(db, scope, key.split(":", 1)[1])
     if prop is None:
         raise TestEmissionError("Imóvel não encontrado.", 404)
+    if key.startswith("cnd_itr:"):
+        f = itr_lookup.request_fields(prop)
+        return itr_lookup.INFOSIMPLES_ITR_URL, f, f"teste_itr_{f['cib']}.pdf"
     codigo = ccir_lookup.format_codigo(prop.ccir_number)
     city, uf = ccir_lookup.municipio_uf(prop.location or "")
     tit = ccir_lookup._titular(db, scope, prop)

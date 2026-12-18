@@ -27785,6 +27785,35 @@ async def area_records_property_ccir_pdf(
     )
 
 
+@router.post("/sisgeo/imoveis/{property_id}/cnd-itr/emitir")
+async def area_records_property_cnd_itr_emit(
+    property_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    consent: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Emite a certidão do ITR pelo SiSGeo (InfoSimples, pelo CIB), com créditos; o PDF vai para os documentos do imóvel."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import itr_lookup
+
+    try:
+        result = await run_in_threadpool(
+            itr_lookup.emit, db, _area_scope(user), property_id,
+            consent_confirmed=consent.strip().lower() in ("1", "true", "sim", "on"), requested_by=user.email or "",
+        )
+    except itr_lookup.ItrError as exc:
+        return JSONResponse({"ok": False, "message": exc.message}, status_code=exc.status_code)
+    except Exception:
+        logger.exception("Falha inesperada na certidão do ITR")
+        return JSONResponse({"ok": False, "message": "Não foi possível emitir a certidão do ITR agora. Tente de novo."}, status_code=502)
+    return JSONResponse({"ok": True, "data": result})
+
+
 @router.post("/sisgeo/imoveis/{property_id}/cnd-itr/upload")
 async def area_records_property_cnd_itr_upload(
     property_id: int,
