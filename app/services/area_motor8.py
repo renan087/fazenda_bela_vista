@@ -9,7 +9,7 @@ import httpx
 import numpy as np
 from PIL import Image
 
-from app.services import area_seasons
+from app.services import area_crop_grid, area_seasons
 
 ZOOM = 17
 N = 1 << ZOOM
@@ -67,7 +67,9 @@ class Fields:
         from app.services.area_esri_engine import _MB_ANNUAL
 
         self.period = area_seasons.read(left, top, step, w, h)
-        self.meta = dict(s2_year=area_seasons.year(), s2_cells=int(np.count_nonzero(self.period)),
+        self.crops = area_crop_grid.read(left, top, step, w, h, k)
+        self.meta = dict(crop_cells=int(np.count_nonzero(self.crops)) if self.crops is not None else 0,
+                         s2_year=area_seasons.year(), s2_cells=int(np.count_nonzero(self.period)),
                          detail_zoom=ZOOM, detail_requested=0, detail_tiles=0, reinforced=0)
         self.future = None
         if zoom >= ZOOM or not aux["chm_avail"][0]:

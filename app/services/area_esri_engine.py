@@ -258,6 +258,7 @@ def fetch_esri_mosaic(
         raise RuntimeError(f"Mosaico Esri incompleto ({ok_count}/{len(coords)} tiles, zoom {z}).")
 
     canvas = Image.new("RGB", (nx * 256, ny * 256), (120, 120, 110))
+    decoded = 0
     for (tx, ty), blob in zip(coords, raws):
         if blob is None:
             continue
@@ -266,6 +267,7 @@ def fetch_esri_mosaic(
             if tile_im.size != (256, 256):
                 tile_im = tile_im.resize((256, 256), Image.BILINEAR)
             canvas.paste(tile_im, ((tx - tx0) * 256, (ty - ty0) * 256))
+            decoded += 1
         except Exception:  # noqa: BLE001
             continue
 
@@ -294,6 +296,7 @@ def fetch_esri_mosaic(
         "rgb": rgb,
         "zoom": z,
         "tiles": len(coords),
+        "missing_tiles": len(coords) - decoded,
         "mx0": mx0,
         "my0": my0,
         "mx1": mx1,
@@ -1230,6 +1233,10 @@ def classify_esri_scene(
     if fields is not None and chm_avail:
         fields.refine(aux, final_prob, ins.reshape(fh, fw), 30 / factor, mb_ann, i_per)
 
+    if fields is not None and fields.crops is not None:
+        from app.services import area_crop_grid
+        fields.meta["crop_changes"] = area_crop_grid.reconcile(fields.crops, final_prob, ins, i_lav, i_per)
+
     area_irrigated_fields.refine_irrigated_fields(
         aux, final_prob, (fh, fw), ins.reshape(fh, fw), 30 / factor, _V7_INDEX
     )
@@ -1364,6 +1371,7 @@ def _check_esri(geometry, options, version):
         "esri_zoom": mosaic["zoom"],
         "esri_mpp": round(float(mosaic["mpp"]), 2),
         "esri_tiles": mosaic["tiles"],
+        "esri_missing_tiles": mosaic.get("missing_tiles", 0),
         "esri_elapsed_s": mosaic["elapsed_s"],
     }
     features, aux = extract_esri_features_10m(mosaic, left, top, fstep, fw, fh, canopy=canopy, worldcover=worldcover)

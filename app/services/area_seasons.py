@@ -91,8 +91,13 @@ def pack(bounds):
         return None
     key = _key(col, row, w, h, period)
     raw = grid.tobytes()
-    return dict(key=key, digest=hashlib.sha256(raw).hexdigest(),
-                data=base64.b64encode(zlib.compress(raw, 9)).decode())
+    from app.services import area_crop_grid
+    payload = dict(key=key, digest=hashlib.sha256(raw).hexdigest(),
+                   data=base64.b64encode(zlib.compress(raw, 9)).decode())
+    crops = area_crop_grid.pack(col, row, w, h)
+    if crops is not None:
+        payload["crops"] = crops
+    return payload
 
 
 def read(left, top, step, w, h):
