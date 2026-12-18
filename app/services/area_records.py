@@ -745,7 +745,7 @@ def save_property_ccir_pdf(
 
     read = read_document(pdf_bytes, "ccir")
     year_ref = read.year[:20]
-    final_num = (prop.ccir_number or read.number).strip()[:80]
+    final_num = (read.number or prop.ccir_number or "").strip()[:80]  # o código escrito no próprio PDF
     slug = re.sub(r"[^A-Za-z0-9_-]+", "", digits(final_num) or prop.name)[:40] or f"imovel_{prop.id}"
     clean_name = f"ccir_{slug}.pdf"[:160]
     from app.services.area_property_docs import record_version  # a versão anterior vai para o histórico

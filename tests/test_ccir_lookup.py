@@ -96,3 +96,19 @@ def test_ccir_code_format_and_paid_rule():
     assert ccir_lookup.format_codigo("123") == ""
     assert ccir_lookup.is_paid({"valor_total": "*** QUITADO ***"})
     assert not ccir_lookup.is_paid({"valor_total": "R$ 10,00", "normalizado_valor_total": 10})
+
+
+def test_ccir_paid_by_the_pdf_itself_and_wrong_property_is_not_saved(area_app, ccir, monkeypatch):  # noqa: F811
+    from types import SimpleNamespace
+
+    # o JSON veio sem "QUITADO", mas o certificado diz que a taxa foi paga
+    ccir["payload"] = _payload(False)
+    monkeypatch.setattr(ccir_lookup, "_pdf_text", lambda pdf: "CERTIFICADO DE CADASTRO DE IMÓVEL RURAL ... VALOR TOTAL *** QUITADO ***")
+    monkeypatch.setattr(ccir_lookup, "read_document", lambda pdf, kind: SimpleNamespace(number="950.123.456.789-0"))
+    d = _emit(area_app, ccir).json()["data"]
+    assert d["pago"] is True and d["ccir_doc"]
+
+    # o INCRA devolveu o certificado de outro imóvel: não troca o PDF guardado
+    monkeypatch.setattr(ccir_lookup, "read_document", lambda pdf, kind: SimpleNamespace(number="111.222.333.444-5"))
+    d2 = _emit(area_app, ccir).json()["data"]
+    assert d2["pago"] is False and not d2.get("ccir_doc")

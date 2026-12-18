@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session, undefer
 from app.core.config import get_settings
 from app.models.ccir_emission import CcirEmission
 from app.services import caf_lookup, sisgeo_credits
+from app.services.document_reader import read_document
 
 logger = logging.getLogger(__name__)
 
@@ -110,6 +111,34 @@ def _download(http: httpx.Client, url: Any) -> bytes | None:
     except Exception as exc:
         logger.warning("Não foi possível baixar o arquivo do CCIR: %s", type(exc).__name__)
         return None
+
+
+def _pdf_text(pdf: bytes) -> str:
+    try:
+        import pypdfium2
+
+        doc = pypdfium2.PdfDocument(pdf)
+        try:
+            return "\n".join(doc[i].get_textpage().get_text_range() for i in range(min(len(doc), 3)))
+        finally:
+            doc.close()
+    except Exception:
+        return ""
+
+
+def _ccir_from(http: httpx.Client, urls: list) -> tuple[bytes | None, str]:
+    """Entre os arquivos devolvidos, o que é o certificado do CCIR (tem "CERTIFICADO DE CADASTRO DE IMÓVEL RURAL")."""
+    first: tuple[bytes | None, str] = (None, "")
+    for url in urls:
+        pdf = _download(http, url)
+        if not pdf:
+            continue
+        txt = _pdf_text(pdf)
+        if re.search(r"CERTIFICADO\s+DE\s+CADASTRO\s+DE\s+IM[OÓ]VEL\s+RURAL", txt.upper()):
+            return pdf, txt
+        if first[0] is None:
+            first = (pdf, txt)
+    return first
 
 
 def _error(code: int, message: str) -> CcirError:
@@ -249,8 +278,10 @@ def emit(
                     refund(f"código {code} não cobrado")
                 raise _error(code, str(body.get("code_message") or ""))
             first = body["data"][0] if isinstance(body.get("data"), list) and body["data"] and isinstance(body["data"][0], dict) else {}
-            receipts = body.get("site_receipts") or ([first.get("site_receipt")] if first.get("site_receipt") else [])
-            ccir_pdf = _download(http, receipts[0]) if receipts else None
+            receipts = list(body.get("site_receipts") or [])
+            if first.get("site_receipt") and first.get("site_receipt") not in receipts:
+                receipts.append(first.get("site_receipt"))
+            ccir_pdf, ccir_txt = _ccir_from(http, receipts[:4])
             boleto = _download(http, first.get("boleto_pdf")) if first.get("boleto_pdf") else None
         except CcirError:
             raise
@@ -264,7 +295,11 @@ def emit(
 
         ctrl = first.get("dados_controle") or {}
         taxa = first.get("taxa_servicos_cadastrais") or {}
-        pago = is_paid(taxa)
+        # O próprio certificado diz se a taxa foi paga ("*** QUITADO ***"); o JSON da consulta pode vir sem esse campo.
+        pago = is_paid(taxa) or "QUITADO" in ccir_txt.upper()
+        lido = re.sub(r"\D", "", (read_document(ccir_pdf, "ccir").number if ccir_pdf else "") or "")
+        if ccir_pdf and lido and lido != re.sub(r"\D", "", codigo):
+            ccir_pdf, pago = None, False  # o INCRA devolveu o certificado de outro imóvel: não guarda
         now = datetime.now(timezone.utc).replace(tzinfo=None)
         row = _row(db, org, prop.id)
         if row is None:
