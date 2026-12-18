@@ -132,7 +132,7 @@ def emission_dict(row: CcirEmission | None, *, balance: int | None = None, doc: 
     if row is None:
         return None
     out = {
-        "pago": bool(row.pago), "numero_ccir": row.numero_ccir, "situacao_ccir": row.situacao_ccir, "valor_total": row.valor_total,
+        "codigo_imovel": row.codigo_imovel, "pago": bool(row.pago), "numero_ccir": row.numero_ccir, "situacao_ccir": row.situacao_ccir, "valor_total": row.valor_total,
         "valor_total_num": row.valor_total_num, "vencimento": row.vencimento, "has_boleto": bool(row.has_boleto), "has_ccir": bool(row.has_ccir),
         "consulted_at": row.consulted_at.strftime("%d/%m/%Y %H:%M") if row.consulted_at else "", "credits_charged": int(row.credits_charged or 0),
     }

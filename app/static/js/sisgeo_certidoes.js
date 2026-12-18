@@ -66,13 +66,19 @@
   const vistos = {}; // consulta de embargos desta visita, por cliente
   const plural = (n) => `${n} ${n === 1 ? 'embargo' : 'embargos'}`;
 
+  // Emissão do CCIR só vale para o código do imóvel que está no cadastro agora (trocado o código, a antiga sai de cena).
+  const emCcir = (item) => {
+    const e = item.ccir_emissao;
+    return e && num(e.codigo_imovel) === num(item.ccir_number) ? e : null;
+  };
+
   // Linha da ficha: { texto, selo, cor, parada }
   const resumo = (k, item, dados) => {
     const doc = num(item.document);
     if (k === 'ccir') {
       const d = item.ccir_doc;
       if (d) return { texto: `PDF guardado em ${dia(d.uploaded_at)}`, selo: d.year_ref || 'Guardado', cor: 'is-ok' };
-      const em = item.ccir_emissao;
+      const em = emCcir(item);
       if (em && !em.pago) return { texto: em.vencimento ? `Boleto vence em ${em.vencimento}` : 'Pague o boleto e emita de novo', selo: 'Taxa em aberto', cor: 'is-warn' };
       return { texto: 'Ainda não guardado' };
     }
@@ -184,7 +190,7 @@
         const custo = Number(dados.ccir_cost || 1);
         const saldo = Number(dados.credits_balance || 0);
         const daqui = !!dados.ccir_configured;
-        const em = item.ccir_emissao;
+        const em = emCcir(item);
         const aberta = !d && !st.refaz && em && !em.pago ? em : null; // taxa do INCRA em aberto: mostra o boleto
         const cart = (v, i, t, dd, p) => `<button type="button" class="ct-ec${st.via === v ? ' is-on' : ''}" aria-pressed="${st.via === v}" data-ct-via="${v}"${st.carr ? ' disabled' : ''}>${ic(i, 22, 1.7)}<b>${t}</b><small>${dd}</small><span>${p}</span></button>`;
         const cred = (n) => `${n} ${n === 1 ? 'crédito' : 'créditos'}`;
@@ -192,14 +198,14 @@
         const site = passos('do INCRA', ccirCod ? `O código do imóvel já vai copiado.${largo() ? ' Os outros dados ficam numa janelinha ao lado do site.' : ''}` : 'Com o CCIR preenchido no cadastro do imóvel, o código já vai copiado.');
         const corpo = () => (daqui ? `<div class="ct-es">${cart('s', 'fora', 'Emitir pelo site', 'Você emite e guarda o PDF aqui', 'Grátis')}${cart('a', 'raio', 'Emitir por aqui', 'O SiSGeo busca o CCIR para você', cred(custo))}</div>` : '')
           + (st.via === 's' || !daqui ? site
-            : `<div class="ct-tr">${st.erro ? aviso(...st.erro) : falta ? aviso('Falta o código do imóvel', falta) : saldo < custo ? aviso('Faltam créditos para emitir por aqui', 'Pelo site do INCRA a emissão é gratuita.') : ''}<p class="ct-ex">Se a taxa do INCRA estiver em aberto, trazemos o boleto para pagar.</p><div class="ct-fa">${linha('Seus créditos', String(saldo))}${saldo >= custo ? linha('Depois desta emissão', String(saldo - custo)) : ''}</div>${autoriza('O proprietário autorizou esta emissão')}</div>`);
+            : `<div class="ct-tr">${st.erro ? aviso(...st.erro) : falta ? aviso('Falta o código do imóvel', falta) : saldo < custo ? aviso('Faltam créditos para emitir por aqui', 'Pelo site do INCRA a emissão é gratuita.') : ''}<p class="ct-ex">Se a taxa do INCRA estiver em aberto, trazemos o boleto para pagar.</p><div class="ct-fa">${linha('Código do imóvel', ccirCod)}${linha('Seus créditos', String(saldo))}${saldo >= custo ? linha('Depois desta emissão', String(saldo - custo)) : ''}</div>${autoriza('O proprietário autorizou esta emissão')}</div>`);
         if (aberta) {
           return {
             t: 'Certificado do INCRA', d: `CCIR do imóvel ${item.name}`,
             papel: ['CCIR', 'Cadastro do imóvel rural', campo('Imóvel', item.name) + campo('Código do imóvel', ccirCod), vazio('Ano', 54), campo('Taxa', 'Em aberto'), true],
             leg: `<b>Taxa em aberto</b>${aberta.vencimento ? `Vence em ${esc(aberta.vencimento)}` : `Consultado em ${dia(aberta.consulted_at)}`}`,
             corpo: certo('Taxa do INCRA em aberto', 'O CCIR só sai depois de pagar a taxa. Pague o boleto e emita de novo.',
-              bloco(linha('Valor a pagar', aberta.valor_total) + linha('Vence em', aberta.vencimento) + linha('Número do CCIR', aberta.numero_ccir, !!aberta.numero_ccir) + linha('Consultado em', dia(aberta.consulted_at))), true)
+              bloco(linha('Código do imóvel', aberta.codigo_imovel, true) + linha('Valor a pagar', aberta.valor_total) + linha('Vence em', aberta.vencimento) + linha('Número do CCIR', aberta.numero_ccir, !!aberta.numero_ccir) + linha('Consultado em', dia(aberta.consulted_at))), true)
               + (aberta.has_boleto ? '' : '<div class="ct-tr"><p class="ct-ex">O INCRA não mandou o boleto desta vez. Emita pelo site do INCRA para pagar.</p></div>'),
             pe: denovo('Já paguei, emitir de novo') + (aberta.has_boleto ? baixar(`/sisgeo/imoveis/${item.id}/ccir/boleto`, 'Baixar boleto') : fechar),
           };
