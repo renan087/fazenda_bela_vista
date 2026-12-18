@@ -71,7 +71,10 @@
     const doc = num(item.document);
     if (k === 'ccir') {
       const d = item.ccir_doc;
-      return d ? { texto: `PDF guardado em ${dia(d.uploaded_at)}`, selo: d.year_ref || 'Guardado', cor: 'is-ok' } : { texto: 'Ainda não guardado' };
+      if (d) return { texto: `PDF guardado em ${dia(d.uploaded_at)}`, selo: d.year_ref || 'Guardado', cor: 'is-ok' };
+      const em = item.ccir_emissao;
+      if (em && !em.pago) return { texto: em.vencimento ? `Boleto vence em ${em.vencimento}` : 'Pague o boleto e emita de novo', selo: 'Taxa em aberto', cor: 'is-warn' };
+      return { texto: 'Ainda não guardado' };
     }
     if (k === 'cnd_itr') {
       const d = item.cnd_itr_doc;
@@ -171,20 +174,43 @@
 
     const passos = (site, txt, curto) => `<div class="ct-tr is-passos"><div class="ct-ps"><i>1</i><div><h3>${curto || `Emita no site ${site}`}</h3><p>${esc(txt)}</p><button type="button" class="ct-b is-p" data-ct-site>${ic('fora', 16)}Abrir o site ${site}</button></div></div>
       <div class="ct-ps"><i>2</i><div><h3>${curto ? 'Guarde o PDF' : 'Guarde o PDF aqui'}</h3><button type="button" class="ct-dz" data-ct-escolhe${st.guarda ? ' disabled' : ''}>${st.guarda ? `<span class="ct-gira is-v" aria-hidden="true"></span><span><b>${esc(st.guarda)}</b><small>Guardando…</small></span>` : curto ? `${ic('sobe', 22)}<span>Escolher${largo() ? ' ou arrastar' : ''} o PDF</span>` : `${ic('sobe', 22)}<span>Escolher o PDF<small class="ct-so1">ou arraste o arquivo para cá</small><small class="ct-so2">Fica junto do cadastro</small></span>`}</button>${st.erroArq ? `<div class="ct-ea" role="alert">${ic('alerta', 17)}<span>${esc(st.erroArq)}</span></div>` : ''}</div></div></div>`;
-    const autoriza = () => `<label class="ct-ck"><span>O cliente autorizou esta consulta</span><input type="checkbox" role="switch" data-ct-aut${st.aut ? ' checked' : ''}${st.carr ? ' disabled' : ''}></label>`;
+    const autoriza = (t = 'O cliente autorizou esta consulta') => `<label class="ct-ck"><span>${t}</span><input type="checkbox" role="switch" data-ct-aut${st.aut ? ' checked' : ''}${st.carr ? ' disabled' : ''}></label>`;
     const acao = (t, trava) => `<button type="button" class="ct-b is-p" data-ct-vai${trava ? ' disabled' : ''}>${st.carr ? '<span class="ct-gira" aria-hidden="true"></span>Consultando…' : t}</button>`;
     const denovo = (t) => `<button type="button" class="ct-b" data-ct-refaz>${t}</button>`;
 
     const TELA = {
       ccir: () => {
         const d = tem();
+        const custo = Number(dados.ccir_cost || 1);
+        const saldo = Number(dados.credits_balance || 0);
+        const daqui = !!dados.ccir_configured;
+        const em = item.ccir_emissao;
+        const aberta = !d && !st.refaz && em && !em.pago ? em : null; // taxa do INCRA em aberto: mostra o boleto
+        const cart = (v, i, t, dd, p) => `<button type="button" class="ct-ec${st.via === v ? ' is-on' : ''}" aria-pressed="${st.via === v}" data-ct-via="${v}"${st.carr ? ' disabled' : ''}>${ic(i, 22, 1.7)}<b>${t}</b><small>${dd}</small><span>${p}</span></button>`;
+        const cred = (n) => `${n} ${n === 1 ? 'crédito' : 'créditos'}`;
+        const falta = !ccirCod ? 'Preencha o código do imóvel no INCRA no cadastro do imóvel.' : '';
+        const site = passos('do INCRA', ccirCod ? `O código do imóvel já vai copiado.${largo() ? ' Os outros dados ficam numa janelinha ao lado do site.' : ''}` : 'Com o CCIR preenchido no cadastro do imóvel, o código já vai copiado.');
+        const corpo = () => (daqui ? `<div class="ct-es">${cart('s', 'fora', 'Emitir pelo site', 'Você emite e guarda o PDF aqui', 'Grátis')}${cart('a', 'raio', 'Emitir por aqui', 'O SiSGeo busca o CCIR para você', cred(custo))}</div>` : '')
+          + (st.via === 's' || !daqui ? site
+            : `<div class="ct-tr">${st.erro ? aviso(...st.erro) : falta ? aviso('Falta o código do imóvel', falta) : saldo < custo ? aviso('Faltam créditos para emitir por aqui', 'Pelo site do INCRA a emissão é gratuita.') : ''}<p class="ct-ex">Se a taxa do INCRA estiver em aberto, trazemos o boleto para pagar.</p><div class="ct-fa">${linha('Seus créditos', String(saldo))}${saldo >= custo ? linha('Depois desta emissão', String(saldo - custo)) : ''}</div>${autoriza('O proprietário autorizou esta emissão')}</div>`);
+        if (aberta) {
+          return {
+            t: 'Certificado do INCRA', d: `CCIR do imóvel ${item.name}`,
+            papel: ['CCIR', 'Cadastro do imóvel rural', campo('Imóvel', item.name) + campo('Código do imóvel', ccirCod), vazio('Ano', 54), campo('Taxa', 'Em aberto'), true],
+            leg: `<b>Taxa em aberto</b>${aberta.vencimento ? `Vence em ${esc(aberta.vencimento)}` : `Consultado em ${dia(aberta.consulted_at)}`}`,
+            corpo: certo('Taxa do INCRA em aberto', 'O CCIR só sai depois de pagar a taxa. Pague o boleto e emita de novo.',
+              bloco(linha('Valor a pagar', aberta.valor_total) + linha('Vence em', aberta.vencimento) + linha('Número do CCIR', aberta.numero_ccir, !!aberta.numero_ccir) + linha('Consultado em', dia(aberta.consulted_at))), true)
+              + (aberta.has_boleto ? '' : '<div class="ct-tr"><p class="ct-ex">O INCRA não mandou o boleto desta vez. Emita pelo site do INCRA para pagar.</p></div>'),
+            pe: denovo('Já paguei, emitir de novo') + (aberta.has_boleto ? baixar(`/sisgeo/imoveis/${item.id}/ccir/boleto`, 'Baixar boleto') : fechar),
+          };
+        }
         return {
           t: 'Certificado do INCRA', d: `CCIR do imóvel ${item.name}`,
           papel: ['CCIR', 'Cadastro do imóvel rural', campo('Imóvel', item.name) + campo('Código do imóvel', ccirCod) + campo('Área', item.has_geometry ? item.area_label : ''), vazio('Ano', 54), d && campo('Ano', d.year_ref || 'Veja no PDF')],
-          leg: d ? `<b>Guardado no cadastro</b>${dia(d.uploaded_at)}` : 'Emissão gratuita no site do INCRA.',
+          leg: d ? `<b>Guardado no cadastro</b>${dia(d.uploaded_at)}` : daqui ? 'Emissão no site do INCRA ou por aqui.' : 'Emissão gratuita no site do INCRA.',
           corpo: d ? certo('CCIR guardado', 'O certificado está junto do cadastro do imóvel.', bloco(linha('Código do imóvel', ccirCod || d.doc_number, true) + linha('Ano', d.year_ref) + linha('Guardado em', dia(d.uploaded_at))))
-            : passos('do INCRA', ccirCod ? `O código do imóvel já vai copiado.${largo() ? ' Os outros dados ficam numa janelinha ao lado do site.' : ''}` : 'Com o CCIR preenchido no cadastro do imóvel, o código já vai copiado.'),
-          pe: d ? denovo('Trocar o PDF') + baixar(`/sisgeo/imoveis/${item.id}/ccir/pdf`, 'Baixar PDF') : fechar,
+            : corpo(),
+          pe: d ? denovo(daqui ? 'Trocar / Emitir' : 'Trocar o PDF') + baixar(`/sisgeo/imoveis/${item.id}/ccir/pdf`, 'Baixar PDF') : fechar + (daqui && st.via === 'a' ? acao('Emitir CCIR', st.carr || !st.aut || !ccirCod || saldo < custo) : ''),
         };
       },
       cnd_itr: () => {
@@ -327,6 +353,7 @@
       if (e.status === 402) return ['Faltam créditos para emitir por aqui', 'Pelo site do IBAMA a emissão é gratuita.'];
       if (e.status === 422) return [`Confira o ${docNome} do cliente`, 'O número cadastrado não foi aceito na consulta.'];
       if (e.status === 429) return /limite mensal/i.test(e.message) ? ['Limite de consultas do mês', 'A contagem recomeça no dia 1º.'] : ['Muitas consultas seguidas', 'Espere alguns minutos e tente de novo.'];
+      if (st.k === 'ccir') return e.status === 422 ? ['Confira os dados do imóvel', e.message || 'O INCRA não aceitou os dados.'] : e.status === 402 ? ['Faltam créditos para emitir por aqui', 'Pelo site do INCRA a emissão é gratuita.'] : ['O INCRA não respondeu', `${e.status === 503 || /devolvido|estornado/i.test(e.message) ? 'Nenhum crédito foi usado. ' : ''}Tente de novo ou emita pelo site.`];
       if (st.k === 'caf') return ['O serviço do governo está fora do ar', 'Não é problema no cadastro. Tente de novo daqui a pouco.'];
       if (st.k === 'cne') return ['O IBAMA não respondeu', `${e.status === 503 || /estornado/i.test(e.message) ? 'Nenhum crédito foi usado. ' : ''}Tente de novo ou emita pelo site.`];
       if (st.k === 'cnd_cpf') return ['A Receita Federal não respondeu', `${e.status === 503 || /estornado/i.test(e.message) ? 'Nenhum crédito foi usado. ' : ''}Tente de novo ou emita pelo site.`];
@@ -339,11 +366,18 @@
       pinta('[data-ct-x]');
       try {
         const id = String(item.id);
-        const d = await envia({ caf: '/sisgeo/caf/consultar', emb: '/sisgeo/ibama/triagem', cne: '/sisgeo/ibama/cne/emitir', cnd_cpf: '/sisgeo/cnd-cpf/emitir' }[k],
-          k === 'emb' ? { client_id: id }
+        const d = await envia({ ccir: `/sisgeo/imoveis/${id}/ccir/emitir`, caf: '/sisgeo/caf/consultar', emb: '/sisgeo/ibama/triagem', cne: '/sisgeo/ibama/cne/emitir', cnd_cpf: '/sisgeo/cnd-cpf/emitir' }[k],
+          k === 'ccir' ? { consent: '1' }
+            : k === 'emb' ? { client_id: id }
             : k === 'cnd_cpf' ? { client_id: id, birthdate: st.nasc, consent: '1', ...(item.cnd_cpf ? { force: '1' } : {}) }
             : { client_id: id, consent: '1', ...((k === 'caf' ? item.caf : item.ibama_cne) ? { force: '1' } : {}) });
-        if (k === 'caf') item.caf = d;
+        if (k === 'ccir') {
+          const { ccir_doc: novo, credits_balance: sb, ...resto } = d;
+          item.ccir_emissao = resto;
+          if (novo) item.ccir_doc = novo;
+          if (typeof sb === 'number') dados.credits_balance = sb;
+          if (!novo && resto.pago) ctx.avisa('O INCRA não mandou o PDF desta vez. Tente de novo ou emita pelo site.', true);
+        } else if (k === 'caf') item.caf = d;
         else if (k === 'emb') vistos[item.id] = d;
         else if (k === 'cnd_cpf') { item.cnd_cpf = d; if (typeof d.credits_balance === 'number') dados.credits_balance = d.credits_balance; }
         else { item.ibama_cne = d; if (typeof d.credits_balance === 'number') dados.credits_balance = d.credits_balance; }
@@ -557,6 +591,7 @@
         const v = $('[data-ct-vai]');
         if (v) v.disabled = !st.aut
           || (st.k === 'cne' && Number(dados.credits_balance || 0) < Number(dados.ibama_cne_cost || 1))
+          || (st.k === 'ccir' && (!item.ccir_number || Number(dados.credits_balance || 0) < Number(dados.ccir_cost || 1)))
           || (st.k === 'cnd_cpf' && (!st.nasc || Number(dados.credits_balance || 0) < Number(dados.cnd_cpf_cost || 1)));
       } else if (e.target.matches('[data-ct-nasc]')) {
         st.nasc = e.target.value || '';

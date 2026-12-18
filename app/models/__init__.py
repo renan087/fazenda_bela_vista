@@ -35,6 +35,7 @@ from app.models.area_record import AreaClient, AreaClientDocument, AreaGleba, Ar
 from app.models.caf_consultation import CafConsultation, CafConsultationLog
 from app.models.cnd_federal import CndFederalConsultation
 from app.models.ibama_cne import IbamaCneConsultation
+from app.models.ccir_emission import CcirEmission
 from app.models.sisgeo_credits import SisgeoCreditLedger, SisgeoCreditWallet
 from app.models.sisgeo_analysis import SisgeoAnalysisPart
 from app.models.sisgeo_job import SisgeoJob
@@ -129,6 +130,7 @@ __all__ = [
     "CafConsultation",
     "CafConsultationLog",
     "IbamaCneConsultation",
+    "CcirEmission",
     "SisgeoCreditWallet",
     "SisgeoCreditLedger",
     "AccountDeletionRequest",

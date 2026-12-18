@@ -624,13 +624,20 @@ def reports_overview(db: Session, org_id: int | None) -> dict:
             item["ibama_cne"] = cne_map[doc]
     props_list = data.get("properties") or []
     docs_map = get_property_docs_map(db, _org(org_id), [p["id"] for p in props_list])
+    from app.services import ccir_lookup
+
+    ccir_map = ccir_lookup.emissions_map(db, _org(org_id), [p["id"] for p in props_list])
     for prop_item in props_list:
         p_docs = docs_map.get(prop_item["id"], {})
         if p_docs.get("ccir"):
             prop_item["ccir_doc"] = p_docs["ccir"]
+        if prop_item["id"] in ccir_map:
+            prop_item["ccir_emissao"] = ccir_map[prop_item["id"]]
         if p_docs.get("cnd_itr"):
             prop_item["cnd_itr_doc"] = p_docs["cnd_itr"]
     data["caf_configured"] = caf_lookup.is_configured()
+    data["ccir_configured"] = ccir_lookup.is_configured()
+    data["ccir_cost"] = ccir_lookup.credit_cost()
     data["ibama_cne_configured"] = ibama_cne_lookup.is_cne_configured()
     data["ibama_cne_cost"] = ibama_cne_lookup.cne_credit_cost()
     data["cnd_cpf_configured"] = cnd_federal_lookup.is_cnd_configured()

@@ -27605,6 +27605,50 @@ async def area_records_ibama_cne_upload(
     return JSONResponse({"ok": True, "data": result})
 
 
+@router.post("/sisgeo/imoveis/{property_id}/ccir/emitir")
+async def area_records_property_ccir_emit(
+    property_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    consent: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Emite o CCIR pelo SiSGeo (Infosimples), com créditos. Taxa paga: PDF nos documentos; em aberto: boleto para pagar."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import ccir_lookup
+
+    try:
+        result = await run_in_threadpool(
+            ccir_lookup.emit, db, _area_scope(user), property_id,
+            consent_confirmed=consent.strip().lower() in ("1", "true", "sim", "on"), requested_by=user.email or "",
+        )
+    except ccir_lookup.CcirError as exc:
+        return JSONResponse({"ok": False, "message": exc.message, "code": exc.code, "retryable": exc.retryable}, status_code=exc.status_code)
+    except Exception:
+        logger.exception("Falha inesperada na emissão do CCIR")
+        return JSONResponse({"ok": False, "message": "Não foi possível emitir o CCIR agora. Tente de novo."}, status_code=502)
+    return JSONResponse({"ok": True, "data": result})
+
+
+@router.get("/sisgeo/imoveis/{property_id}/ccir/boleto")
+async def area_records_property_ccir_boleto(property_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """Boleto da taxa do CCIR guardado na última emissão (taxa em aberto)."""
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import ccir_lookup
+
+    found = ccir_lookup.boleto_pdf(db, _area_scope(user), property_id)
+    if found is None:
+        return JSONResponse({"ok": False, "message": "Não há boleto do CCIR guardado para este imóvel."}, status_code=404)
+    content, name = found
+    return Response(content=content, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 @router.post("/sisgeo/imoveis/{property_id}/ccir/upload")
 async def area_records_property_ccir_upload(
     property_id: int,
