@@ -26297,6 +26297,7 @@ def _sisgeo_limits(db: Session, user: User) -> dict[str, int]:
 
 _SISGEO_WEB_ENGINE = threading.BoundedSemaphore(1)  # motor reserva no servidor Web: um por vez, para não travar o sistema
 _SISGEO_REPORT_SLOT = threading.BoundedSemaphore(1)  # laudo em PDF: um por vez, porque cada um passa de 200 MB de memória
+_SISGEO_REPORT_MAX_BYTES = 40 * 1024 * 1024  # dados do laudo (com as imagens do mapa) aceitos num pedido
 _SISGEO_REPORT_WAIT = 40.0  # segundos que um pedido de laudo espera a vez antes de avisar o usuário
 
 
@@ -26889,11 +26890,24 @@ def area_analysis_kml(
 @router.post("/sisgeo/laudo")
 async def area_analysis_report(
     request: Request,
-    csrf_token: str = Form(...),
-    dados: str = Form(...),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
+    # Lido à mão: os dados levam as imagens do mapa e passam do limite padrão de 1 MB por campo do Starlette,
+    # que devolvia um 400 sem mensagem ("Não consegui gerar o laudo agora").
+    too_large = "A análise ficou grande demais para o laudo. Diminua a área ou desligue algumas camadas e tente de novo."
+    if (_int_or_none(request.headers.get("content-length")) or 0) > _SISGEO_REPORT_MAX_BYTES:
+        return JSONResponse({"ok": False, "message": too_large}, status_code=413)
+    try:
+        async with request.form(max_files=0, max_fields=4, max_part_size=_SISGEO_REPORT_MAX_BYTES) as form:
+            csrf_token, dados = str(form.get("csrf_token") or ""), str(form.get("dados") or "")
+    except Exception:
+        return JSONResponse({"ok": False, "message": too_large}, status_code=413)
+    return await _area_report_run(request, csrf_token, dados, db, user)
+
+
+async def _area_report_run(request: Request, csrf_token: str, dados: str, db: Session, user: User) -> Response:
+    """Confere, espera a vez e gera o laudo com os dados já lidos do formulário."""
     validate_csrf(request, csrf_token)
     denied = _area_analysis_denied(user)
     if denied:

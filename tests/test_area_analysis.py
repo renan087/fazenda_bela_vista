@@ -663,6 +663,16 @@ def test_report_route_numbers_reports_and_public_page_verifies(area_app, monkeyp
     assert area_app.get("/laudo/XXXX-0000").status_code == 404
 
 
+def test_report_route_accepts_big_multipart_payload_like_the_browser(area_app, monkeypatch):
+    """O navegador manda FormData (multipart) com as imagens do mapa: o campo passa fácil de 1 MB, limite padrão do Starlette."""
+    monkeypatch.setattr(ar, "esri_fetcher", lambda z, tiles: {})
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    payload = _laudo_payload()
+    payload["uso"]["revisao_source"] = "x" * 1_500_000  # imagens grandes de uma área maior
+    res = area_app.post("/sisgeo/laudo", files={"csrf_token": (None, csrf), "dados": (None, json.dumps(payload))})
+    assert res.status_code == 200 and res.content.startswith(b"%PDF")
+
+
 # --------------------------------------------------------------------------- restrições ambientais
 
 from app.services import area_restrictions as rs  # noqa: E402
@@ -1538,7 +1548,7 @@ def test_reports_are_built_one_at_a_time(monkeypatch):
     monkeypatch.setattr(routes, "_area_report_response", fake_build)
 
     async def three():
-        return await asyncio.gather(*(routes.area_analysis_report(None, "x", json.dumps({**_laudo_payload(), "n": n}), None, None) for n in range(3)))
+        return await asyncio.gather(*(routes._area_report_run(None, "x", json.dumps({**_laudo_payload(), "n": n}), None, None) for n in range(3)))
 
     assert asyncio.run(three()) == [0, 1, 2]
     assert peak == 1 and sorted(done) == [0, 1, 2]
