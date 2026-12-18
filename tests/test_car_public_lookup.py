@@ -18,6 +18,9 @@ def test_normalizes_and_validates_car_number():
 
 def test_returns_public_geometry_and_metadata(monkeypatch):
     class Response:
+        status_code = 200
+        text = ""
+
         def raise_for_status(self):
             return None
 
@@ -66,6 +69,9 @@ def test_returns_public_geometry_and_metadata(monkeypatch):
 
 def test_rejects_multipart_geometry_that_editor_cannot_preserve(monkeypatch):
     class Response:
+        status_code = 200
+        text = ""
+
         def raise_for_status(self):
             return None
 
@@ -291,3 +297,41 @@ def test_reads_the_zip_downloaded_from_the_car_portal():
     assert car_public_lookup.read_car_zip(b"nao e zip") is None
     from app.services import area_analysis
     assert area_analysis.parse_upload("car.zip", portal_car_zip())["type"] in ("Polygon", "MultiPolygon")
+
+
+def test_server_lookup_retries_when_sicar_database_is_overloaded(monkeypatch):
+    replies = ["<ServiceExceptionReport>too many connections</ServiceExceptionReport>"] * 2 + ['{"features": []}']
+    calls = []
+
+    class Response:
+        status_code = 200
+
+        def __init__(self, text):
+            self.text = text
+
+        def json(self):
+            return json.loads(self.text)
+
+    class FlakyClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def get(self, *_args, **_kwargs):
+            calls.append(1)
+            return Response(replies[min(len(calls), len(replies)) - 1])
+
+    monkeypatch.setattr(car_public_lookup.httpx, "Client", FlakyClient)
+    monkeypatch.setattr(car_public_lookup.time, "sleep", lambda _s: None)
+    assert car_public_lookup._fetch_public_payload({"request": "GetFeature"}) == {"features": []} and len(calls) == 3
+
+    replies[:] = ["<ServiceExceptionReport>too many connections</ServiceExceptionReport>"]
+    calls.clear()
+    with pytest.raises(car_public_lookup.CarPublicLookupError, match="sobrecarregado"):
+        car_public_lookup._fetch_public_payload({"request": "GetFeature"})
+    assert len(calls) == 5

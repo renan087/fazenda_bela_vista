@@ -18,6 +18,7 @@ import logging
 import re
 import ssl
 import struct
+import time
 import unicodedata
 import zipfile
 from typing import Any
@@ -351,17 +352,30 @@ def _sicar_ssl_context() -> ssl.SSLContext:
     return context
 
 
-def _fetch_public_payload(params: dict[str, str]) -> dict[str, Any]:
-    """Busca o WFS. Espera curta: de fora do Brasil o SICAR não responde e o erro deve aparecer logo."""
+def _fetch_public_payload(params: dict[str, str], *, attempts: int = 5) -> dict[str, Any]:
+    """Busca o WFS. Espera curta: de fora do Brasil o SICAR não responde e o erro deve aparecer logo.
+
+    O banco do SICAR vive sobrecarregado ("too many connections"): metade das respostas chega na hora com
+    um erro em XML. Esse caso vale repetir; falta de resposta não."""
+    overloaded = False
     try:
         with httpx.Client(timeout=httpx.Timeout(10.0, connect=4.0), follow_redirects=True, verify=_sicar_ssl_context()) as client:
-            response = client.get(SICAR_WFS_URL, params=params)
-            response.raise_for_status()
-            payload = response.json()
-        if isinstance(payload, dict):
-            return payload
-    except (httpx.HTTPError, ValueError) as exc:
+            for attempt in range(attempts):
+                if attempt:
+                    time.sleep(0.25 + attempt * 0.15)
+                response = client.get(SICAR_WFS_URL, params=params)
+                try:
+                    payload = response.json() if response.status_code == 200 else None
+                except ValueError:
+                    payload = None
+                if isinstance(payload, dict):
+                    return payload
+                overloaded = True
+                logger.info("SICAR respondeu com erro (tentativa %s): %s", attempt + 1, response.text[:160].replace("\n", " "))
+    except httpx.HTTPError as exc:
         logger.info("Consulta CAR pelo servidor falhou: %s", exc)
+    if overloaded:
+        raise CarPublicLookupError("O sistema do CAR, do governo, está sobrecarregado agora. Tente de novo em alguns minutos.")
     raise CarPublicLookupError("O site do CAR não respondeu agora. Tente de novo em alguns minutos.")
 
 

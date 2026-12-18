@@ -232,11 +232,17 @@ window.SisgeoImovel = (() => {
     const cod = `${c.slice(0, 2)}-${c.slice(2, 9)}-${c.slice(9)}`;
     const q = new URLSearchParams({ service: 'WFS', version: '1.0.0', request: 'GetFeature', typeName: `sicar:sicar_imoveis_${c.slice(0, 2).toLowerCase()}`,
       CQL_FILTER: `cod_imovel='${cod}'`, outputFormat: 'application/json', maxFeatures: '2' });
+    // O banco do SICAR vive sobrecarregado ("too many connections"): metade das respostas vem com erro em
+    // menos de 0,1 s. Tenta de novo, por até 8 s; falha de rede (bloqueio) não adianta repetir.
     const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 8000);
     try {
-      const r = await fetch(`https://geoserver.car.gov.br/geoserver/sicar/wfs?${q}`, { signal: ctl.signal, credentials: 'omit' });
-      const txt = r.ok ? await r.text() : '';
-      return txt.trim().startsWith('{') ? txt : null;
+      for (let i = 0; i < 8; i += 1) {
+        if (i) await new Promise((ok) => setTimeout(ok, 250 + i * 150));
+        const r = await fetch(`https://geoserver.car.gov.br/geoserver/sicar/wfs?${q}`, { signal: ctl.signal, credentials: 'omit' });
+        const txt = await r.text();
+        if (r.ok && txt.trim().startsWith('{')) return txt;
+      }
+      return null;
     } catch { return null; } finally { clearTimeout(t); }
   };
   const buscaCar = async (csrf, numero) => envia('/sisgeo/perimetro', csrf, { mode: 'car', car: numero, car_dados: await carNoNavegador(numero) }).then((o) => o.data);
