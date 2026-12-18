@@ -1,15 +1,13 @@
 """Consulta de imóveis pelo número do CAR no serviço público do SICAR.
 
-Fluxo com duas fontes oficiais públicas (sem autenticação):
-1. Portal oficial novo (`https://consulta.car.gov.br/api`):
-   - `GET /totalizer/getDeatilsByIdentifier/{CAR}` -> metadados + `idOrigin`
-   - `GET /downloadBase/getShapeByIdOrigin/{idOrigin}` -> `.zip` contendo `Area_do_Imovel.zip` (`.shp` + `.dbf`)
-   Desde 12/2026 o download do shape exige captcha no portal e devolve 500 para o servidor.
-2. Fallback automático para o GeoServer WFS (`https://geoserver.car.gov.br/geoserver/sicar/wfs`),
-   hoje a fonte que de fato entrega o perímetro (TLS com cifra antiga: ver `_sicar_ssl_context`).
+- GeoServer WFS (`https://geoserver.car.gov.br/geoserver/sicar/wfs`): perímetro, município, área e situação.
+  Os servidores do CAR só respondem a acessos do Brasil; como o site fica fora, o navegador do usuário busca
+  e o servidor confere (`car_from_browser`). A consulta pelo servidor (`lookup_public_car`) fica de reserva,
+  com espera curta para o erro aparecer logo.
+- O portal `consulta.car.gov.br` passou a pedir captcha para baixar o mapa (com reserva legal e APP) e só
+  aceita chamadas do próprio site: a pessoa baixa o .zip e envia (`read_car_zip`).
 
-O serviço é público e pode ficar indisponível. Por isso este módulo nunca é fonte obrigatória:
-o usuário sempre confirma e pode ajustar o perímetro retornado antes de salvar a fazenda.
+O usuário sempre confere e pode ajustar o perímetro antes de salvar.
 """
 
 from __future__ import annotations
@@ -18,10 +16,8 @@ import io
 import json
 import logging
 import re
-import shutil
 import ssl
 import struct
-import subprocess
 import unicodedata
 import zipfile
 from typing import Any
@@ -30,7 +26,6 @@ import certifi
 import httpx
 
 
-SICAR_PORTAL_API_URL = "https://consulta.car.gov.br/api"
 SICAR_WFS_URL = "https://geoserver.car.gov.br/geoserver/sicar/wfs"
 CAR_NUMBER_PATTERN = re.compile(r"^(?P<uf>[A-Z]{2})-(?P<municipality>\d{7})-(?P<code>[A-Z0-9]{6,120})$")
 SUPPORTED_UFS = {
@@ -69,15 +64,7 @@ def normalize_car_number(value: str | None) -> str:
 
 def lookup_public_car(car_number: str | None) -> dict[str, Any]:
     """Retorna o imovel publico e seu poligono GeoJSON, quando disponivel."""
-    normalized = normalize_car_number(car_number)
-
-    # 1) Fonte principal: API pública do portal oficial https://consulta.car.gov.br/api
-    portal_result = _lookup_via_portal(normalized)
-    if portal_result is not None:
-        return portal_result
-
-    # 2) Fallback: GeoServer WFS legado (geoserver.car.gov.br)
-    return _lookup_via_wfs(normalized)
+    return _lookup_via_wfs(normalize_car_number(car_number))
 
 
 MAX_BROWSER_PAYLOAD_BYTES = 6_000_000
@@ -105,65 +92,6 @@ def car_from_browser(car_number: str | None, raw_payload: str) -> dict[str, Any]
     if features and str(props.get("cod_imovel") or "").upper() != normalized:
         raise CarPublicLookupError("O imóvel recebido não confere com o número do CAR.")
     return _parse_wfs_payload(payload, normalized)
-
-
-def _lookup_via_portal(normalized: str) -> dict[str, Any] | None:
-    """Consulta o novo portal oficial `consulta.car.gov.br/api`.
-
-    Retorna:
-    - dict com os dados e geometria se localizado com sucesso;
-    - None se o portal falhar/não responder (permite fallback ao WFS legado);
-    - levanta CarPublicLookupError se o portal responder 200 claramente sem imóvel.
-    """
-    try:
-        with httpx.Client(timeout=httpx.Timeout(18.0, connect=6.0), follow_redirects=True) as client:
-            detail_resp = client.get(f"{SICAR_PORTAL_API_URL}/totalizer/getDeatilsByIdentifier/{normalized}")
-            detail_resp.raise_for_status()
-            if hasattr(detail_resp, "text") and not (detail_resp.text or "").strip():
-                # Portal respondeu 200 com Content-Length: 0 -> recibo não existe no SICAR
-                raise CarPublicLookupError("Nenhum imóvel foi encontrado com este número do CAR.")
-            details = detail_resp.json()
-            if not isinstance(details, dict):
-                return None
-            # Se o payload for de WFS (ex.: mocks de teste apontando para httpx.Client), delega ao parser WFS
-            if "features" in details and "idOrigin" not in details:
-                return _parse_wfs_payload(details, normalized)
-            id_origin = details.get("idOrigin")
-            if not id_origin:
-                raise CarPublicLookupError("Nenhum imóvel foi encontrado com este número do CAR.")
-
-            shape_resp = client.get(f"{SICAR_PORTAL_API_URL}/downloadBase/getShapeByIdOrigin/{id_origin}")
-            shape_resp.raise_for_status()
-            zip_bytes = shape_resp.content
-    except CarPublicLookupError:
-        raise
-    except (httpx.HTTPError, ValueError) as exc:
-        logger.info("Consulta CAR via portal consulta.car.gov.br falhou; tentando WFS reserva: %s", exc)
-        return None
-
-    geometry, dbf_meta = _extract_area_imovel_from_zip(zip_bytes)
-    if geometry is None:
-        raise CarPublicLookupError("O CAR foi localizado, mas não tem um perímetro público que dê para usar.")
-
-    municipio = details.get("nameCity") or dbf_meta.get("municipio")
-    uf = details.get("idState") or normalized[:2]
-    raw_status = dbf_meta.get("status")
-    status_label = _STATUS_MAP.get(str(raw_status or "").upper(), _clean_text(raw_status))
-
-    return {
-        "car_number": str(details.get("codeProperty") or normalized),
-        "geometry": geometry,
-        "name": _suggest_farm_name(municipio, uf),
-        "location": _format_location(municipio, uf),
-        "total_area": _number_or_none(details.get("haRegisteredArea") or dbf_meta.get("area")),
-        "status": status_label,
-        "condition": _clean_text(dbf_meta.get("tipo")),
-        "legal_reserve_ha": _declared_area(zip_bytes, "reserva_legal"),
-        "app_ha": _declared_area(zip_bytes, "preservacao_permanente"),
-        "legal_reserve_rings": _theme_rings(zip_bytes, "reserva_legal"),
-        "app_rings": _theme_rings(zip_bytes, "preservacao_permanente"),
-        "source": "Consulta Publica SICAR",
-    }
 
 
 def _lookup_via_wfs(normalized: str) -> dict[str, Any]:
@@ -424,44 +352,16 @@ def _sicar_ssl_context() -> ssl.SSLContext:
 
 
 def _fetch_public_payload(params: dict[str, str]) -> dict[str, Any]:
-    """Busca o WFS com fallback para a pilha TLS que o servidor publico aceita."""
+    """Busca o WFS. Espera curta: de fora do Brasil o SICAR não responde e o erro deve aparecer logo."""
     try:
-        with httpx.Client(timeout=httpx.Timeout(15.0, connect=6.0), follow_redirects=True, verify=_sicar_ssl_context()) as client:
+        with httpx.Client(timeout=httpx.Timeout(10.0, connect=4.0), follow_redirects=True, verify=_sicar_ssl_context()) as client:
             response = client.get(SICAR_WFS_URL, params=params)
             response.raise_for_status()
             payload = response.json()
         if isinstance(payload, dict):
             return payload
     except (httpx.HTTPError, ValueError) as exc:
-        # O GeoServer do SICAR por vezes recusa o handshake TLS do OpenSSL usado
-        # pelo Python, embora aceite o curl com validacao de certificado normal.
-        logger.info("Consulta CAR via httpx falhou; tentando cliente TLS alternativo: %s", exc)
-
-    curl_path = shutil.which("curl")
-    if not curl_path:
-        raise CarPublicLookupError("O site do CAR não respondeu agora. Tente de novo em alguns minutos.")
-    command = [
-        curl_path,
-        "--fail",
-        "--silent",
-        "--show-error",
-        "--max-time",
-        "12",
-        "--get",
-        SICAR_WFS_URL,
-    ]
-    for key, value in params.items():
-        command.extend(["--data-urlencode", f"{key}={value}"])
-    try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=14, check=False)
-        if result.returncode != 0:
-            logger.info("Consulta CAR via curl falhou: %s", (result.stderr or "").strip()[:200])
-            raise ValueError("curl failed")
-        payload = json.loads(result.stdout)
-        if isinstance(payload, dict):
-            return payload
-    except (OSError, subprocess.TimeoutExpired, ValueError, json.JSONDecodeError) as exc:
-        logger.info("Cliente TLS alternativo do CAR indisponivel: %s", exc)
+        logger.info("Consulta CAR pelo servidor falhou: %s", exc)
     raise CarPublicLookupError("O site do CAR não respondeu agora. Tente de novo em alguns minutos.")
 
 

@@ -98,27 +98,26 @@ def test_rejects_multipart_geometry_that_editor_cannot_preserve(monkeypatch):
         car_public_lookup.lookup_public_car("BA-1234567-ABCDEF")
 
 
-def test_uses_curl_fallback_after_tls_failure(monkeypatch):
-    class BrokenClient:
-        def __init__(self, **_kwargs):
-            pass
+def test_server_lookup_fails_fast_with_a_clear_message(monkeypatch):
+    seen = {}
+
+    class OfflineClient:
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
 
         def __enter__(self):
-            raise car_public_lookup.httpx.ConnectError("TLS failed")
+            return self
 
         def __exit__(self, *_args):
             return False
 
-    class CurlResult:
-        returncode = 0
-        stderr = ""
-        stdout = '{"features": []}'
+        def get(self, *_args, **_kwargs):
+            raise car_public_lookup.httpx.ConnectTimeout("sem resposta fora do Brasil")
 
-    monkeypatch.setattr(car_public_lookup.httpx, "Client", BrokenClient)
-    monkeypatch.setattr(car_public_lookup.shutil, "which", lambda _name: "/usr/bin/curl")
-    monkeypatch.setattr(car_public_lookup.subprocess, "run", lambda *_args, **_kwargs: CurlResult())
-
-    assert car_public_lookup._fetch_public_payload({"request": "GetFeature"}) == {"features": []}
+    monkeypatch.setattr(car_public_lookup.httpx, "Client", OfflineClient)
+    with pytest.raises(car_public_lookup.CarPublicLookupError, match="não respondeu"):
+        car_public_lookup.lookup_public_car("BA-1234567-ABCDEF")
+    assert seen["timeout"].connect <= 4 and seen["timeout"].read <= 10  # erro em segundos, não em meio minuto
 
 
 def _make_poly_shp_zip(rings_list: list[list[tuple[float, float]]], temas: list[str]) -> bytes:
@@ -167,60 +166,12 @@ def _make_poly_shp_zip(rings_list: list[list[tuple[float, float]]], temas: list[
     return outer_buf.getvalue()
 
 
-def test_portal_consulta_car_returns_single_area_do_imovel_without_duplicating_liquida(monkeypatch):
+def test_car_file_keeps_only_area_do_imovel_without_duplicating_liquida():
     ring = [(-43.73, -14.08), (-43.67, -14.08), (-43.67, -14.10), (-43.73, -14.10), (-43.73, -14.08)]
-    zip_blob = _make_poly_shp_zip([ring, ring], ["Área do Imóvel", "Área Líquida do Imóvel"])
-
-    class FakeResp:
-        def __init__(self, *, text="", json_data=None, content=b""):
-            self.text = text
-            self._json = json_data
-            self.content = content
-
-        def raise_for_status(self):
-            return None
-
-        def json(self):
-            return self._json
-
-    class FakeClient:
-        def __init__(self, **_kwargs):
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-        def get(self, url, **_kwargs):
-            if "getDeatilsByIdentifier" in url:
-                if "000000" in url:
-                    return FakeResp(text="")
-                return FakeResp(
-                    text='{"idOrigin":1415109}',
-                    json_data={
-                        "codeProperty": "BA-2907103-DBA85AFE5B7B4705976EAAD15D1C77EA",
-                        "idOrigin": 1415109,
-                        "nameCity": "Carinhanha",
-                        "idState": "BA",
-                        "haRegisteredArea": 534.22,
-                    },
-                )
-            assert "getShapeByIdOrigin/1415109" in url
-            return FakeResp(content=zip_blob)
-
-    monkeypatch.setattr(car_public_lookup.httpx, "Client", FakeClient)
-
-    res = car_public_lookup.lookup_public_car("BA-2907103-DBA8.5AFE.5B7B.4705.976E.AAD1.5D1C.77EA")
+    res = car_public_lookup.read_car_zip(_make_poly_shp_zip([ring, ring], ["Área do Imóvel", "Área Líquida do Imóvel"]))
     assert res["geometry"]["type"] == "Polygon"
     assert len(res["geometry"]["coordinates"]) == 1  # não duplicou com Área Líquida!
-    assert res["location"] == "Carinhanha, BA"
-    assert res["total_area"] == 534.22
     assert res["status"] == "ATIVO"
-
-    with pytest.raises(car_public_lookup.CarPublicLookupError, match="Nenhum imóvel foi encontrado"):
-        car_public_lookup.lookup_public_car("BA-2907103-000000000000")
 
 
 def _theme_zip(name: str, rows: list[tuple[str, str]]) -> bytes:

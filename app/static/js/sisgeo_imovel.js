@@ -232,7 +232,7 @@ window.SisgeoImovel = (() => {
     const cod = `${c.slice(0, 2)}-${c.slice(2, 9)}-${c.slice(9)}`;
     const q = new URLSearchParams({ service: 'WFS', version: '1.0.0', request: 'GetFeature', typeName: `sicar:sicar_imoveis_${c.slice(0, 2).toLowerCase()}`,
       CQL_FILTER: `cod_imovel='${cod}'`, outputFormat: 'application/json', maxFeatures: '2' });
-    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 12000);
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 8000);
     try {
       const r = await fetch(`https://geoserver.car.gov.br/geoserver/sicar/wfs?${q}`, { signal: ctl.signal, credentials: 'omit' });
       const txt = r.ok ? await r.text() : '';
@@ -693,13 +693,32 @@ window.SisgeoImovel = (() => {
     }
     if (parte === 'perimetro') {
       let per;
+      // .zip baixado no portal do CAR: grava junto a reserva legal, a APP e o número do CAR, só onde o cadastro está vazio
+      const doArquivoCar = () => {
+        const a = per && per.modo() === 'arquivo' ? per.arquivoLido() : null;
+        if (!a || !a.from_car_file) return null;
+        const x = {};
+        if (a.legal_reserve_ha && im.legal_reserve_ha == null) x.legal_reserve_ha = num4(a.legal_reserve_ha);
+        if (a.app_ha && im.app_ha == null) x.app_ha = num4(a.app_ha);
+        if (a.car_number && !im.car_number) x.car_number = a.car_number;
+        const t = [x.legal_reserve_ha && `reserva legal ${x.legal_reserve_ha} ha`, x.app_ha && `APP ${x.app_ha} ha`, x.car_number && 'o número do CAR'].filter(Boolean);
+        x.nota = t.length ? `Do arquivo do CAR, também vamos gravar: ${t.join(', ')}.`
+          : a.legal_reserve_ha || a.app_ha ? 'A reserva legal e a APP do cadastro ficam como estão. Para trocar, use Editar imóvel.' : 'O arquivo do CAR não trouxe reserva legal nem APP.';
+        return x;
+      };
       return abreGaveta({
-        titulo: 'Perímetro no mapa', sub: im.has_geometry ? `Hoje: ${im.area_label} · ${im.geometry_source || 'mapa do imóvel'}. O novo entra no lugar.` : 'É o contorno que o SiSGeo analisa.', larga: true, centro: o.centro, salvar: 'Salvar perímetro', corpo: '<div data-gi-per></div>',
-        pronto: (g) => { per = perimetro(g.corpo.querySelector('[data-gi-per]'), { csrf: o.csrf, carNumero: () => im.car_number, local: () => separaLocal(im.location), erro: g.erro }); },
+        titulo: 'Perímetro no mapa', sub: im.has_geometry ? `Hoje: ${im.area_label} · ${im.geometry_source || 'mapa do imóvel'}. O novo entra no lugar.` : 'É o contorno que o SiSGeo analisa.', larga: true, centro: o.centro, salvar: 'Salvar perímetro',
+        corpo: '<div data-gi-per></div><p class="gi-desc" data-gi-carq hidden style="margin-top:12px"></p>',
+        pronto: (g) => {
+          const nota = g.corpo.querySelector('[data-gi-carq]');
+          const mostra = () => { const x = doArquivoCar(); nota.hidden = !x; nota.textContent = x ? x.nota : ''; };
+          per = perimetro(g.corpo.querySelector('[data-gi-per]'), { csrf: o.csrf, carNumero: () => im.car_number, local: () => separaLocal(im.location), erro: g.erro, mudou: mostra, doCar: mostra });
+        },
         aoEnviar: async (g) => {
           const v = await per.valor();
           if (!v) { g.erro(per.modo() ? 'Marque pelo menos 3 cantos no mapa ou escolha o arquivo.' : 'Escolha como informar o perímetro.'); return false; }
-          await grava(v.campos);
+          const { nota, ...extra } = doArquivoCar() || {};
+          await grava({ ...v.campos, ...extra });
           return true;
         },
       });
@@ -912,6 +931,7 @@ window.SisgeoImovel = (() => {
     pinta();
     return {
       modo: () => st.modo,
+      arquivoLido: () => st.arquivo,
       usaCar(d) { st.car = d; if (d) { st.modo = 'car'; } else if (st.modo === 'car') st.modo = ''; pinta(); tira(); corpo.innerHTML = ''; },
       mostrar() { pinta(); vista(); },
       esconder: tira,
