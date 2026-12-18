@@ -68,3 +68,14 @@ def test_report_validates_and_handles_milk(prod):
     assert ok.status_code == 200
     _, text = _text(prod.app.get(f"{prod.url}/{pid}/laudo.pdf").content)
     assert "litros por matriz/dia" in text and "Indeterminado" in text and "Ponta" not in text and "Pecuária leiteira" in text
+
+
+def test_report_in_hectares_when_the_property_uses_the_company_table(prod, monkeypatch):
+    """Imóvel pela tabela da empresa: o laudo mostra pasto em hectares e o rebanho só em cabeças (sem UA)."""
+    monkeypatch.setattr(ap, "_pasture_method", lambda db, scope, prop_id: "tab")
+    pid = _new(prod, "cc", 60)
+    r = prod.post(f"/{pid}/laudo", {"rt_cpf": "111.222.333-96"})
+    assert r.status_code == 200, r.text
+    _, text = _text(prod.app.get(r.json()["url"]).content)
+    assert "Pasto (ha)" in text and "Esta produção (ha)" in text and "ha por cabeça" in text
+    assert " UA" not in text and "tabela" not in text.lower()

@@ -484,13 +484,13 @@
   // ------------------------------------------------------------------ lista de produções do cliente
   const lista = () => {
     const rz = D.resumo;
-    const pct = rz.cap ? Math.min(100, rz.uso / rz.cap * 100) : 0;
+    const pct = rz.cap_ha ? Math.min(100, rz.uso_ha / rz.cap_ha * 100) : 0;
     const items = D.items.map((s) => {
       const pills = [];
       if (s.fora_do_pasto) pills.push('<span class="pr-pi">Fora do pasto</span>');
       else if (s.sem_pasto) pills.push('<span class="pr-pi w">Sem pasto marcado</span>');
       else if (s.nao_cabe) pills.push('<span class="pr-pi r">Não cabe mais nos pastos</span>');
-      else pills.push('<span class="pr-pi">Usa ' + nf(s.ua) + ' UA</span>');
+      else pills.push('<span class="pr-pi">Usa ' + nf(s.ha || s.imoveis.reduce((t, i) => t + (i.ha || 0), 0), 1) + ' ha</span>');
       pills.push(s.falta_unidade ? `<span class="pr-pi w">Faltam ${pl(s.falta_unidade, s.unidade, s.unidades)}</span>` : '<span class="pr-pi">Cadastro confere</span>');
       if (s.faltam.length) pills.push('<span class="pr-pi w">Falta preço</span>');
       return `<a class="pr-row" href="${base}/${s.id}"><span class="pr-ri">${ic('boi', 20, 1.9)}</span>
@@ -502,9 +502,9 @@
       <div class="pr-head"><div><h1>Produção agropecuária</h1><p>O que o cliente produz em cada ano. A receita é calculada sozinha pelas planilhas de custo e receita.</p></div>
         <button type="button" class="pr-btn is-primary" data-nova>${ic('mais', 18, 2.2)}Nova produção</button></div>
       <nav class="pr-tabs" aria-label="Tipo de produção"><span class="on" aria-current="page">${ic('boi', 17)}Pecuária</span><span class="off">${ic('broto', 17)}Agricultura<u>Em breve</u></span></nav>
-      ${(D.nao_cabe || []).map((o) => `<div class="pr-ban" role="status">${ic('alerta', 18, 2)}<span><b>O pasto da ${esc(o.imovel)} sustenta ${nf(o.cap)} UA, mas as produções de ${o.ano} usam ${nf(o.uso)} UA.</b> Os pastos mudaram depois que as produções foram gravadas. Diminua a quantidade, marque outro imóvel ou confira os pastos.</span><a class="pr-btn" href="/sisgeo/clientes/${cid}/capacidade?imovel=${o.id}&ano=${o.ano}">Ver os pastos</a></div>`).join('')}
+      ${(D.nao_cabe || []).map((o) => `<div class="pr-ban" role="status">${ic('alerta', 18, 2)}<span><b>${o.un === 'ha' ? `A ${esc(o.imovel)} tem ${nf(o.cap, 1)} ha de pasto, mas as produções de ${o.ano} ocupam ${nf(o.uso, 1)} ha.` : `O pasto da ${esc(o.imovel)} sustenta ${nf(o.cap)} UA, mas as produções de ${o.ano} usam ${nf(o.uso)} UA.`}</b> Os pastos mudaram depois que as produções foram gravadas. Diminua a quantidade, marque outro imóvel ou confira os pastos.</span><a class="pr-btn" href="/sisgeo/clientes/${cid}/capacidade?imovel=${o.id}&ano=${o.ano}">Ver os pastos</a></div>`).join('')}
       ${D.items.length ? `<div class="pr-kpis">
-        <div><small>Pastos do cliente · ${D.ano_atual}</small><b>${rz.cap ? nf(rz.uso) + ' de ' + nf(rz.cap) + ' UA' : 'Sem análise'}</b>${rz.cap ? `<span class="pr-ga" aria-hidden="true"><i class="${rz.uso > rz.cap ? 'w' : ''}" style="width:${pct}%"></i></span><span>As produções de ${D.ano_atual} usam ${nf(pct)}% do pasto</span>` : '<span>Faça a análise de uso do solo dos imóveis</span>'}</div>
+        <div><small>Pastos do cliente · ${D.ano_atual}</small><b>${rz.cap_ha ? nf(rz.uso_ha, 1) + ' de ' + nf(rz.cap_ha, 1) + ' ha' : 'Sem análise'}</b>${rz.cap_ha ? `<span class="pr-ga" aria-hidden="true"><i class="${rz.uso_ha > rz.cap_ha + 0.05 ? 'w' : ''}" style="width:${pct}%"></i></span><span>As produções de ${D.ano_atual} usam ${nf(pct)}% do pasto</span>` : '<span>Faça a análise de uso do solo dos imóveis</span>'}</div>
         <div><small>Produções de ${D.ano_atual}</small><b>${nf(rz.n_ano)}</b><span>${pl(D.items.length, 'produção', 'produções')} no total</span></div>
         <div><small>Receita líquida de ${D.ano_atual}</small><b class="${rz.liquida_ano < 0 ? 'ng' : 'g'}">${brl(rz.liquida_ano)}</b><span>Somando as produções do ano</span></div>
         <div><small>Avisos de ${D.ano_atual}</small><b class="${rz.avisos ? 'w' : ''}">${rz.avisos ? pl(rz.avisos, 'aviso', 'avisos') : 'Nenhum'}</b><span>${rz.avisos ? 'Cadastro ou pasto a conferir' : 'Cadastro e pastos conferem'}</span></div>

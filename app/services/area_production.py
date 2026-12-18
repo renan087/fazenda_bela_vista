@@ -906,6 +906,8 @@ def overview(db: Session, scope: Any, client_id: Any) -> dict:
     props = _client_properties(db, scope, client)
     caps = {p.id: _pasture(db, scope, p.id) for p in props}
     cap = sum(c[1] for c in caps.values())
+    methods = {p.id: _pasture_method(db, scope, p.id) for p in props}
+    cap_ha = sum(c[0] or 0 for c in caps.values())
     # o pasto pode ter mudado depois que a produção foi gravada: confere o ano atual e os seguintes
     over = []
     names = {p.id: p.name for p in props}
@@ -913,20 +915,35 @@ def overview(db: Session, scope: Any, client_id: Any) -> dict:
         if year < year_now:
             continue
         use: dict[int, float] = {}
+        use_ha: dict[int, float] = {}
         for p, _s in lst:
+            if FORM_BY_KEY[p.form].place == "conf":
+                continue
             for pl in p.places or []:
                 if pl.get("id") in caps:
                     use[pl["id"]] = use.get(pl["id"], 0.0) + _n(pl.get("ua"))
+                    use_ha[pl["id"]] = use_ha.get(pl["id"], 0.0) + _n(pl.get("ha"))
         for pid, u in use.items():
             ha, c = caps[pid]
-            if ha is not None and u > c + 0.5:
-                over.append({"ano": year, "imovel": names.get(pid, "Imóvel"), "id": pid, "uso": u, "cap": c})
+            if ha is None:
+                continue
+            # imóvel pela tabela da empresa: a conta é em hectares (o que as produções ocupam x o pasto)
+            if methods[pid] == "tab":
+                passou = use_ha[pid] > ha + 0.05
+                item = {"ano": year, "imovel": names.get(pid, "Imóvel"), "id": pid, "uso": use_ha[pid], "cap": ha, "un": "ha"}
+            else:
+                passou = u > c + 0.5
+                item = {"ano": year, "imovel": names.get(pid, "Imóvel"), "id": pid, "uso": u, "cap": c, "un": "UA"}
+            if passou:
+                over.append(item)
                 for p, s in lst:
                     if any(pl.get("id") == pid for pl in p.places or []):
                         s["nao_cabe"] = True
     use = sum(s["ua"] for s in now_items)
+    use_ha = sum(_n(pl.get("ha")) for p in rows if p.year == year_now and p.form in FORM_BY_KEY and FORM_BY_KEY[p.form].place != "conf"
+                 for pl in p.places or [] if pl.get("id") in caps)
     return {"client": {"id": client.id, "name": client.name}, "items": items, "ano_atual": year_now,
-            "resumo": {"cap": cap, "uso": use, "n_ano": len(now_items), "liquida_ano": sum(s["liquida"] for s in now_items),
+            "resumo": {"cap": cap, "uso": use, "cap_ha": cap_ha, "uso_ha": use_ha, "n_ano": len(now_items), "liquida_ano": sum(s["liquida"] for s in now_items),
                        "avisos": sum(1 for s in now_items if s.get("falta_unidade") or s.get("sem_pasto") or s.get("nao_cabe"))},
             "nao_cabe": over,
             "cadastro_bovinos": sum(cad_total.values())}

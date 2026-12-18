@@ -82,3 +82,18 @@ def test_cows_for_breeding_form_sells_cows():
     ev = ap.evolve("ccv", 60, ap.prod_model_default("ccv") if hasattr(ap, "prod_model_default") else None)
     sold = {s["t"] if isinstance(s, dict) else s[0] for s in ev.get("sales", ev.get("vendas", []))}
     assert any("Vacas para cria" in str(x) for x in sold) or "Vacas para cria" in json.dumps(ev, ensure_ascii=False)
+
+
+def test_list_checks_table_method_pasture_in_hectares(prod, monkeypatch):
+    """Imóvel pela tabela da empresa: a lista confere hectares, não UA (antes dizia 'não cabe' com o pasto sobrando)."""
+    monkeypatch.setattr(ap, "_pasture_method", lambda db, scope, prop_id: "tab")
+    monkeypatch.setattr(ap, "_pasture", lambda db, scope, prop_id: (100.0, 60.0))
+    base = {"ano": ap.today().year, "forma": "cc", "quantidade": 60, "inicio": f"01/01/{ap.today().year}", "fim": f"31/12/{ap.today().year}", "sistema": "ext"}
+    saved = prod.post("/salvar", base)
+    assert saved.status_code == 200, saved.text
+    ov = ap.overview(*_db_scope(prod), prod.client)
+    assert not ov["nao_cabe"] and not ov["items"][0].get("nao_cabe")  # 75 ha de 100: cabe, mesmo com mais UA que 60
+    assert ov["resumo"]["cap_ha"] == 100.0 and 74 < ov["resumo"]["uso_ha"] <= 75.01
+    monkeypatch.setattr(ap, "_pasture", lambda db, scope, prop_id: (50.0, 60.0))  # pasto diminuiu para 50 ha
+    ov = ap.overview(*_db_scope(prod), prod.client)
+    assert ov["nao_cabe"][0]["un"] == "ha" and ov["nao_cabe"][0]["cap"] == 50.0

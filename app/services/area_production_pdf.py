@@ -175,8 +175,13 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
         ok = net > 0
         title = ("A produção é viável" if ok else "A produção não fecha a conta") + (" e cabe nos pastos dos imóveis." if fits else ", mas falta pasto nos imóveis.")
         on = [i for i in sim.get("imoveis") or [] if i.get("on")]
-        cap_on = sum(i["cap"] for i in on)
-        use = (sum(i["outras_ua"] + i["ua"] for i in on) / cap_on * 100) if cap_on else 0.0
+        tab = bool(on) and all(i.get("tabela") for i in on if not i.get("sem_analise"))
+        if tab:
+            past_on = sum(i["pasto"] for i in on)
+            use = (sum(i["outras_ha"] + i["ha"] for i in on) / past_on * 100) if past_on else 0.0
+        else:
+            cap_on = sum(i["cap"] for i in on)
+            use = (sum(i["outras_ua"] + i["ua"] for i in on) / cap_on * 100) if cap_on else 0.0
         sub = f"Receita líquida {'obtida' if data['closed'] else 'prevista'} de {brl(net)} em {data['year']}, com margem de {nf(margin)}%."
         if not sim.get("fora_do_pasto") and use:
             sub += f" Com as produções do ano, os pastos dos imóveis ficam com {nf(use)}% da capacidade."
@@ -204,6 +209,22 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
             else:
                 ims = [i for i in sim.get("imoveis") or [] if i.get("on")]
                 rows, tot = [], [0.0, 0.0, 0.0, 0.0]
+                tab_ha = bool(ims) and all(i.get("tabela") for i in ims if not i.get("sem_analise"))
+            if not sim.get("fora_do_pasto") and tab_ha:
+                # imóveis pela tabela da empresa: tudo em hectares (pasto, outras produções, esta produção)
+                for i in ims:
+                    u = (i["outras_ha"] + i["ha"]) / i["pasto"] * 100 if i["pasto"] else 0
+                    rows.append([i["t"], nf(i["pasto"], 1), nf(i["outras_ha"], 1) if i["outras_ha"] > 0.05 else DASH, nf(i["ha"], 1), nf(max(0.0, i["pasto"] - i["outras_ha"] - i["ha"]), 1), f"{nf(u)}%"])
+                    tot = [tot[0] + i["pasto"], tot[1] + i["outras_ha"], tot[2] + i["ha"], 0.0]
+                free = max(0.0, tot[0] - tot[1] - tot[2])
+                d.table([("Imóvel", 2.4, "left"), ("Pasto (ha)", 1.1, "right"), ("Outras produções (ha)", 1.5, "right"), ("Esta produção (ha)", 1.4, "right"),
+                         ("Sobra (ha)", 1.0, "right"), ("Uso", 0.7, "right")], rows,
+                        ["Total", nf(tot[0], 1), nf(tot[1], 1) if tot[1] > 0.05 else DASH, nf(tot[2], 1), nf(free, 1),
+                         f"{nf((tot[1] + tot[2]) / tot[0] * 100) if tot[0] else 0}%"], size=10)
+                tb = sim.get("tabela") or {}
+                d.note(f"Área por cabeça do laudo de capacidade de apascentamento da empresa: {nf(tb.get('ha', 0), 2)} ha por cabeça, "
+                       f"sistema {str((sim.get('sistema') or {}).get('t', '')).lower()}.")
+            elif not sim.get("fora_do_pasto"):
                 for i in ims:
                     u = (i["outras_ua"] + i["ua"]) / i["cap"] * 100 if i["cap"] else 0
                     rows.append([i["t"], nf(i["ha"], 1), f"{nf(i['cap'])} UA", f"{nf(i['outras_ua'])} UA" if i["outras_ua"] else DASH, f"{nf(i['ua'])} UA", f"{nf(u)}%"])
@@ -219,9 +240,14 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
         k += 1
         reb = sim["rebanho"]
         conf = sim.get("fora_do_pasto")
-        d.table([("Categoria", 3.4, "left"), ("Cabeças", 1, "right"), ("UA", 1, "right")],
-                [[x["t"], nf(x["q"]), DASH if conf else nf(x["ua"], 1)] for x in reb["cats"]],
-                ["Total", nf(reb["cabecas"]), DASH if conf else nf(reb["ua"], 1)], size=10)
+        on_r = [i for i in sim.get("imoveis") or [] if i.get("on") and not i.get("sem_analise")]
+        if conf or (on_r and all(i.get("tabela") for i in on_r)):
+            # confinamento ou área pela tabela da empresa: a UA não entra na conta, só as cabeças
+            d.table([("Categoria", 4.4, "left"), ("Cabeças", 1, "right")], [[x["t"], nf(x["q"])] for x in reb["cats"]], ["Total", nf(reb["cabecas"])], size=10)
+        else:
+            d.table([("Categoria", 3.4, "left"), ("Cabeças", 1, "right"), ("UA", 1, "right")],
+                    [[x["t"], nf(x["q"]), nf(x["ua"], 1)] for x in reb["cats"]],
+                    ["Total", nf(reb["cabecas"]), nf(reb["ua"], 1)], size=10)
         idx = "; ".join(f"{a} {b}" for a, b in (sim.get("modelo") or {}).get("indices", []))
         d.note(f"Planilha {data['model']['t'].lower()}, mão de obra {data['mo']}." + (f" Índices: {idx}." if idx else ""))
     if sec.get("receita", True):
