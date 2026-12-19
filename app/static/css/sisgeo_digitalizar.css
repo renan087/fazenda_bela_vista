@@ -259,8 +259,11 @@ html.dg-arrastando,html.dg-arrastando *{cursor:grabbing!important;user-select:no
 .dg-at-h .dg-bc-f{width:52px}
 .dg-at-c{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding:0 24px 18px}
 .dg-at-c>.dg-sw{border:1px solid #E3E8E2;border-radius:12px;padding:8px 12px;min-height:56px}
-.dg-in{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid #D5DCD3;font:15px Inter,system-ui,sans-serif;color:#16201A;outline:none}
-.dg-in:focus{border-color:#446A36;box-shadow:0 0 0 3px #EEF3EB}
+/* campos de texto: o plugin de formulários do Tailwind pinta o foco de azul; aqui vale o verde do SiSFarm */
+.dg-jan input.dg-in{width:100%;min-height:48px;padding:0 14px;border-radius:12px;border:1px solid #D5DCD3;background:#FFFFFF;font:15px Inter,system-ui,sans-serif;color:#16201A;outline:none;box-shadow:none;transition:border-color .15s,box-shadow .15s}
+.dg-jan input.dg-in:hover{border-color:#C9D2C6}
+.dg-jan input.dg-in:focus,.dg-jan input.dg-in:focus-visible{border-color:#446A36;box-shadow:0 0 0 3px #EEF3EB;outline:none}
+.dg-jan .dg-combo-c input,.dg-jan .dg-combo-c input:focus,.dg-jan .dg-combo-c input:focus-visible{border:0;box-shadow:none;outline:none;padding:0;background:transparent}
 .dg-cps{display:flex;flex-direction:column;border:1px solid #E3E8E2;border-radius:12px;overflow:hidden;animation:dgIn .18s ease}
 .dg-cps>small{font-size:12px;color:#5B6660;padding:10px 12px;background:#F6F8F5;border-bottom:1px solid #EEF1ED}
 .dg-cp{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;gap:6px;min-height:52px;padding:6px 10px 6px 0;border-bottom:1px solid #EEF1ED;cursor:pointer}
