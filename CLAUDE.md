@@ -45,6 +45,11 @@ ERP agrícola para fazendas de café (pt-BR). Usuários: produtores e equipe de 
 - Ler CCIR, certidão do ITR e os próximos documentos sempre por `app/services/document_reader.py` (local, sem IA): `read_document(pdf)`; documento novo = um `@reader(...)` lá + teste em `tests/test_document_reader.py`. O que foi lido só preenche campos; quem confirma é a pessoa.
 - Inteiro teor detalhado (atos R/AV, ônus e baixas, confrontações): `app/services/certidao_reader.py`. PDF com texto: regras locais e Haiku só no trecho que faltar, com dados pessoais mascarados. PDF imagem (escaneado) ou foto: a Haiku transcreve as páginas pela imagem (decisão do usuário de 16/12; não dá para mascarar antes de ler) e as mesmas regras interpretam; sem a IA, OCR da máquina (Tesseract; no Mac, `ocr_macos.py`). Situações de treino com o esperado: atos e ônus em `tests/certidoes_treino.py`, abertura (área em tarefas/alqueires/por extenso, nome, município, CCIR, confrontações) em `tests/aberturas_treino.py`, confrontações do memorial georreferenciado em `tests/confrontacoes_treino.py`; erro novo achado numa certidão real vira caso fictício lá. Dados públicos do laudo (IBGE, coordenada, rota): `app/services/area_public_data.py`.
 
+## Scanner de documentos (SiSFarm e SiSGeo)
+- O servidor não enxerga o scanner: o agente local `scanner_agent/` (Windows e Mac; ver o README dele) acha o aparelho (TWAIN/WIA, ICA/SANE, eSCL na rede, lista de USB) e a página manda as páginas para `/api/scanner` (`app/routers/scanner.py`) com a sessão do usuário.
+- Catálogo de marcas/modelos em `app/data/scanners.json` (protocolos e página oficial do driver por sistema; drivers não ficam no nosso servidor). Reconhecimento em `app/services/scanner_catalog.py`; não achou nenhum que escaneie → lista para escolher.
+- Páginas → PDF (sem recomprimir JPEG, tira verso em branco) → `read_text` do `document_reader` → rascunho; só grava ao confirmar (`app/services/scanner_scans.py`, tabela `scanner_scans`).
+
 ## SiSGeo (análise de área)
 - Arquitetura, resultados, custos, deploy e rollback: `docs/sisgeo/motor6.md`. Motor padrão por `SISGEO_DEFAULT_ENGINE`; liberação aos clientes por `SISGEO_RELEASE`.
 - Os motores 5 e 6 rodam só no executor (`sisgeo_worker/`), nunca no servidor Web para clientes. Haiku é a única IA. Resultado é sempre estimativa, confirmada pelo usuário.
