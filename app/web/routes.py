@@ -65,6 +65,10 @@ from app.services.stock_assistant import STOCK_ITEM_TYPES, FarmAssistant, claim_
 from app.core.admin_access import has_admin_access, is_super_admin_email
 from app.core.support_session import (
     SESSION_STARTED_KEY as SUPPORT_STARTED_KEY,
+    acting_email,
+    acting_user,
+    choose_acting_user,
+    organization_members,
     apply_support_organization,
     in_support,
     real_organization_id,
@@ -1336,7 +1340,10 @@ def _base_context(request: Request, user: User, csrf_token: str, page: str, **kw
     context["maintenance_state"] = current_maintenance_state(lambda: contextlib.nullcontext(db_session)) if db_session is not None else None
     context["now_utc"] = datetime.now(timezone.utc)
     context["is_super_admin"] = bool(user and is_super_admin_email(user.email))
-    context["support_mode"] = {"organization": user.organization} if in_support(user) else None
+    context["support_mode"] = None
+    if in_support(user):
+        members = [m for m in organization_members(db_session, user.organization) if not is_super_admin_email(m.email)] if db_session is not None else []
+        context["support_mode"] = {"organization": user.organization, "acting": acting_user(user), "members": members}
     if db_session is not None and "onboarding_tour" not in kwargs and not modal_mode:
         greet = not request.session.get(TOUR_GREETED_KEY)
         context["onboarding_tour"] = _onboarding_tour_context(db_session, user, csrf_token, greet=greet)
@@ -9470,6 +9477,31 @@ def enter_organization_support_action(
     db.commit()
     _flash(request, "success", f"Modo suporte: você está em {organization.name}. Tudo o que fizer fica registrado em seu nome.")
     return _redirect("/dashboard")
+
+
+@router.post("/suporte/usuario")
+def choose_support_user_action(
+    request: Request,
+    csrf_token: str = Form(...),
+    user_id: int = Form(...),
+    next_url: str = Form("", alias="next"),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """No suporte, escolhe em nome de quem o SiSGeo trabalha (cada pessoa vê só o que criou)."""
+    validate_csrf(request, csrf_token)
+    back = next_url if next_url.startswith("/") and not next_url.startswith("//") else "/dashboard"
+    if not in_support(user):
+        return _redirect(back)
+    member = choose_acting_user(request, db, user.organization, user_id)
+    if member is None:
+        _flash(request, "error", "Usuário não encontrado nesta organização.")
+        return _redirect(back)
+    append_audit_event(request=request, actor_user=user, organization_id=user.organization_id, event_type="suporte.trocar_usuario",
+                       metadata={"usuario": {"id": member.id, "email": member.email}}, db=db)
+    db.commit()
+    _flash(request, "success", f"No SiSGeo você agora vê o que {member.name or member.email} vê.")
+    return _redirect(back)
 
 
 @router.post("/suporte/sair")
@@ -26373,11 +26405,16 @@ def _require_sisgeo(request: Request, user: User) -> RedirectResponse | None:
     return _require_super_admin(request, user)
 
 
+def _sisgeo_email(user: User) -> str:
+    """Dono dos registros do SiSGeo: em modo suporte, o usuário da organização escolhido na faixa do topo."""
+    return acting_email(user)
+
+
 def _area_scope(user: User):
     """Cada usuário do SiSGeo vê só os imóveis, clientes e laudos que ele criou."""
     from app.services.area_records import Scope
 
-    return Scope(user.organization_id, user.email or "")
+    return Scope(user.organization_id, _sisgeo_email(user))
 
 
 def _sisgeo_ctx(user: User) -> dict:
@@ -26732,6 +26769,7 @@ async def area_analysis_check(
         if queue_on and reason is None and not reserva.strip():
             job = await run_in_threadpool(
                 lambda: sisgeo_jobs.enqueue(db, user_id=user.id, organization_id=user.organization_id, geometry=perimeter["geometry"],
+                                            owner_email=_sisgeo_email(user) if in_support(user) else None,
                                             area_ha=perimeter["area_ha"], engine=wanted, sources=sources,
                                             profile=True, **limits))  # mede o consumo do Earth Engine, para o controle de custos
             return JSONResponse({"ok": True, "data": {"job": job.id, "status": job.status}}, status_code=202)
@@ -26988,7 +27026,7 @@ async def _area_report_run(request: Request, csrf_token: str, dados: str, db: Se
 
     try:
         job = await run_in_threadpool(area_report_jobs.enqueue, db, user_id=user.id, organization_id=user.organization_id,
-                                      user_email=user.email or "", payload=payload, property_name=summary.get("imovel") or "")
+                                      user_email=_sisgeo_email(user), payload=payload, property_name=summary.get("imovel") or "")
     except area_report_jobs.ReportQueueError as exc:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=429)
     return JSONResponse({"ok": True, "pedido": area_report_jobs.status(db, job)}, status_code=202)
@@ -27282,9 +27320,9 @@ async def area_records_client_save(request: Request, csrf_token: str = Form(...)
     holder = {}
 
     def run():
-        holder["c"] = area_records.save_client(db, _area_scope(user), form, user.email or "", form.get("id") or None)
+        holder["c"] = area_records.save_client(db, _area_scope(user), form, _sisgeo_email(user), form.get("id") or None)
         for i, file in enumerate(files):
-            area_client_files.save(db, _area_scope(user), holder["c"].id, name=names[i] if i < len(names) else "", file=file, user_email=user.email or "")
+            area_client_files.save(db, _area_scope(user), holder["c"].id, name=names[i] if i < len(names) else "", file=file, user_email=_sisgeo_email(user))
 
     reply = _area_record_reply(db, user, run, "Cliente salvo.")
     if "c" in holder and reply.status_code == 200:
@@ -27330,7 +27368,7 @@ async def area_records_client_file_save(
         except area_records.AreaRecordError as exc:
             return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
     return _area_record_reply(
-        db, user, lambda: area_client_files.save(db, _area_scope(user), client_id, name=nome, file=file, user_email=user.email or "", document_id=documento_id), "Documento guardado.")
+        db, user, lambda: area_client_files.save(db, _area_scope(user), client_id, name=nome, file=file, user_email=_sisgeo_email(user), document_id=documento_id), "Documento guardado.")
 
 
 @router.get("/sisgeo/clientes/{client_id}/documentos/{document_id}")
@@ -27421,7 +27459,7 @@ def area_records_client_caf_delete(
     if client is None:
         return JSONResponse({"ok": False, "message": "Cliente não encontrado."}, status_code=404)
     try:
-        caf_lookup.delete_caf(db, organization_id=user.organization_id, cpf=client.document, requested_by=user.email or "")
+        caf_lookup.delete_caf(db, organization_id=user.organization_id, cpf=client.document, requested_by=_sisgeo_email(user))
     except caf_lookup.CafLookupError as exc:
         return JSONResponse({"ok": False, "message": exc.message}, status_code=exc.status_code)
     return JSONResponse({"ok": True, "data": None})
@@ -27473,7 +27511,7 @@ async def area_records_caf_consult(
             organization_id=user.organization_id,
             cpf=raw_cpf,
             consent_confirmed=consent_ok,
-            requested_by=user.email or "",
+            requested_by=_sisgeo_email(user),
             force_refresh=force_refresh,
         )
     except caf_lookup.CafLookupError as exc:
@@ -27521,7 +27559,7 @@ async def area_records_caf_upload(
             pdf_bytes=content,
             filename=fname,
             client_name=client_name,
-            requested_by=user.email or "",
+            requested_by=_sisgeo_email(user),
         )
     except caf_lookup.CafLookupError as exc:
         body = {"ok": False, "message": exc.message}
@@ -27565,7 +27603,7 @@ async def area_records_caf_nao_pronaf(
             db,
             organization_id=user.organization_id,
             cpf=raw_cpf,
-            requested_by=user.email or "",
+            requested_by=_sisgeo_email(user),
         )
     except caf_lookup.CafLookupError as exc:
         return JSONResponse({"ok": False, "message": exc.message}, status_code=exc.status_code)
@@ -27641,7 +27679,7 @@ async def area_records_ibama_cne_emit(
             organization_id=user.organization_id,
             document=raw_doc,
             consent_confirmed=consent_ok,
-            requested_by=user.email or "",
+            requested_by=_sisgeo_email(user),
             force_refresh=force_refresh,
         )
     except ibama_cne_lookup.IbamaCneError as exc:
@@ -27686,7 +27724,7 @@ async def area_records_ibama_cne_upload(
             document=raw_doc,
             pdf_bytes=content,
             filename=fname,
-            requested_by=user.email or "",
+            requested_by=_sisgeo_email(user),
         )
     except ibama_cne_lookup.IbamaCneError as exc:
         return JSONResponse({"ok": False, "message": exc.message}, status_code=exc.status_code)
@@ -27715,7 +27753,7 @@ async def area_records_property_ccir_emit(
     try:
         result = await run_in_threadpool(
             ccir_lookup.emit, db, _area_scope(user), property_id,
-            consent_confirmed=consent.strip().lower() in ("1", "true", "sim", "on"), requested_by=user.email or "",
+            consent_confirmed=consent.strip().lower() in ("1", "true", "sim", "on"), requested_by=_sisgeo_email(user),
         )
     except ccir_lookup.CcirError as exc:
         return JSONResponse({"ok": False, "message": exc.message, "code": exc.code, "retryable": exc.retryable}, status_code=exc.status_code)
@@ -27840,7 +27878,7 @@ async def area_records_property_ccir_upload(
             property_id,
             pdf_bytes=content,
             filename=fname,
-            user_email=user.email or "",
+            user_email=_sisgeo_email(user),
         )
     except area_records.AreaRecordError as exc:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
@@ -27895,7 +27933,7 @@ async def area_records_property_cnd_itr_emit(
     try:
         result = await run_in_threadpool(
             itr_lookup.emit, db, _area_scope(user), property_id,
-            consent_confirmed=consent.strip().lower() in ("1", "true", "sim", "on"), requested_by=user.email or "",
+            consent_confirmed=consent.strip().lower() in ("1", "true", "sim", "on"), requested_by=_sisgeo_email(user),
         )
     except itr_lookup.ItrError as exc:
         return JSONResponse({"ok": False, "message": exc.message}, status_code=exc.status_code)
@@ -27931,7 +27969,7 @@ async def area_records_property_cnd_itr_upload(
             property_id,
             pdf_bytes=content,
             filename=fname,
-            user_email=user.email or "",
+            user_email=_sisgeo_email(user),
         )
     except area_records.AreaRecordError as exc:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
@@ -28037,7 +28075,7 @@ async def area_property_docs_save(
     except ValueError:
         fields = {}
     return await run_in_threadpool(_doc_reply, area_property_docs.save, db, _area_scope(user), property_id, tipo, content,
-                                   by=user.email or "", fields=fields if isinstance(fields, dict) else {}, read=lido == "1")
+                                   by=_sisgeo_email(user), fields=fields if isinstance(fields, dict) else {}, read=lido == "1")
 
 
 @router.post("/sisgeo/imoveis/{property_id}/documentos/adicionar")
@@ -28063,7 +28101,7 @@ async def area_property_docs_add(
 
     content = await arquivo.read(MAX_PROPERTY_DOC_PDF_BYTES + 1)
     return await run_in_threadpool(_doc_reply, area_property_docs.add, db, _area_scope(user), property_id, content, tipo=tipo, nome=nome,
-                                   matricula=matricula, anexo=anexo == "1", by=user.email or "")
+                                   matricula=matricula, anexo=anexo == "1", by=_sisgeo_email(user))
 
 
 @router.get("/sisgeo/imoveis/{property_id}/documentos/historico")
@@ -28102,7 +28140,7 @@ async def area_property_docs_action(
     from app.services import area_property_docs as docs
     from app.services.user_access import is_admin_user
 
-    scope, by = _area_scope(user), user.email or ""
+    scope, by = _area_scope(user), _sisgeo_email(user)
     if acao == "tirar":
         return _doc_reply(lambda: docs.retire(db, scope, property_id, tipo, by=by, reason=motivo[:200]) or {})
     if acao == "voltar":
@@ -28192,7 +28230,7 @@ async def area_valuation_save(
         value = json.loads(valor or "null")
     except ValueError:
         value = None
-    return _doc_reply(area_valuation.save_part, db, _area_scope(user), prop_id, parte, value, by=user.email or "")
+    return _doc_reply(area_valuation.save_part, db, _area_scope(user), prop_id, parte, value, by=_sisgeo_email(user))
 
 
 @router.get("/sisgeo/imoveis/{prop_id}/analise-resumo")
@@ -28231,7 +28269,7 @@ async def area_valuation_land_use(prop_id: int, request: Request, csrf_token: st
         mapping = json.loads(mapa) if mapa else None
     except ValueError:
         mapping = None
-    return _doc_reply(area_valuation.import_land_use, db, _area_scope(user), prop_id, mapping, by=user.email or "")
+    return _doc_reply(area_valuation.import_land_use, db, _area_scope(user), prop_id, mapping, by=_sisgeo_email(user))
 
 
 @router.post("/sisgeo/imoveis/{prop_id}/avaliacao/nova")
@@ -28244,7 +28282,7 @@ async def area_valuation_new(prop_id: int, request: Request, csrf_token: str = F
         return denied
     from app.services import area_valuation
 
-    return _doc_reply(area_valuation.new_from, db, _area_scope(user), prop_id, de or None, by=user.email or "")
+    return _doc_reply(area_valuation.new_from, db, _area_scope(user), prop_id, de or None, by=_sisgeo_email(user))
 
 
 @router.post("/sisgeo/imoveis/{prop_id}/avaliacao/excluir")
@@ -28270,7 +28308,7 @@ async def area_valuation_photo_upload(prop_id: int, request: Request, csrf_token
     from app.services import area_valuation
 
     content = await foto.read(area_valuation.MAX_FOTO_BYTES + 1)
-    return await run_in_threadpool(_doc_reply, lambda: {"id": area_valuation.add_photo(db, _area_scope(user), prop_id, content, foto.content_type or "", by=user.email or "")})
+    return await run_in_threadpool(_doc_reply, lambda: {"id": area_valuation.add_photo(db, _area_scope(user), prop_id, content, foto.content_type or "", by=_sisgeo_email(user))})
 
 
 @router.get("/sisgeo/imoveis/{prop_id}/avaliacao/dados")
@@ -28300,9 +28338,9 @@ async def area_valuation_dados_read(prop_id: int, request: Request, csrf_token: 
         ctype = certidao.content_type or ""
     if progresso == "1":
         return _certidao_stream(request.app.dependency_overrides.get(get_db, get_db), _area_scope(user), prop_id, content or None, ctype, tipo,
-                                guardar=guardar == "1", by=user.email or "")
+                                guardar=guardar == "1", by=_sisgeo_email(user))
     return await run_in_threadpool(_doc_reply, area_valuation_dados.read, db, _area_scope(user), prop_id, upload=content or None,
-                                   content_type=ctype, kind=tipo, guardar=guardar == "1", by=user.email or "")
+                                   content_type=ctype, kind=tipo, guardar=guardar == "1", by=_sisgeo_email(user))
 
 
 def _certidao_stream(nova_sessao, scope, prop_id: int, upload: bytes | None, ctype: str, tipo: str, *, guardar: bool = False,
@@ -28391,7 +28429,7 @@ async def area_valuation_emit(
 
     def run() -> dict:
         row = area_valuation.emit(db, _area_scope(user), prop_id, purpose=finalidade, technician=int(tecnico) if tecnico.isdigit() else 0, attach=kinds,
-                                  photos=fotos == "1", by=user.email or "", extra={"banco": banco, "solicitante": solicitante, "art": art}, mapa=mapa != "0")
+                                  photos=fotos == "1", by=_sisgeo_email(user), extra={"banco": banco, "solicitante": solicitante, "art": art}, mapa=mapa != "0")
         return {"id": row.id, "number": row.number, "url": f"/sisgeo/avaliacao/laudos/{row.id}/pdf"}
 
     try:
@@ -28484,7 +28522,7 @@ async def area_records_cnd_cpf_emit(
             cpf=raw_cpf,
             birthdate=raw_birth,
             consent_confirmed=consent_ok,
-            requested_by=user.email or "",
+            requested_by=_sisgeo_email(user),
             force_refresh=force_refresh,
         )
     except cnd_federal_lookup.CndFederalError as exc:
@@ -28529,7 +28567,7 @@ async def area_records_cnd_cpf_upload(
             cpf=raw_cpf,
             pdf_bytes=content,
             filename=fname,
-            requested_by=user.email or "",
+            requested_by=_sisgeo_email(user),
         )
     except cnd_federal_lookup.CndFederalError as exc:
         return JSONResponse({"ok": False, "message": exc.message}, status_code=exc.status_code)
@@ -28688,7 +28726,7 @@ async def area_records_property_save(
     holder = {}
 
     def run():
-        holder["p"] = area_records.save_property(db, _area_scope(user), form, user.email or "", form.get("id") or None, perimeter)
+        holder["p"] = area_records.save_property(db, _area_scope(user), form, _sisgeo_email(user), form.get("id") or None, perimeter)
 
     reply = _area_record_reply(db, user, run, "Imóvel salvo." + note)
     if reply.status_code != 200:
@@ -28734,7 +28772,7 @@ def area_records_save_analysis(
         if current is not None:
             data.update({"location": current.location or location, "car_number": current.car_number or car_number,
                          "registration": current.registration, "notes": current.notes})
-        holder["p"] = area_records.save_property(db, _area_scope(user), data, user.email or "", current.id if current else None, perimeter)
+        holder["p"] = area_records.save_property(db, _area_scope(user), data, _sisgeo_email(user), current.id if current else None, perimeter)
 
     reply = _area_record_reply(db, user, run, "Análise salva em Imóveis.")
     if reply.status_code != 200:
@@ -28886,7 +28924,7 @@ def area_livestock_save(request: Request, client_id: int, csrf_token: str = Form
         return denied
     from app.services import area_livestock as live
 
-    return _area_livestock_reply(db, user, client_id, lambda: live.save_group(db, _area_scope(user), client_id, live.parse_payload(dados), user.email or "").id, "Animais salvos.")
+    return _area_livestock_reply(db, user, client_id, lambda: live.save_group(db, _area_scope(user), client_id, live.parse_payload(dados), _sisgeo_email(user)).id, "Animais salvos.")
 
 
 @router.post("/sisgeo/clientes/{client_id}/semoventes/grupos/{group_id}/excluir")
@@ -28908,7 +28946,7 @@ def area_livestock_copy(request: Request, client_id: int, csrf_token: str = Form
         return denied
     from app.services import area_livestock as live
 
-    return _area_livestock_reply(db, user, client_id, lambda: live.copy_last(db, _area_scope(user), client_id, user.email or ""), "Relação copiada. Confira os números.")
+    return _area_livestock_reply(db, user, client_id, lambda: live.copy_last(db, _area_scope(user), client_id, _sisgeo_email(user)), "Relação copiada. Confira os números.")
 
 
 @router.post("/sisgeo/clientes/{client_id}/semoventes/marca")
@@ -28923,7 +28961,7 @@ def area_livestock_brand_save(
     from app.services import area_livestock as live
 
     raw = imagem.file.read(live.MAX_FILE_BYTES + 1) if imagem and imagem.filename else None
-    return _area_livestock_reply(db, user, client_id, lambda: live.save_brand(db, _area_scope(user), client_id, live.parse_payload(dados), raw, user.email or ""), "Marca salva.")
+    return _area_livestock_reply(db, user, client_id, lambda: live.save_brand(db, _area_scope(user), client_id, live.parse_payload(dados), raw, _sisgeo_email(user)), "Marca salva.")
 
 
 @router.post("/sisgeo/clientes/{client_id}/semoventes/marca/desenho")
@@ -28960,7 +28998,7 @@ async def area_livestock_declarations_save(request: Request, client_id: int, csr
     for key, value in (await request.form()).multi_items():
         if re.fullmatch(r"pdf_[0-9]{1,3}", key) and getattr(value, "filename", ""):
             files[int(key[4:])] = (value.filename, await value.read(live.MAX_FILE_BYTES + 1))
-    return _area_livestock_reply(db, user, client_id, lambda: live.save_declarations(db, _area_scope(user), client_id, live.parse_payload(dados), files, user.email or ""), "Declaração salva.")
+    return _area_livestock_reply(db, user, client_id, lambda: live.save_declarations(db, _area_scope(user), client_id, live.parse_payload(dados), files, _sisgeo_email(user)), "Declaração salva.")
 
 
 @router.post("/sisgeo/clientes/{client_id}/semoventes/emitir")
@@ -28971,7 +29009,7 @@ def area_livestock_emit(request: Request, client_id: int, csrf_token: str = Form
         return denied
     from app.services import area_livestock as live
 
-    return _area_livestock_reply(db, user, client_id, lambda: live.emit(db, _area_scope(user), client_id, live.parse_payload(dados), user.email or "").id, "PDF pronto para imprimir e assinar.")
+    return _area_livestock_reply(db, user, client_id, lambda: live.emit(db, _area_scope(user), client_id, live.parse_payload(dados), _sisgeo_email(user)).id, "PDF pronto para imprimir e assinar.")
 
 
 def _area_livestock_file(db: Session, user: User, read, media_type: str, missing: str) -> Response:
@@ -29114,7 +29152,7 @@ def area_production_save(request: Request, client_id: int, csrf_token: str = For
     from app.services import area_livestock, area_production
 
     def run(scope):
-        prod = area_production.save(db, scope, client_id, area_livestock.parse_payload(dados), user.email or "", producao)
+        prod = area_production.save(db, scope, client_id, area_livestock.parse_payload(dados), _sisgeo_email(user), producao)
         return {"id": prod.id, "url": f"/sisgeo/clientes/{client_id}/producao/{prod.id}", "message": "Produção gravada."}
 
     return _area_production_json(db, user, run)
@@ -29181,7 +29219,7 @@ def area_sheets_save(request: Request, csrf_token: str = Form(...), dados: str =
 
     def run(scope):
         data = area_livestock.parse_payload(dados)
-        area_production.save_prices(db, scope, data, user.email or "")
+        area_production.save_prices(db, scope, data, _sisgeo_email(user))
         return {"data": area_production.sheets_overview(db, scope, data.get("ano")), "message": "Planilha gravada. As receitas foram recalculadas."}
 
     return _area_production_json(db, user, run)
@@ -29194,7 +29232,7 @@ def area_sheets_model_save(request: Request, csrf_token: str = Form(...), dados:
 
     def run(scope):
         data = area_livestock.parse_payload(dados)
-        area_production.save_model(db, scope, data, user.email or "")
+        area_production.save_model(db, scope, data, _sisgeo_email(user))
         msg = "Modelo de volta ao padrão do SiSGeo." if data.get("padrao") else "Modelo gravado. As produções novas já usam ele."
         return {"data": area_production.sheets_overview(db, scope, data.get("ano")), "message": msg}
 
@@ -29207,7 +29245,7 @@ def area_sheets_new_year(request: Request, csrf_token: str = Form(...), ano: str
     from app.services import area_production
 
     def run(scope):
-        year = area_production.copy_year(db, scope, ano, user.email or "")
+        year = area_production.copy_year(db, scope, ano, _sisgeo_email(user))
         return {"data": area_production.sheets_overview(db, scope, year), "message": f"Preços de {year} abertos com os do ano anterior. Atualize o que mudou."}
 
     return _area_production_json(db, user, run)
@@ -29235,7 +29273,7 @@ def area_herd_tables_save(request: Request, csrf_token: str = Form(...), dados: 
     from app.services import area_herd_tables, area_livestock
 
     def run(scope):
-        area_herd_tables.save(db, scope, area_livestock.parse_payload(dados), user.email or "")
+        area_herd_tables.save(db, scope, area_livestock.parse_payload(dados), _sisgeo_email(user))
         return {"data": area_herd_tables.page_data(db, scope), "message": "Tabelas gravadas. As produções e capacidades já usam os novos valores."}
 
     return _area_production_json(db, user, run)
@@ -29263,7 +29301,7 @@ def area_animal_values_save(request: Request, csrf_token: str = Form(...), dados
     from app.services import area_animal_values, area_livestock
 
     def run(scope):
-        area_animal_values.save(db, scope, area_livestock.parse_payload(dados), user.email or "")
+        area_animal_values.save(db, scope, area_livestock.parse_payload(dados), _sisgeo_email(user))
         return {"data": area_animal_values.page_data(db, scope), "message": "Valores gravados. A relação de semoventes já usa os novos valores."}
 
     return _area_production_json(db, user, run)
@@ -29292,7 +29330,7 @@ def area_report_settings_general(request: Request, csrf_token: str = Form(...), 
     from app.services import area_livestock, area_report_settings
 
     def run(scope):
-        area_report_settings.save_general(db, scope, area_livestock.parse_payload(dados), user.email or "")
+        area_report_settings.save_general(db, scope, area_livestock.parse_payload(dados), _sisgeo_email(user))
         return {"data": area_report_settings.page_data(db, scope), "message": "Gravado. Vale para os próximos laudos."}
 
     return _area_production_json(db, user, run)
@@ -29305,7 +29343,7 @@ def area_report_settings_model(request: Request, kind: str, csrf_token: str = Fo
     from app.services import area_livestock, area_report_settings
 
     def run(scope):
-        area_report_settings.save_model(db, scope, kind, area_livestock.parse_payload(dados), user.email or "")
+        area_report_settings.save_model(db, scope, kind, area_livestock.parse_payload(dados), _sisgeo_email(user))
         return {"data": area_report_settings.page_data(db, scope), "message": "Modelo gravado. Os próximos laudos já saem assim."}
 
     return _area_production_json(db, user, run)
@@ -29365,7 +29403,7 @@ def area_pasture_save(request: Request, client_id: int, imovel: int, csrf_token:
     validate_csrf(request, csrf_token)
     from app.services import area_livestock, area_pasture
 
-    return _area_pasture_json(db, user, client_id, imovel, request.query_params.get("ano"), lambda scope: area_pasture.save_pasture(db, scope, client_id, imovel, area_livestock.parse_payload(dados), user.email or ""),
+    return _area_pasture_json(db, user, client_id, imovel, request.query_params.get("ano"), lambda scope: area_pasture.save_pasture(db, scope, client_id, imovel, area_livestock.parse_payload(dados), _sisgeo_email(user)),
                               "Pasto salvo. O total foi refeito.")
 
 
@@ -29381,7 +29419,7 @@ def area_pasture_food(request: Request, client_id: int, imovel: int, csrf_token:
         itens = _json.loads(dados or "[]")
     except ValueError:
         itens = None
-    return _area_pasture_json(db, user, client_id, imovel, request.query_params.get("ano"), lambda scope: area_pasture.save_food(db, scope, client_id, imovel, itens, user.email or ""),
+    return _area_pasture_json(db, user, client_id, imovel, request.query_params.get("ano"), lambda scope: area_pasture.save_food(db, scope, client_id, imovel, itens, _sisgeo_email(user)),
                               "Áreas de alimento salvas. O total foi refeito.")
 
 
@@ -29391,7 +29429,7 @@ def area_pasture_confirm(request: Request, client_id: int, imovel: int, csrf_tok
     validate_csrf(request, csrf_token)
     from app.services import area_pasture
 
-    return _area_pasture_json(db, user, client_id, imovel, request.query_params.get("ano"), lambda scope: area_pasture.confirm_pasture(db, scope, client_id, imovel, pasto, user.email or ""), "Capim confirmado.")
+    return _area_pasture_json(db, user, client_id, imovel, request.query_params.get("ano"), lambda scope: area_pasture.confirm_pasture(db, scope, client_id, imovel, pasto, _sisgeo_email(user)), "Capim confirmado.")
 
 
 @router.post("/sisgeo/clientes/{client_id}/capacidade/{imovel}/calculo")
@@ -29400,7 +29438,7 @@ def area_pasture_settings(request: Request, client_id: int, imovel: int, csrf_to
     validate_csrf(request, csrf_token)
     from app.services import area_livestock, area_pasture
 
-    return _area_pasture_json(db, user, client_id, imovel, request.query_params.get("ano"), lambda scope: area_pasture.save_settings(db, scope, client_id, imovel, area_livestock.parse_payload(dados), user.email or ""),
+    return _area_pasture_json(db, user, client_id, imovel, request.query_params.get("ano"), lambda scope: area_pasture.save_settings(db, scope, client_id, imovel, area_livestock.parse_payload(dados), _sisgeo_email(user)),
                               "Cálculo atualizado.")
 
 
@@ -29410,7 +29448,7 @@ def area_pasture_ceilings(request: Request, client_id: int, imovel: int, csrf_to
     validate_csrf(request, csrf_token)
     from app.services import area_livestock, area_pasture
 
-    return _area_pasture_json(db, user, client_id, imovel, request.query_params.get("ano"), lambda scope: area_pasture.save_ceilings(db, scope, area_livestock.parse_payload(dados), user.email or ""),
+    return _area_pasture_json(db, user, client_id, imovel, request.query_params.get("ano"), lambda scope: area_pasture.save_ceilings(db, scope, area_livestock.parse_payload(dados), _sisgeo_email(user)),
                               "Teto da região salvo. Vale para todos os imóveis.")
 
 
@@ -29490,7 +29528,7 @@ def area_glebas_save(request: Request, prop_id: int, csrf_token: str = Form(...)
     from app.services import area_glebas
 
     def run():
-        item = area_glebas.save_gleba(db, _area_scope(user), prop_id, area_glebas.parse_payload(dados), user.email or "")
+        item = area_glebas.save_gleba(db, _area_scope(user), prop_id, area_glebas.parse_payload(dados), _sisgeo_email(user))
         return item.property_id, item.id
 
     return _area_gleba_reply(db, user, run, "Gleba salva.")
@@ -29646,7 +29684,7 @@ async def area_property_owners_save(prop_id: int, request: Request, csrf_token: 
 
     data = _area_cession_form(await request.form())
     return await run_in_threadpool(_area_cession_reply, db, user, prop_id,
-                                   lambda: area_cessions.save_owners(db, _area_scope(user), prop_id, data.get("owners") or [], user.email or ""), "Proprietários salvos.")
+                                   lambda: area_cessions.save_owners(db, _area_scope(user), prop_id, data.get("owners") or [], _sisgeo_email(user)), "Proprietários salvos.")
 
 
 @router.post("/sisgeo/imoveis/{prop_id}/cessoes/salvar")
@@ -29659,7 +29697,7 @@ async def area_cession_save(prop_id: int, request: Request, csrf_token: str = Fo
 
     data = _area_cession_form(await request.form())
     return await run_in_threadpool(_area_cession_reply, db, user, prop_id,
-                                   lambda: area_cessions.save_cession(db, _area_scope(user), prop_id, data, user.email or "", data.get("id") or None), "Cessão guardada.")
+                                   lambda: area_cessions.save_cession(db, _area_scope(user), prop_id, data, _sisgeo_email(user), data.get("id") or None), "Cessão guardada.")
 
 
 @router.post("/sisgeo/cessoes/{cession_id}/{action}")
@@ -29693,7 +29731,7 @@ async def area_cession_action(cession_id: int, action: str, request: Request, cs
             area_cessions.end_cession(db, scope, c, data.get("on"))
             return c
         if action == "renovar":
-            return area_cessions.renew(db, scope, c, user.email or "")
+            return area_cessions.renew(db, scope, c, _sisgeo_email(user))
         if action == "assinado":
             area_cessions.attach_signed(db, scope, c, signed[0], signed[1])
             return c
@@ -29827,7 +29865,7 @@ async def area_contract_clause_save(request: Request, csrf_token: str = Form(...
 
     items = _area_clauses_json(paras)
     return await run_in_threadpool(_area_clauses_reply, db, user, None,
-                                   lambda scope: area_cession_clauses.save_mine(db, scope, title, items, user.email or "", id or None), "Cláusula guardada em Minhas cláusulas.")
+                                   lambda scope: area_cession_clauses.save_mine(db, scope, title, items, _sisgeo_email(user), id or None), "Cláusula guardada em Minhas cláusulas.")
 
 
 @router.post("/sisgeo/clausulas/{clause_id}/excluir")
@@ -29858,7 +29896,7 @@ def area_templates_page(request: Request, tipo: str = "comodato", db: Session = 
         return denied
     from app.services import area_contract_templates
 
-    data = area_contract_templates.overview(db, _area_scope(user), user.email or "")
+    data = area_contract_templates.overview(db, _area_scope(user), _sisgeo_email(user))
     db.commit()
     data["kind"] = tipo if tipo in area_contract_templates.KIND_KEYS else "comodato"
     return templates.TemplateResponse(
@@ -29878,7 +29916,7 @@ def area_template_editor_page(kind: str, request: Request, db: Session = Depends
 
     scope = _area_scope(user)
     try:
-        row = area_contract_templates.start_draft(db, scope, kind, user.email or "")
+        row = area_contract_templates.start_draft(db, scope, kind, _sisgeo_email(user))
         db.commit()
     except area_records.AreaRecordError:
         db.rollback()
@@ -29902,7 +29940,7 @@ def _area_templates_reply(db: Session, user: User, action, ok_message: str, edit
         if editor_kind and isinstance(result, area_contract_templates.AreaContractTemplate):
             out["data"] = area_contract_templates.editor(db, scope, result)
         else:
-            out["page"] = area_contract_templates.overview(db, scope, user.email or "")
+            out["page"] = area_contract_templates.overview(db, scope, _sisgeo_email(user))
             db.commit()
         return JSONResponse(out)
     except area_records.AreaRecordError as exc:
@@ -29925,7 +29963,7 @@ async def area_template_save(kind: str, request: Request, csrf_token: str = Form
 
     items = _area_clauses_json(clauses)
     return await run_in_threadpool(_area_templates_reply, db, user,
-                                   lambda scope: area_contract_templates.save_draft(db, scope, kind, items, user.email or ""), "Rascunho salvo.", kind)
+                                   lambda scope: area_contract_templates.save_draft(db, scope, kind, items, _sisgeo_email(user)), "Rascunho salvo.", kind)
 
 
 @router.post("/sisgeo/configuracoes/contratos/{kind}/previa")
@@ -29959,8 +29997,8 @@ async def area_template_approve(kind: str, request: Request, csrf_token: str = F
 
     def run(scope):
         if clauses:
-            area_contract_templates.save_draft(db, scope, kind, _area_clauses_json(clauses), user.email or "")
-        row = area_contract_templates.approve(db, scope, kind, user.email or "", note)
+            area_contract_templates.save_draft(db, scope, kind, _area_clauses_json(clauses), _sisgeo_email(user))
+        row = area_contract_templates.approve(db, scope, kind, _sisgeo_email(user), note)
         return row.number
 
     return await run_in_threadpool(_area_templates_reply, db, user, run, "Nova versão aprovada. Os contratos novos já usam ela.")
@@ -30006,7 +30044,7 @@ async def area_template_draft_from(template_id: int, request: Request, csrf_toke
 
     def run(scope):
         row = area_contract_templates.get(db, scope, template_id)
-        area_contract_templates.start_draft(db, scope, row.kind, user.email or "", row.id)
+        area_contract_templates.start_draft(db, scope, row.kind, _sisgeo_email(user), row.id)
 
     return await run_in_threadpool(_area_templates_reply, db, user, run, "Rascunho pronto para editar.")
 
@@ -30114,7 +30152,7 @@ async def area_company_save(request: Request, csrf_token: str = Form(...), db: S
         upload = form.get(key)
         files[key] = await upload.read(area_company.MAX_LOGO_BYTES + 1) if getattr(upload, "filename", "") else None
     fields = {key: value for key, value in form.items() if isinstance(value, str)}
-    return await run_in_threadpool(_area_company_reply, db, user, lambda: area_company.save(db, _area_scope(user), fields, user.email or "", files["logo"], files["logo_source"]), "Empresa salva.")
+    return await run_in_threadpool(_area_company_reply, db, user, lambda: area_company.save(db, _area_scope(user), fields, _sisgeo_email(user), files["logo"], files["logo_source"]), "Empresa salva.")
 
 
 @router.get("/sisgeo/empresa/logotipo")
@@ -30141,7 +30179,7 @@ async def area_company_technician_save(request: Request, csrf_token: str = Form(
     from app.services import area_company
 
     fields = dict(await request.form())
-    return _area_company_reply(db, user, lambda: area_company.save_technician(db, _area_scope(user), fields, user.email or ""), "Técnico salvo.")
+    return _area_company_reply(db, user, lambda: area_company.save_technician(db, _area_scope(user), fields, _sisgeo_email(user)), "Técnico salvo.")
 
 
 @router.post("/sisgeo/empresa/tecnicos/{technician_id}/{action}")

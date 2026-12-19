@@ -21,10 +21,12 @@ from app.models.user import User
 SESSION_ORG_KEY = "support_organization_id"
 SESSION_STARTED_KEY = "support_started_at"
 SESSION_REASON_KEY = "support_reason"
+SESSION_ACTING_KEY = "support_acting_user_id"  # no SiSGeo, cada pessoa vê só o que criou: em nome de quem
 MAX_DURATION_SECONDS = 8 * 60 * 60  # depois de 8 horas o suporte termina sozinho
 
 _ORG_ATTR = "_support_organization"
 _REAL_ORG_ATTR = "_support_real_organization_id"
+_ACTING_ATTR = "_support_acting_user"
 
 
 def _reapply(target: User, *_args) -> None:
@@ -63,13 +65,14 @@ def start_support(request: Request, organization: Organization, reason: str = ""
     request.session[SESSION_ORG_KEY] = organization.id
     request.session[SESSION_STARTED_KEY] = int(time.time())
     request.session[SESSION_REASON_KEY] = (reason or "").strip()[:200]
+    request.session.pop(SESSION_ACTING_KEY, None)
     # fazenda e safra escolhidas são da conta anterior
     request.session.pop("active_farm_id", None)
     request.session.pop("active_season_id", None)
 
 
 def stop_support(request: Request) -> None:
-    for key in (SESSION_ORG_KEY, SESSION_STARTED_KEY, SESSION_REASON_KEY, "active_farm_id", "active_season_id"):
+    for key in (SESSION_ORG_KEY, SESSION_STARTED_KEY, SESSION_REASON_KEY, SESSION_ACTING_KEY, "active_farm_id", "active_season_id"):
         request.session.pop(key, None)
 
 
@@ -99,7 +102,47 @@ def apply_support_organization(request: Request, db: Session, user: User) -> Org
         user.__dict__[_REAL_ORG_ATTR] = user.organization_id
     user.__dict__[_ORG_ATTR] = org
     _reapply(user)
+    user.__dict__[_ACTING_ATTR] = _resolve_acting_user(request, db, org)
     return org
+
+
+def organization_members(db: Session, org: Organization) -> list[User]:
+    """Usuários ativos da organização (pelo cadastro gravado, não pela sessão de suporte)."""
+    return (db.query(User).filter(User.organization_id == org.id, User.is_active.is_(True))
+            .order_by(User.name, User.id).all())
+
+
+def _resolve_acting_user(request: Request, db: Session, org: Organization) -> User | None:
+    """Em nome de quem o SiSGeo trabalha: o escolhido, senão o responsável, senão o primeiro usuário ativo."""
+    members = [m for m in organization_members(db, org) if not is_super_admin_email(m.email)]
+    by_id = {m.id: m for m in members}
+    try:
+        chosen = int(request.session.get(SESSION_ACTING_KEY) or 0)
+    except (TypeError, ValueError):
+        chosen = 0
+    acting = by_id.get(chosen) or by_id.get(getattr(org, "primary_user_id", None)) or (members[0] if members else None)
+    if acting is None:
+        request.session.pop(SESSION_ACTING_KEY, None)
+    else:
+        request.session[SESSION_ACTING_KEY] = acting.id
+    return acting
+
+
+def choose_acting_user(request: Request, db: Session, org: Organization, user_id: int) -> User | None:
+    member = next((m for m in organization_members(db, org) if m.id == user_id and not is_super_admin_email(m.email)), None)
+    if member is not None:
+        request.session[SESSION_ACTING_KEY] = member.id
+    return member
+
+
+def acting_user(user: User | None) -> User | None:
+    return user.__dict__.get(_ACTING_ATTR) if in_support(user) else None
+
+
+def acting_email(user: User | None) -> str:
+    """E-mail que separa os dados do SiSGeo: o do usuário escolhido no suporte, senão o próprio."""
+    acting = acting_user(user)
+    return ((acting.email if acting else None) or (user.email if user else "") or "")
 
 
 def in_support(user: User | None) -> bool:

@@ -14788,6 +14788,9 @@ html[data-sf-theme="dark"] .spb { background: #2A2110; border-bottom: 1px solid 
 html[data-sf-theme="dark"] .spb-ico { background: #D18A00; color: #FFFFFF; }
 html[data-sf-theme="dark"] .spb-txt strong { color: #F2BD5C; }
 html[data-sf-theme="dark"] .spb-txt small { color: #F2BD5C; }
+html[data-sf-theme="dark"] .spb-who { color: #F2BD5C; }
+html[data-sf-theme="dark"] .spb-who select { border: 1px solid #7A5A1E; background-color: #121916; color: #F2BD5C; }
+html[data-sf-theme="dark"] .spb-who b { color: #F2BD5C; }
 html[data-sf-theme="dark"] .spb-btn { background: #121916; color: #F2BD5C; }
 html[data-sf-theme="dark"] .spb-btn:hover { background: #D18A00; color: #FFFFFF; }
 /* subscription_plans.html */

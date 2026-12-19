@@ -124,3 +124,50 @@ def test_organizacao_arquivada_ou_inexistente_encerra_o_suporte(ctx):
     assert support_session.SESSION_ORG_KEY not in request.session
     response = routes.enter_organization_support_action(9999, _request(), "x", "", ctx.db, ctx.admin)
     assert response.headers["location"] == "/organizacoes"
+
+
+def test_sisgeo_em_suporte_ve_e_grava_como_usuario_da_organizacao(ctx):
+    from app.services import area_records
+
+    beto = User(name="Beto", email="beto@example.com", hashed_password="x", organization_id=ctx.client.id, is_active=True)
+    ctx.db.add(beto)
+    ctx.client.primary_user_id = ctx.other.id
+    ctx.db.commit()
+    area_records.save_client(ctx.db, area_records.Scope(ctx.client.id, "ana@example.com"), {"name": "Cliente da Ana"}, "ana@example.com")
+    area_records.save_client(ctx.db, area_records.Scope(ctx.client.id, "beto@example.com"), {"name": "Cliente do Beto"}, "beto@example.com")
+    ctx.db.commit()
+
+    request = _request()
+    routes.enter_organization_support_action(ctx.client.id, request, "x", "", ctx.db, ctx.admin)
+    db, user = _fresh_user(ctx.engine, SUPER)
+    support_session.apply_support_organization(request, db, user)
+    # começa pelo responsável principal
+    assert routes._sisgeo_email(user) == "ana@example.com"
+    assert [c.name for c in area_records.list_clients(db, routes._area_scope(user))] == ["Cliente da Ana"]
+
+    # trocar de usuário na faixa do topo
+    routes.choose_support_user_action(request, "x", beto.id, "/sisgeo/clientes", db, user)
+    assert db.query(AuditLog).filter_by(event_type="suporte.trocar_usuario").count() == 1
+    db.close()
+    db, user = _fresh_user(ctx.engine, SUPER)
+    support_session.apply_support_organization(request, db, user)
+    assert [c.name for c in area_records.list_clients(db, routes._area_scope(user))] == ["Cliente do Beto"]
+
+    # o que o super admin cadastra aparece para o usuário escolhido
+    area_records.save_client(db, routes._area_scope(user), {"name": "Feito no suporte"}, routes._sisgeo_email(user))
+    db.commit()
+    names = [c.name for c in area_records.list_clients(db, area_records.Scope(ctx.client.id, "beto@example.com"))]
+    assert "Feito no suporte" in names
+
+    # usuário de outra organização não pode ser escolhido
+    routes.choose_support_user_action(request, "x", ctx.admin.id, "/sisgeo", db, user)
+    assert request.session[support_session.SESSION_ACTING_KEY] == beto.id
+
+    html = routes.templates.env.get_template("partials/support_banner.html").render(
+        support_mode={"organization": user.organization, "acting": support_session.acting_user(user),
+                      "members": support_session.organization_members(db, user.organization)}, csrf_token="tok")
+    assert 'action="/suporte/usuario"' in html and "selected>Beto" in html
+    db.close()
+
+    # fora do suporte, o SiSGeo volta a usar o próprio e-mail
+    assert routes._sisgeo_email(ctx.admin) == SUPER

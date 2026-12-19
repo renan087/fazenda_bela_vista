@@ -154,7 +154,8 @@ def unavailable_reason(db: Session, area_ha: float) -> str | None:
 
 
 def enqueue(db: Session, *, user_id: int, organization_id: int | None, geometry: dict[str, Any], area_ha: float, engine: int,
-            sources: list[str] | None = None, profile: bool = False, org_limit: int = 0, user_limit: int = 0) -> SisgeoJob:
+            sources: list[str] | None = None, profile: bool = False, org_limit: int = 0, user_limit: int = 0,
+            owner_email: str | None = None) -> SisgeoJob:
     """Grava o pedido. Se o mesmo pedido do usuário já está em andamento, devolve o que existe.
 
     org_limit e user_limit: análises por mês da conta e do usuário (0 = sem limite)."""
@@ -180,6 +181,8 @@ def enqueue(db: Session, *, user_id: int, organization_id: int | None, geometry:
     if engine == 8:
         from app.services import area_analysis, area_seasons
         payload["seasons"] = area_seasons.pack(area_analysis.geometry_bounds(geometry))
+    if owner_email:  # modo suporte: a análise fica com o usuário da organização, não com o super admin
+        payload["owner_email"] = owner_email
     job = SisgeoJob(id=job_id, organization_id=organization_id, user_id=user_id, request_key=request_key, status=QUEUED, engine=engine,
                     area_ha=area_ha, payload=json.dumps(payload), attempts=0, next_attempt_at=_now(), created_at=_now())
     db.add(job)
@@ -327,7 +330,7 @@ def _keep_saved(sessions, job_id: str, data: dict[str, Any], base: Any) -> None:
                 return
             payload = json.loads(row.payload)
             if not payload.get("sources"):
-                sisgeo_saved.keep_review(db, Scope(row.organization_id, row.email or ""), payload["geometry"], data, base)
+                sisgeo_saved.keep_review(db, Scope(row.organization_id, payload.get("owner_email") or row.email or ""), payload["geometry"], data, base)
     except Exception:
         logger.exception("SiSGeo: não consegui guardar a análise %s no imóvel", job_id)
 
