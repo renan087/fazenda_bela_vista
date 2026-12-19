@@ -233,7 +233,9 @@ def current(db: Session, scope: Any, prop: AreaProperty, *, create: bool = False
     org = _org(scope)
     q = db.query(AreaValuation).filter(AreaValuation.property_id == prop.id)
     q = q.filter(AreaValuation.organization_id.is_(None) if org is None else AreaValuation.organization_id == org)
-    v = q.order_by(AreaValuation.id.desc()).first()
+    # a aberta é a mais nova, salvo quando uma guardada foi reaberta ("aberta_em" na própria avaliação)
+    todas = q.order_by(AreaValuation.id.desc()).limit(50).all()
+    v = max(todas, key=lambda x: ((x.data or {}).get("aberta_em") or "", x.id)) if todas else None
     if v is None and create:
         v = AreaValuation(organization_id=org, property_id=prop.id, data={"classes": [], "amostras": [], "benfeitorias": [], "dados": {}}, created_by=(by or "")[:255])
         db.add(v)
@@ -406,7 +408,23 @@ def new_from(db: Session, scope: Any, property_id: Any, source_id: Any = None, *
     ids = _copy_photos(db, src, v)
     for b in data.get("benfeitorias") or []:
         b["fotos"] = [ids[f] for f in b.get("fotos") or [] if f in ids]
+    data["aberta_em"] = _agora()
     v.data = data
+    db.commit()
+    return state(db, scope, prop.id)
+
+
+def _agora() -> str:
+    return datetime.now().isoformat(timespec="microseconds")
+
+
+def reopen(db: Session, scope: Any, property_id: Any, valuation_id: Any) -> dict:
+    """Volta para uma avaliação guardada sem copiar nada; a que estava aberta fica guardada como estava."""
+    prop = _prop(db, scope, property_id)
+    v = _of_property(db, scope, prop).filter(AreaValuation.id == int(valuation_id)).first() if str(valuation_id or "").isdigit() else None
+    if v is None:
+        raise AreaRecordError("Avaliação não encontrada. Atualize a página.")
+    v.data = {**(v.data or {}), "aberta_em": _agora()}  # não mexe em updated_at: reabrir não muda a avaliação
     db.commit()
     return state(db, scope, prop.id)
 
@@ -426,11 +444,12 @@ def delete_current(db: Session, scope: Any, property_id: Any) -> dict:
 
 def _history(db: Session, scope: Any, prop: AreaProperty, reps: list[AreaValuationReport]) -> list[dict]:
     out = []
+    aberta = getattr(current(db, scope, prop), "id", None)
     for v in _of_property(db, scope, prop).order_by(AreaValuation.id.desc()).limit(20):
         c = compute(v.data or {})
         when = v.updated_at or v.created_at
         mine = [r for r in reps if r.valuation_id == v.id]
-        out.append({"id": v.id, "date": when.strftime("%d/%m/%Y") if when else "", "valor": c["valor"], "area": c["area"], "benf": len(c["benfeitorias"]),
+        out.append({"id": v.id, "aberta": v.id == aberta, "date": when.strftime("%d/%m/%Y") if when else "", "valor": c["valor"], "area": c["area"], "benf": len(c["benfeitorias"]),
                     "laudos": [{"id": r.id, "number": r.number, "date": r.created_at.strftime("%d/%m/%Y") if r.created_at else ""} for r in mine]})
     return out
 

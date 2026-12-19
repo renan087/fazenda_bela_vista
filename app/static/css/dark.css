@@ -11408,6 +11408,10 @@ html[data-sf-theme="dark"] .av2-ld.is-w { background: #2A2110; }
 html[data-sf-theme="dark"] .av2-ld.is-w .av2-ld-i { background: #121916; color: #F2BD5C; }
 html[data-sf-theme="dark"] .av2-ld.is-w .av2-ld-h p { color: #F2BD5C; }
 html[data-sf-theme="dark"] .av2-ld.is-w .av2-ld-cp { background: #121916; }
+html[data-sf-theme="dark"] .av-menu-n { background: #1D2A1D; color: #9BCB6B; }
+html[data-sf-theme="dark"] .av-ls-it small { color: var(--sub); }
+html[data-sf-theme="dark"] .av-ls-g { background: var(--soft); }
+html[data-sf-theme="dark"] .av-ls-g>p { color: var(--sub); }
 /* sisgeo_boi.css */
 html[data-sf-theme="dark"] .boi-lados { border: 1px solid #222C27; background: #1A231F; }
 html[data-sf-theme="dark"] .boi-lados button { background: transparent; color: #A3ADA6; }

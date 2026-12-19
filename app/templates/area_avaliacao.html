@@ -1,7 +1,7 @@
 {% extends "area_analysis_layout.html" %}
 {% block title %}{{ title }}{% endblock %}
 {% block body_class %} ax-rola{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=16"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_avaliacao.css') }}?v=15">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=16"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_avaliacao.css') }}?v=16">{% endblock %}
 {% macro ic(d, size=18, sw=1.8) -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ sw }}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ d }}"/></svg>{%- endmacro %}
 {% block content %}
 <div class="av" data-av data-csrf="{{ csrf_token }}" data-back="{{ av_back }}">
@@ -17,8 +17,7 @@
           <button type="button" role="menuitem" data-av="dados">{{ ic('M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5') }}Dados do laudo</button>
           <button type="button" role="menuitem" data-av="trazer">{{ ic('M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14') }}Trazer o uso do solo da análise</button>
           <button type="button" role="menuitem" data-av="uso-novo">{{ ic('M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4') }}Informar as áreas à mão</button>
-          <button type="button" role="menuitem" data-av="nova">{{ ic('M8 8h11v11H8zM5 16V5h11') }}Nova avaliação a partir desta</button>
-          <button type="button" role="menuitem" data-av="anteriores">{{ ic('M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3 2') }}Avaliações anteriores</button>
+          <button type="button" role="menuitem" data-av="laudos">{{ ic('M7 3h7l4 4v14H7zM14 3v4h4M9.5 14.5l2 2 3.5-4') }}Laudos emitidos<span class="av-menu-n" data-av-nlaudos></span></button>
           <div class="av-menu-hr" role="separator"></div>
           <button type="button" role="menuitem" class="is-sai" data-av="excluir">{{ ic('M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3') }}Excluir esta avaliação</button>
         </div>
@@ -46,5 +45,5 @@
 <script src="/static/js/sisgeo_endereco.js?v=4"></script>
 <script src="/static/js/sisgeo_imovel.js?v=22"></script>
 <script src="/static/js/sisgeo_avaliacao_dados.js?v=11"></script>
-<script src="/static/js/sisgeo_avaliacao.js?v=10"></script>
+<script src="/static/js/sisgeo_avaliacao.js?v=11"></script>
 {% endblock %}

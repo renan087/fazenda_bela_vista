@@ -28291,6 +28291,19 @@ async def area_valuation_new(prop_id: int, request: Request, csrf_token: str = F
     return _doc_reply(area_valuation.new_from, db, _area_scope(user), prop_id, de or None, by=_sisgeo_email(user))
 
 
+@router.post("/sisgeo/imoveis/{prop_id}/avaliacao/abrir")
+async def area_valuation_reopen(prop_id: int, request: Request, csrf_token: str = Form(...), de: str = Form(""), db: Session = Depends(get_db),
+                                user: User = Depends(get_current_user_web)):
+    """Volta para uma avaliação guardada do imóvel, sem copiar; a aberta fica guardada como estava."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_valuation
+
+    return _doc_reply(area_valuation.reopen, db, _area_scope(user), prop_id, de)
+
+
 @router.post("/sisgeo/imoveis/{prop_id}/avaliacao/excluir")
 async def area_valuation_delete(prop_id: int, request: Request, csrf_token: str = Form(...), db: Session = Depends(get_db),
                                 user: User = Depends(get_current_user_web)):

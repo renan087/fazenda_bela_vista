@@ -237,3 +237,20 @@ def test_issued_report_shows_open_and_a_later_change_asks_for_the_updated_one(ar
                                                                      "valor": json.dumps([{"key": "pastagem", "name": "Pastagem", "area": 110, "classe": "III", "acesso": "Ótima"}])})
     laudo = r.json()["data"]["valuation"]["laudo"]
     assert laudo["mudou"] and laudo["number"] == out["number"] and laudo["value"] == "720.000,00" and laudo["alterada"]
+
+
+def test_saved_valuation_reopens_without_a_copy_and_new_edits_go_to_it(area_app):  # noqa: F811
+    o = Office(area_app)
+    prop = o.prop(o.client("Paulo Exemplo", "111.444.777-35"))
+    base = f"/sisgeo/imoveis/{prop}/avaliacao"
+    _save(o, prop, "classes", [{"key": "pastagem", "name": "Pastagem", "area": 100, "classe": "III"}])
+    _save(o, prop, "ideal_ha", 10000)
+    antiga = o.post(base + "/nova").json()["data"]["history"][1]["id"]
+    _save(o, prop, "ideal_ha", 12000)
+    data = o.post(base + "/abrir", de=str(antiga)).json()["data"]
+    assert len(data["history"]) == 2 and data["valuation"]["id"] == antiga and data["calc"]["ideal_ha"] == 10000
+    assert [h["aberta"] for h in data["history"]] == [False, True]
+    assert _save(o, prop, "ideal_ha", 11000)["ideal_ha"] == 11000  # a edição vai para a reaberta
+    data = o.post(base + "/abrir", de=str(data["history"][0]["id"])).json()["data"]
+    assert data["calc"]["ideal_ha"] == 12000 and [h["aberta"] for h in data["history"]] == [True, False]
+    assert o.post(base + "/abrir", de="999").status_code == 422

@@ -23,6 +23,7 @@
     foto: 'M4 7h3l2-3h6l2 3h3v13H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', up: 'M12 16V4M7 9l5-5 5 5M4 20h16', check: 'M5 12.5 10 17l9-10', chev: 'm9 6 6 6-6 6', seta: 'M5 12h14M13 6l6 6-6 6',
     trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
     emitir: 'M7 3h7l4 4v14H7zM14 3v4h4M12 11v6M9.5 14.5 12 17l2.5-2.5', laudo: 'M7 3h7l4 4v14H7zM14 3v4h4M9.5 14.5l2 2 3.5-4', gira: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
+    volta: 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5',
     alert: 'M12 8v5M12 16.5h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z', troca: 'M4.5 8.5h13M14 5l3.5 3.5L14 12M19.5 15.5h-13M10 12l-3.5 3.5L10 19',
   };
   const ic = (k, s = 18, sw = 1.9) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[k]}"/></svg>`;
@@ -167,7 +168,7 @@
       : `<div class="av2-ld"><div class="av2-ld-h"><span class="av2-ld-i" aria-hidden="true">${ic('laudo', 20)}</span><div><h2>Laudo nº ${esc(l.number)}</h2><p>Emitido em ${esc(l.date)}</p></div></div>
         <div class="av2-ld-cp"><div><span>Valor no laudo</span><b>R$ ${esc(l.value)}</b></div></div>
         <p class="av2-ld-ok">${ic('check', 16, 2.2)}Nada mudou na avaliação depois deste laudo</p>
-        <div class="av2-ld-a"><button type="button" class="av-lk is-cel" data-av="de-novo">Emitir de novo</button><button type="button" class="av-lk" data-av="anteriores">Ver todos os laudos</button></div></div>`;
+        <div class="av2-ld-a"><button type="button" class="av-lk is-cel" data-av="de-novo">Emitir de novo</button><button type="button" class="av-lk" data-av="laudos">Ver todos os laudos</button></div></div>`;
     root.querySelector('[data-av-check]').innerHTML = l && ok === L.length ? card : `${card}<h2${l ? ' class="av2-ld-sub"' : ''}>${l ? 'Ainda falta para o próximo laudo' : 'Para emitir o laudo'}</h2><p>${ok === L.length ? 'Tudo pronto' : `${ok} de ${L.length} prontos`}</p>
       <div class="av2-pg" aria-hidden="true"><i style="width:${Math.round((100 * ok) / L.length)}%"></i></div>
       ${L.map((x) => `<div class="av2-sp"><span class="av2-oi${x.ok ? '' : ' is-w'}" aria-hidden="true">${ic(x.ok ? 'check' : 'alert', 15, 2.2)}</span><div><b>${esc(x.label)}</b><small>${esc(x.sub)}</small>
@@ -635,25 +636,29 @@
   };
 
   // ------------------------------------------------------------ avaliações: nova, anteriores e excluir
-  const novaDe = async (de, g) => {
-    const out = await envia('/nova', de ? { de: String(de) } : {});
-    D = out.data; render();
-    if (g) g.fecha(true);
-    toast('Nova avaliação aberta. A anterior ficou guardada como estava.');
-  };
-  const modalAnteriores = () => {
-    const H = D.history;
+  // laudos emitidos do imóvel; só quem já tem mais de uma avaliação vê as guardadas, com "Abrir esta" (sem copiar)
+  const modalLaudos = () => {
+    const R = D.reports;
+    const H = D.history.length > 1 ? D.history : [];
     I.abreGaveta({
-      titulo: 'Avaliações anteriores', sub: D.property.name, centro: true, semRodape: true, classe: 'av-gv av-u',
-      corpo: H.length ? `<div class="av-hi">${H.map((h, j) => `<div class="av-hi-it"><span class="av2-ri" aria-hidden="true">${ic('doc', 18)}</span><div><b>${j === 0 ? 'Esta avaliação' : `Avaliação de ${esc(h.date)}`} · R$ ${brl(h.valor)}</b>
-          <small>${esc([`atualizada em ${h.date}`, `${num(h.area, 2)} ha`, `${h.benf} ${h.benf === 1 ? 'benfeitoria' : 'benfeitorias'}`].join(' · '))}</small>
-          ${h.laudos.length ? `<div class="av-hi-l">${h.laudos.map((l) => `<a class="av-lk" href="/sisgeo/avaliacao/laudos/${l.id}/pdf" target="_blank" rel="noopener">${ic('eye', 15)}Laudo ${esc(l.number)} · ${esc(l.date)}</a>`).join('')}</div>` : '<small>Nenhum laudo emitido</small>'}</div>
-          ${j === 0 ? '<span class="av-pi">Aberta</span>' : `<button type="button" class="av-btn" data-de="${h.id}">Continuar desta</button>`}</div>`).join('')}</div>
-          <p class="av-dica">“Continuar desta” abre uma cópia; a avaliação antiga e os laudos dela ficam guardados como estavam.</p>`
-        : '<p class="av-dica">Ainda não há avaliações deste imóvel.</p>',
-      pronto: (g) => g.corpo.querySelectorAll('[data-de]').forEach((b) => b.addEventListener('click', async () => {
+      titulo: 'Laudos emitidos', sub: `${D.property.name} · cada laudo fica guardado como saiu`, centro: true, semRodape: true, classe: 'av-gv av-u av-ls',
+      corpo: `${R.length ? `<div class="av-ls-l">${R.map((r, j) => `<div class="av-ls-it"><span class="av2-ri" aria-hidden="true">${ic('laudo', 18)}</span><div><b>Laudo nº ${esc(r.number)}${j === 0 ? ' <span class="av-pi">Mais recente</span>' : ''}</b>
+          <small>${esc(r.date)} · R$ ${esc(r.value)}</small>${r.purpose ? `<small>${esc(r.purpose)}</small>` : ''}</div>
+          <a class="av-btn" href="/sisgeo/avaliacao/laudos/${r.id}/pdf" target="_blank" rel="noopener" aria-label="Abrir o PDF do laudo nº ${esc(r.number)}">${ic('eye', 16)}<span>Abrir PDF</span></a></div>`).join('')}</div>`
+        : '<p class="av-dica">Nenhum laudo emitido ainda. Quando você emitir, ele aparece aqui e fica guardado.</p>'}
+        ${H.length ? `<section class="av-ls-g" aria-labelledby="av-ls-gt"><h3 id="av-ls-gt">Avaliações guardadas</h3><p>Só uma fica aberta para editar. As outras continuam como estavam.</p>
+          ${H.map((h) => `<div class="av-ls-it"><span class="av2-ri" aria-hidden="true">${ic('doc', 18)}</span><div><b>Avaliação de ${esc(h.date)}</b>
+            <small>${esc([`R$ ${brl(h.valor)}`, `${num(h.area, 2)} ha`, `${h.benf} ${h.benf === 1 ? 'benfeitoria' : 'benfeitorias'}`].join(' · '))}</small>
+            <small>${h.laudos.length ? `${h.laudos.length} ${h.laudos.length === 1 ? 'laudo' : 'laudos'}` : 'Sem laudo'}</small></div>
+            ${h.aberta ? '<span class="av-pi">Aberta</span>' : `<button type="button" class="av-btn" data-abrir="${h.id}">${ic('volta', 16)}Abrir esta</button>`}</div>`).join('')}</section>` : ''}`,
+      pronto: (g) => g.corpo.querySelectorAll('[data-abrir]').forEach((b) => b.addEventListener('click', async () => {
         b.disabled = true;
-        try { await novaDe(b.dataset.de, g); } catch (err) { g.erro(err.message); b.disabled = false; }
+        const de = D.history.find((h) => String(h.id) === b.dataset.abrir);
+        try {
+          const out = await envia('/abrir', { de: b.dataset.abrir });
+          D = out.data; aba = 'T'; pg = 1; render(); g.fecha(true);
+          toast(`Avaliação de ${de ? de.date : ''} aberta. A outra ficou guardada.`);
+        } catch (err) { g.erro(err.message); b.disabled = false; }
       })),
     });
   };
@@ -683,7 +688,10 @@
     });
   };
 
-  const render = () => { cabeca(); abas(); pendencias(); };
+  const render = () => {
+    cabeca(); abas(); pendencias();
+    const n = root.querySelector('[data-av-nlaudos]'); if (n) n.textContent = D.reports.length ? String(D.reports.length) : '';
+  };
   render();
 
   // ------------------------------------------------------------ cliques, abas e menu
@@ -724,8 +732,7 @@
       case 'dados': modalDados(); break;
       case 'emitir': modalEmitir(); break;
       case 'de-novo': modalDeNovo(); break;
-      case 'nova': try { await novaDe(null); } catch (err) { toast(err.message, true); } break;
-      case 'anteriores': modalAnteriores(); break;
+      case 'laudos': modalLaudos(); break;
       case 'excluir': modalExcluir(); break;
       default:
     }
