@@ -295,3 +295,24 @@ def test_black_and_white_is_one_bit_smaller_than_color_and_keeps_faint_text():
     assert round(page.get_width() / 72 * 200) == 827  # 1240 px a 300 dpi → 200 dpi, mesmo tamanho de folha
     shot = page.render(scale=200 / 72).to_pil().convert("L")
     assert shot.getpixel((267, 1130)) < 100 and shot.getpixel((800, 40)) > 200  # traço claro ficou, papel virou branco (posições a 200 dpi)
+
+
+def test_unsaved_scan_expires_after_20_minutes(client):
+    """Digitalização não guardada nem excluída some 20 minutos depois de criada; a guardada fica."""
+    from datetime import timedelta
+
+    http, sessions, _ = client
+    old = http.post("/api/scanner/digitalizacoes", files=[("paginas", ("p.jpg", page(), "image/jpeg"))]).json()["scan"]
+    kept = http.post("/api/scanner/digitalizacoes", files=[("paginas", ("p.jpg", page(), "image/jpeg"))]).json()["scan"]
+    assert old["expires_at"]
+    http.post(f"/api/scanner/digitalizacoes/{kept['id']}/confirmar", json={"fields": {}})
+    with sessions() as db:
+        for scan_id in (old["id"], kept["id"]):
+            db.get(ScannerScan, scan_id).created_at -= timedelta(minutes=21)
+        db.commit()
+    gone = http.get(f"/api/scanner/digitalizacoes/{old['id']}")
+    assert gone.status_code == 404 and "20 minutos" in gone.json()["detail"]
+    with sessions() as db:
+        assert ss.purge_old(db) == 1
+        db.commit()
+        assert db.get(ScannerScan, old["id"]) is None and db.get(ScannerScan, kept["id"]).status == "confirmado"

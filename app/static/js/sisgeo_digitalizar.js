@@ -6,6 +6,7 @@
 window.SisgeoDigitalizar = (() => {
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const P = {
+    relogio: 'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18zM12 7v5l3 2',
     scan: 'M5 9V4h14v5M5 14h14v6H5zM3 9h18v5H3zM8 17h8', x: 'm6 6 12 12M18 6 6 18', ok: 'M5 12.5 10 17l9-10', up: 'M12 16V4M7 9l5-5 5 5M4 20h16',
     dots: 'M5 12h.01M12 12h.01M19 12h.01', eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
     rotr: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7', rotl: 'M4 11a8 8 0 1 1 2.3 5.7M4 4v7h7', lixo: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
@@ -44,7 +45,26 @@ window.SisgeoDigitalizar = (() => {
   let ctx = { alvos: () => [], quem: {} };
   const ARQ = []; // arquivos desta visita: {blob, tipo: 'img'|'pdf', nome, big: {}}
   const SS = 'sisgeo.dg.bandeja';
-  const T = (() => { try { return JSON.parse(sessionStorage.getItem(SS) || '[]').map((x) => ({ ...x, plano: null })); } catch { return []; } })();
+  const T = (() => { try { return JSON.parse(sessionStorage.getItem(SS) || '[]').map((x) => ({ ...x, plano: null, criado: x.criado || Date.now() })); } catch { return []; } })();
+  // o servidor apaga o que não foi guardado 20 min depois de criado (DRAFT_TTL); a lateral acompanha
+  const PRAZO_MS = 20 * 60 * 1000;
+  const fimDe = (f) => { const t = Date.parse(f.ate || ''); return Number.isFinite(t) ? t : (f.criado || Date.now()) + PRAZO_MS; };
+  const minutosDe = (f) => Math.max(0, Math.ceil((fimDe(f) - Date.now()) / 60000));
+  let relogio = 0;
+  let mostrado = '';
+  const confereVencidos = () => {
+    const vencidos = T.filter((f) => !f.ocupado && fimDe(f) <= Date.now());
+    if (vencidos.length) {
+      vencidos.forEach((f) => T.splice(T.indexOf(f), 1));
+      salvaT();
+      if (ctx.avisa) ctx.avisa(vencidos.length === 1 ? `“${vencidos[0].nome}” passou de 20 minutos sem ser guardado e foi apagado.` : `${vencidos.length} arquivos passaram de 20 minutos sem ser guardados e foram apagados.`);
+    }
+    const agora = T.map((f) => minutosDe(f)).join(',');
+    const arrastando = document.querySelector('.dg-et');
+    if ((vencidos.length || agora !== mostrado) && !arrastando && ctx.redesenha) { mostrado = agora; ctx.redesenha(); }
+    if (!T.length && relogio) { clearInterval(relogio); relogio = 0; }
+  };
+  const ligaRelogio = () => { if (!relogio && T.length) { relogio = setInterval(confereVencidos, 15000); setTimeout(confereVencidos, 0); } };
   const salvaT = () => { try { sessionStorage.setItem(SS, JSON.stringify(T.map(({ plano, ...x }) => x))); } catch { /* cheio: fica só na tela */ } };
 
   // ------------------------------------------------------------ servidor e agente local
@@ -480,7 +500,7 @@ window.SisgeoDigitalizar = (() => {
     const s = out.scan;
     const lido = s.reading || {};
     return {
-      id: s.id, pdf: s.pdf_url, pages: s.pages, kind: s.kind || '', partes: lido.parts || [], thumb: await tingeThumb(pages[0]), r: M.pags[pages[0]].r,
+      id: s.id, pdf: s.pdf_url, pages: s.pages, ate: s.expires_at || '', criado: Date.now(), kind: s.kind || '', partes: lido.parts || [], thumb: await tingeThumb(pages[0]), r: M.pags[pages[0]].r,
       nome: alvo ? alvo.nome : tipoTxt || lido.title || 'Documento digitalizado', alvo: alvo ? alvo.chave : '', plano: { arq: usados, itens: pl2 },
     };
   };
@@ -872,18 +892,20 @@ window.SisgeoDigitalizar = (() => {
   };
   const tem = () => T.length > 0;
   const bandeja = () => {
+    ligaRelogio();
+    mostrado = T.map((f) => minutosDe(f)).join(',');
     const cards = T.map((f) => {
       const g = alvoDe(f.kind, f);
       const partes = f.partes && f.partes.length > 1 ? f.partes : null;
       return `<div class="dg-bc${f.ocupado ? ' is-ocup' : ''}" data-dg-bc="${f.id}">
         <div class="dg-bc-h"><a class="dg-bc-f" href="${esc(f.pdf)}" target="_blank" rel="noopener" aria-label="Ver ${esc(f.nome)}" draggable="false"><img src="${esc(f.thumb)}" alt="" style="transform:rotate(${f.r || 0}deg)" draggable="false"></a>
-          <div class="dg-bc-t"><b title="${esc(f.nome)}">${esc(f.nome)}</b><small>${paginas(f.pages)} · ainda não guardado</small><span class="${g ? 'is-g' : ''}">${ic('faisca', 13)}${g ? `Parece ser: ${esc(g.nome)} · ${esc(g.de)}` : 'Não achamos um lugar na lista: salve como novo'}</span></div>
+          <div class="dg-bc-t"><b title="${esc(f.nome)}">${esc(f.nome)}</b><small>${paginas(f.pages)} · <span class="dg-prazo${minutosDe(f) <= 5 ? ' is-perto' : ''}">${ic('relogio', 12)}some em ${minutosDe(f) <= 1 ? '1 min' : `${minutosDe(f)} min`}</span></small><span class="${g ? 'is-g' : ''}">${ic('faisca', 13)}${g ? `Parece ser: ${esc(g.nome)} · ${esc(g.de)}` : 'Não achamos um lugar na lista: salve como novo'}</span></div>
           <button type="button" class="dg-lixo" data-dgb="exclui" aria-label="Excluir ${esc(f.nome)}" title="Excluir">${ic('lixo', 16)}</button></div>
         ${partes ? `<div class="dg-multi"><span>${ic('alerta', 15)}<span>Este arquivo parece ter ${partes.length} documentos: ${partes.map((p) => `${esc(p.title)} (${faixa(p.first, p.last)})`).join(' e ')}. Se guardar assim, só os dados do primeiro entram no cadastro.</span></span>
           ${f.plano ? `<button type="button" class="dg-b is-sec is-p" data-dgb="separa">${ic('sep', 14)}<span>Separar em ${partes.length} arquivos</span></button>` : ''}</div>` : ''}
         <div class="dg-bc-a">${g ? `<button type="button" class="dg-b is-pri is-p" data-dgb="usa" data-alvo="${esc(g.chave)}">${ic('ok', 14)}<span>Guardar em ${esc(g.nome)}</span></button>` : ''}<button type="button" class="dg-b is-sec is-p" data-dgb="novo">${ic('mais', 14)}<span>Salvar como novo</span></button></div></div>`;
     }).join('');
-    return `<aside class="cd-card dg-bj" aria-label="Arquivos digitalizados" aria-live="polite"><div class="dg-bj-h"><span class="dg-cab-i">${ic('scan', 18)}</span><div><b>Digitalizados (${T.length})</b><small>Nada foi guardado ainda</small></div></div>
+    return `<aside class="cd-card dg-bj" aria-label="Arquivos digitalizados" aria-live="polite"><div class="dg-bj-h"><span class="dg-cab-i">${ic('scan', 18)}</span><div><b>Digitalizados (${T.length})</b><small>Não guardados somem em 20 minutos</small></div></div>
       <p class="dg-bj-d">${ic('mouse', 16)}<span>Arraste cada arquivo para o documento da lista, ou use os botões. Você confere antes de guardar.</span></p><div class="dg-bj-l">${cards}</div></aside>`;
   };
   const marcaAlvos = (on) => {
@@ -992,7 +1014,7 @@ window.SisgeoDigitalizar = (() => {
           plano: JSON.stringify(itens.map((x) => ({ ...x, f: usados.indexOf(x.f) }))), tipo: partes[k].kind, origem: 'arquivo', destino: 'sisgeo',
         });
         const s = out.scan;
-        novos.push({ id: s.id, pdf: s.pdf_url, pages: s.pages, kind: s.kind || partes[k].kind, partes: [], thumb: k ? f.thumb : f.thumb, r: f.r, nome: (s.reading || {}).title || partes[k].title, alvo: '', plano: { arq: usados.map((i) => f.plano.arq[i]), itens: itens.map((x) => ({ ...x, f: usados.indexOf(x.f) })) } });
+        novos.push({ id: s.id, pdf: s.pdf_url, pages: s.pages, ate: s.expires_at || '', kind: s.kind || partes[k].kind, partes: [], thumb: k ? f.thumb : f.thumb, r: f.r, nome: (s.reading || {}).title || partes[k].title, alvo: '', plano: { arq: usados.map((i) => f.plano.arq[i]), itens: itens.map((x) => ({ ...x, f: usados.indexOf(x.f) })) } });
       }
       await pede(`/api/scanner/digitalizacoes/${f.id}`, { method: 'DELETE' }).catch(() => {});
       T.splice(T.indexOf(f), 1, ...novos); salvaT();

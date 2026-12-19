@@ -98,6 +98,12 @@ def _session_value(request: Request, key: str):
         return None
 
 
+def _scanner_purge_loop():
+    from app.services.scanner_scans import purge_loop
+
+    return purge_loop()
+
+
 def _sisgeo_cache_loop():
     from app.services.area_cache import run_cache_loop
 
@@ -142,6 +148,7 @@ async def lifespan(app: FastAPI):
     background_tasks: list[asyncio.Task] = [
         asyncio.create_task(audio_retention_loop()),
         asyncio.create_task(upload_cleanup_loop()),
+        asyncio.create_task(_scanner_purge_loop()),
         asyncio.create_task(run_backup_automation_loop()),
         asyncio.create_task(run_backup_repository_monitor_loop()),
         asyncio.create_task(run_billing_notice_loop()),

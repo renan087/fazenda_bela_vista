@@ -343,3 +343,7 @@ html.dg-arrastando,html.dg-arrastando *{cursor:grabbing!important;user-select:no
   .dg-fundo,.dg-jan,.dg-it,.dg-mn,.dg-nota,.dg-bj,.dg-bc,.dg-et,.dg-selbar,.dg-cps,.dg-ver,.cd-li.dg-flash,.dg-combo-l{animation:none!important}
   .dg-gira{animation-duration:2s}
 }
+
+.dg-bc-t small .dg-prazo{display:inline-flex;align-items:center;gap:3px;vertical-align:-1px;font-weight:500;color:#5B6660;font-variant-numeric:tabular-nums}
+.dg-bc-t small .dg-prazo svg{margin-top:0}
+.dg-bc-t small .dg-prazo.is-perto{color:#8A5A00;font-weight:600}

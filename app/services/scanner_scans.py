@@ -28,7 +28,8 @@ MAX_PAGES = 80
 MAX_PAGE_BYTES = 15 * 1024 * 1024
 MAX_TOTAL_BYTES = 80 * 1024 * 1024
 READ_PAGES = 6  # para reconhecer o documento bastam as primeiras páginas
-DRAFT_TTL = timedelta(days=1)
+DRAFT_TTL = timedelta(minutes=20)  # digitalização não guardada nem excluída some 20 min depois de criada
+PURGE_INTERVAL_SECONDS = 60
 _JPEG = b"\xff\xd8\xff"
 _PNG = b"\x89PNG\r\n\x1a\n"
 _TIFF = (b"II*\x00", b"MM\x00*")
@@ -371,6 +372,36 @@ def document_parts(pages: list[str]) -> list[dict[str, Any]]:
 
 # --------------------------------------------------------------------------- rascunho → confirmado
 
+def _expired(scan: ScannerScan) -> bool:
+    created = scan.created_at
+    if created is not None and created.tzinfo is None:
+        created = created.replace(tzinfo=timezone.utc)
+    return scan.status == "rascunho" and created is not None and created < _now() - DRAFT_TTL
+
+
+async def purge_loop() -> None:
+    """Apaga sozinho, a cada minuto, as digitalizações não guardadas com mais de 20 minutos."""
+    import asyncio
+    import logging
+
+    from app.db.session import SessionLocal
+
+    def run() -> int:
+        with SessionLocal() as db:
+            count = purge_old(db)
+            db.commit()
+            return count
+
+    while True:
+        try:
+            await asyncio.to_thread(run)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logging.getLogger(__name__).exception("Falha ao apagar digitalizações vencidas")
+        await asyncio.sleep(PURGE_INTERVAL_SECONDS)
+
+
 def purge_old(db: Session) -> int:
     limit = _now() - DRAFT_TTL
     count = (db.query(ScannerScan)
@@ -411,6 +442,8 @@ def get_scan(db: Session, scan_id: str, *, organization_id: int | None, user_id:
     scan = db.get(ScannerScan, str(scan_id or "")[:32])
     if not scan or scan.user_id != user_id or scan.organization_id != organization_id or scan.status == "descartado":
         raise LookupError("Digitalização não encontrada.")
+    if _expired(scan):
+        raise LookupError("Esta digitalização passou de 20 minutos sem ser guardada e foi apagada. Digitalize de novo.")
     return scan
 
 
@@ -427,6 +460,8 @@ def scan_preview(scan: ScannerScan) -> dict[str, Any]:
         "reading": stored.get("fields") or {}, "warning": stored.get("warning") or "",
         "confirmed": json.loads(scan.confirmed_json) if scan.confirmed_json else None,
         "created_at": scan.created_at.isoformat() if scan.created_at else None,
+        "expires_at": (scan.created_at.replace(tzinfo=scan.created_at.tzinfo or timezone.utc) + DRAFT_TTL).isoformat()
+        if scan.created_at and scan.status == "rascunho" else None,
         "confirmed_at": scan.confirmed_at.isoformat() if scan.confirmed_at else None,
     }
 

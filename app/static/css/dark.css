@@ -12528,6 +12528,8 @@ html[data-sf-theme="dark"] .dg-pg p { color: #A3ADA6; }
 @media (max-width:639px) {
   html[data-sf-theme="dark"] .dg-abas .dg-sw.is-p { border-top: 1px solid #222C27; }
 }
+html[data-sf-theme="dark"] .dg-bc-t small .dg-prazo { color: #A3ADA6; }
+html[data-sf-theme="dark"] .dg-bc-t small .dg-prazo.is-perto { color: #F2BD5C; }
 /* sisgeo_documentos.css */
 html[data-sf-theme="dark"] .dx-li .ri-li-t small.is-w { color: #F2BD5C; }
 html[data-sf-theme="dark"] .dx-s { background: #1D2A1D; color: #9BCB6B; }
