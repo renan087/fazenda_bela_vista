@@ -129,12 +129,14 @@ def _swatch_table(d: _Laudo, calc: dict) -> None:
 
 def _map(data: dict) -> Any:
     from app.services.area_report import render_map
+    from app.services.area_valuation import map_overlays
 
     uso = data.get("uso_mapa") or {}
     if not data.get("geometry") or not uso.get("overlays"):
         return None
     try:
-        img, _, _ = render_map(data["geometry"], 1400, 900, overlays=uso["overlays"], overlay_bounds=uso.get("overlay_bounds"), fetcher=data.get("fetcher"))
+        overlays = map_overlays(uso["overlays"], data.get("uso_grupos") or {})  # mesmas cores da legenda
+        img, _, _ = render_map(data["geometry"], 1400, 900, overlays=overlays, overlay_bounds=uso.get("overlay_bounds"), fetcher=data.get("fetcher"))
         return img
     except Exception:
         return None

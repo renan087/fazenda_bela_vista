@@ -553,6 +553,35 @@ def _modelo(db: Session, scope: Any) -> dict:
     return area_report_settings.model(db, scope, "avaliacao")["partes"]
 
 
+def map_overlays(overlays: list[dict], grupos: dict) -> list[dict]:
+    """Pinta cada camada do mapa com a cor do grupo da avaliação, a mesma da legenda (a análise usa as cores dela).
+
+    O uso que ficou fora da avaliação some do mapa."""
+    import base64
+    import io
+
+    from PIL import Image
+
+    out = []
+    for item in overlays or []:
+        key = str(item.get("key") or "")
+        grupo = grupos.get(key) or GRUPO_DO_USO.get(key, "sede")
+        text = str(item.get("image") or "")
+        if grupo == FORA or grupo not in GRUPO or not text.startswith("data:image/png;base64,"):
+            continue
+        try:
+            img = Image.open(io.BytesIO(base64.b64decode(text.split(",", 1)[1]))).convert("RGBA")
+        except Exception:
+            continue
+        color = GRUPO[grupo][2].lstrip("#")
+        solid = Image.new("RGBA", img.size, (int(color[0:2], 16), int(color[2:4], 16), int(color[4:6], 16), 255))
+        solid.putalpha(img.getchannel("A"))
+        buf = io.BytesIO()
+        solid.save(buf, "PNG", optimize=True)
+        out.append({**item, "image": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()})
+    return out
+
+
 def report_data(db: Session, scope: Any, prop: AreaProperty, v: AreaValuation, *, number: str, purpose: str, technician: int, attach: list[str],
                 photos: bool, extra: dict | None = None, mapa: bool = True) -> dict:
     from app.services import area_company, area_property_docs, sisgeo_saved
@@ -583,7 +612,7 @@ def report_data(db: Session, scope: Any, prop: AreaProperty, v: AreaValuation, *
     parcels = [x for x in (prop.parcels or []) if x.get("registration")]
     return {
         "number": number, "issued": date.today(), "purpose": purpose, "calc": calc, "dados": data.get("dados") or {}, "emissao": extra or {},
-        "uso_data": data.get("uso_data", ""), "uso_fonte": data.get("uso_fonte", ""), "uso_mapa": uso_mapa, "geometry": prop.geometry,
+        "uso_data": data.get("uso_data", ""), "uso_fonte": data.get("uso_fonte", ""), "uso_mapa": uso_mapa, "uso_grupos": data.get("uso_mapa") or {}, "geometry": prop.geometry,
         "property": {"name": prop.name, "location": prop.location or "", "area_label": fmt_ha(prop.declared_area_ha or prop.area_ha, 4),
                      "owners": ", ".join(f"{o['name']}{' (' + o['share_label'] + ')' if len(own) > 1 else ''}" for o in own),
                      "ccir": fmt_ccir(prop.ccir_number), "itr": prop.itr_number or "", "registration": prop.registration or "", "office": prop.registry_office or "",

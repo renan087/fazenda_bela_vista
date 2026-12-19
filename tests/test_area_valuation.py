@@ -181,3 +181,30 @@ def test_topico_do_laudo_nunca_fica_sozinho_no_fim_da_folha():
     d.para("Texto do tópico.")
     assert d.page == 2 and d.y > topo + 28 + 12
     assert d.finish()[:5] == b"%PDF-"
+
+
+def test_valuation_map_uses_the_legend_colors():
+    """No anexo do laudo, cada camada do mapa tem a cor do grupo da avaliação (a da legenda), não a da análise."""
+    import base64
+    import io
+
+    from PIL import Image
+
+    from app.services import area_valuation as av
+
+    def png(color, alpha):
+        img = Image.new("RGBA", (4, 4), (0, 0, 0, 0))
+        img.putpixel((1, 1), (*color, alpha))
+        buf = io.BytesIO()
+        img.save(buf, "PNG")
+        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+    def pixel(item):
+        return Image.open(io.BytesIO(base64.b64decode(item["image"].split(",", 1)[1]))).convert("RGBA").getpixel((1, 1))
+
+    overlays = [{"key": "pastagem", "image": png((242, 194, 48), 200)}, {"key": "campo_nativo", "image": png((1, 2, 3), 180)},
+                {"key": "agua", "image": png((9, 9, 9), 255)}]
+    out = av.map_overlays(overlays, {"campo_nativo": "reserva", "agua": av.FORA})
+    assert [o["key"] for o in out] == ["pastagem", "campo_nativo"]  # o uso fora da avaliação some do mapa
+    assert pixel(out[0]) == (0x9B, 0xCB, 0x6B, 200)  # pastagem no verde da legenda, não no amarelo da análise
+    assert pixel(out[1]) == (0x2F, 0x6B, 0x3A, 180)  # o técnico pôs o campo nativo na reserva
