@@ -126,6 +126,12 @@ def test_builds_pdf_dropping_blank_back_pages_and_keeping_size():
     assert len(doc) == 2 and [round(v) for v in doc[0].get_size()] == [612, 792]  # 850x1100 px a 100 DPI = carta
 
 
+def test_jpeg_goes_into_the_pdf_without_recompressing():
+    original = page()
+    pdf, _, _ = ss.build_pdf([ss.Page(original)])
+    assert original in pdf and len(pdf) < len(original) + 2048
+
+
 def test_keeps_blank_pages_when_asked_and_accepts_a_ready_pdf():
     _, count, blanks = ss.build_pdf([ss.Page(page(False)), ss.Page(page())], remove_blank=False)
     assert (count, blanks) == (2, 0)

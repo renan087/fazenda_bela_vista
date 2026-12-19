@@ -93,10 +93,10 @@ def _prepare(page: Page, dpi: int) -> tuple[bytes, tuple[int, int], tuple[float,
     raw_dpi = img.info.get("dpi") or (dpi, dpi)
     page_dpi = tuple(float(v) if 72 <= float(v or 0) <= 1200 else float(dpi) for v in raw_dpi[:2])
     blank = is_blank(img)
+    upright = img.getexif().get(0x0112, 1) in (0, 1)  # sem giro na marcação EXIF
+    if _kind_of(page.data) == "jpeg" and upright and img.mode in {"L", "RGB"}:
+        return page.data, img.size, page_dpi, blank  # entra no PDF como veio, sem perder qualidade
     rotated = ImageOps.exif_transpose(img)
-    keep_bytes = _kind_of(page.data) == "jpeg" and rotated is img and img.mode in {"L", "RGB"}
-    if keep_bytes:
-        return page.data, img.size, page_dpi, blank
     img = rotated.convert("L" if rotated.mode in {"1", "L", "LA", "I", "I;16"} else "RGB")
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=85, dpi=page_dpi)

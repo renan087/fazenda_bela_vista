@@ -13,7 +13,8 @@ SiSFarm/SiSGeo, que manda para `/api/scanner` no servidor. Não guarda documento
 | eSCL | os dois | `backends/escl.py` | scanner na rede sem driver (HP Smart Tank, EcoTank...) |
 | USB | os dois | `backends/usb.py` | acha o aparelho sem driver, para indicar onde baixar |
 
-Conferido num aparelho real: HP Smart Tank 510 series (família da 517) no Mac, por eSCL, ICA e USB (código 03f0:1954).
+Conferido num aparelho real: HP Smart Tank 510 series (família da 517) no Mac, por eSCL, ICA e USB (código 03f0:1954);
+digitalização de verdade pelo vidro a 300 DPI em cinza: eSCL em 23 s e ICA em 8 s, A4 inteiro.
 TWAIN e WIA ainda precisam do teste no Windows com o Kodak i940 e a HP.
 
 ## Rotas locais (porta 47920, ou 47921/47922 se ocupada)
