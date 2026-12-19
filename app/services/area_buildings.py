@@ -16,9 +16,11 @@ from __future__ import annotations
 import json
 import logging
 import math
+from contextvars import ContextVar
 from typing import Any
 
 import httpx
+import numpy as np
 from PIL import Image, ImageDraw
 
 from app.services import area_analysis
@@ -405,3 +407,76 @@ def _m2(value: float) -> str:
     if value >= 10000:
         return f"{_fmt(value / 10000)} ha"
     return f"{_fmt(value, 0)} m²"
+
+
+# --------------------------------------------------------------------------- Construções na revisão do SiSGeo (Motores 7 e 8)
+
+# Polígonos do Google que acompanham a tarefa do executor (ele não tem a conta do Earth Engine). None: o Google não foi
+# consultado e o motor segue como antes; lista vazia: o Google não vê construção nenhuma no imóvel.
+incoming: ContextVar[list[list[list[float]]] | None] = ContextVar("sisgeo_buildings", default=None)
+TASK_MAX_POINTS = 60  # pontos por contorno na tarefa; os do Open Buildings têm de 4 a 20
+NEAR_PX = 3  # 30 m: em volta de uma construção do Google, quintal, terreiro e estrada não viram construção
+_SUB = 10  # cada pixel de 10 m é medido em 10 x 10 pontos
+
+
+def task_polygons(data: Any) -> list[list[list[float]]] | None:
+    """Contornos externos das construções, enxutos para a tarefa. None se a lista veio cortada ou fora do formato."""
+    if not isinstance(data, dict) or not isinstance(data.get("buildings"), list):
+        return None
+    feats = data["buildings"]
+    if int(data.get("count") or 0) > len(feats):  # lista cortada em MAX_LIST: incompleta, melhor não usar
+        return None
+    out: list[list[list[float]]] = []
+    for feat in feats:
+        geom = (feat or {}).get("geometry") or {}
+        gtype = geom.get("type")
+        polys = geom.get("coordinates") if gtype == "MultiPolygon" else [geom.get("coordinates")] if gtype == "Polygon" else []
+        for poly in polys or []:
+            ring = poly[0] if poly else None
+            if not ring or len(ring) < 3:
+                continue
+            step = max(1, math.ceil(len(ring) / TASK_MAX_POINTS))
+            out.append([[round(float(p[0]), 6), round(float(p[1]), 6)] for p in ring[::step]])
+    return out
+
+
+def mask_10m(polygons: list[list[list[float]]], fw: int, fh: int, left: float, top: float, fstep: float) -> np.ndarray:
+    """Pixels de 10 m que são construção segundo o Google.
+
+    Vale o pixel coberto pelo menos pela metade (medido em 10 x 10 pontos por pixel). Construção menor que isso, mas com pelo
+    menos meio pixel (50 m²), fica com o pixel mais coberto, para não sumir; menor ainda fica de fora. Assim a área no mapa
+    acompanha a medida do Google."""
+    mask = np.zeros((fh, fw), dtype=bool)
+    offs = (np.arange(_SUB, dtype=np.float64) + 0.5) / _SUB
+    for ring in polygons:
+        pts = np.asarray(ring, dtype=np.float64)
+        xs, ys = (pts[:, 0] - left) / fstep, (top - pts[:, 1]) / fstep
+        x0, x1 = max(0, int(math.floor(xs.min()))), min(fw, int(math.ceil(xs.max())))
+        y0, y1 = max(0, int(math.floor(ys.min()))), min(fh, int(math.ceil(ys.max())))
+        if x0 >= x1 or y0 >= y1:
+            continue
+        cx = (np.arange(x0, x1)[:, None] + offs).reshape(-1)
+        cy = (np.arange(y0, y1)[:, None] + offs).reshape(-1)
+        px, py = np.meshgrid(cx, cy)
+        inside = np.zeros(px.shape, dtype=bool)
+        for (ax, ay), (bx, by) in zip(zip(xs, ys), zip(np.roll(xs, -1), np.roll(ys, -1))):
+            if ay == by:
+                continue
+            crosses = (ay > py) != (by > py)
+            inside ^= crosses & (px < ax + (py - ay) * (bx - ax) / (by - ay))
+        cov = inside.reshape(y1 - y0, _SUB, x1 - x0, _SUB).mean(axis=(1, 3))
+        win = mask[y0:y1, x0:x1]
+        if (cov >= 0.5).any():
+            win |= cov >= 0.5
+        elif cov.sum() >= 0.5:
+            iy, ix = np.unravel_index(int(cov.argmax()), cov.shape)
+            win[iy, ix] = True
+    return mask.reshape(-1)
+
+
+def near_10m(mask: np.ndarray, fw: int, fh: int) -> np.ndarray:
+    """Faixa de 30 m em volta das construções do Google (sem elas)."""
+    import cv2
+
+    grown = cv2.dilate(mask.reshape(fh, fw).astype(np.uint8), np.ones((2 * NEAR_PX + 1, 2 * NEAR_PX + 1), np.uint8))
+    return (grown.reshape(-1) > 0) & ~mask

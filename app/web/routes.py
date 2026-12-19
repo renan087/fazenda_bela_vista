@@ -26767,11 +26767,16 @@ async def area_analysis_check(
             reason = await run_in_threadpool(sisgeo_jobs.unavailable_reason, db, perimeter["area_ha"])
         limits = await run_in_threadpool(_sisgeo_limits, db, user) if queue_on or client else {}
         if queue_on and reason is None and not reserva.strip():
+            from app.services import sisgeo_saved
+
+            # As construções do Google entram com a medida dele no mapa dos motores 7 e 8.
+            buildings = (await run_in_threadpool(sisgeo_saved.buildings_for_task, db, _area_scope(user), perimeter["geometry"])
+                         if wanted in (7, 8) else None)
             job = await run_in_threadpool(
                 lambda: sisgeo_jobs.enqueue(db, user_id=user.id, organization_id=user.organization_id, geometry=perimeter["geometry"],
                                             owner_email=_sisgeo_email(user) if in_support(user) else None,
                                             area_ha=perimeter["area_ha"], engine=wanted, sources=sources,
-                                            profile=True, **limits))  # mede o consumo do Earth Engine, para o controle de custos
+                                            profile=True, buildings=buildings, **limits))  # profile: mede o consumo do Earth Engine
             return JSONResponse({"ok": True, "data": {"job": job.id, "status": job.status}}, status_code=202)
         if queue_on or client or (version > 5 and not admin):
             # Os motores 5, 6 e 7 rodam no executor: sem vaga no Workflows ou depois de uma falha, entra o 4 no Web.

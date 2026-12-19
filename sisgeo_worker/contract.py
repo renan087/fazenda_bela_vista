@@ -31,12 +31,14 @@ class JobInput:
     profile: bool = False  # mede o consumo do Earth Engine (EECU)
 
     seasons: dict[str, Any] | None = None
+    buildings: list[list[list[float]]] | None = None  # contornos do Google Open Buildings (motores 7 e 8)
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["sources"] = None if self.sources is None else list(self.sources)
-        if self.seasons is None:
-            data.pop("seasons")
+        for name in ("seasons", "buildings"):
+            if data[name] is None:
+                data.pop(name)
         return {"contract": CONTRACT_VERSION, **data}
 
 
@@ -73,7 +75,19 @@ def parse_input(raw: Any) -> JobInput:
     if seasons is not None and (engine != 8 or not isinstance(seasons, dict)
                                 or not isinstance(seasons.get("data"), str) or len(seasons["data"]) > MAX_INPUT_BYTES):
         raise ContractError("Histórico Sentinel-2 inválido.")
-    return JobInput(job_id, geometry, engine, None if sources is None else tuple(sources), profile, seasons)
+    buildings = raw.get("buildings")
+    if buildings is not None and (engine not in (7, 8) or not _valid_buildings(buildings)):
+        raise ContractError("Lista de construções inválida.")
+    return JobInput(job_id, geometry, engine, None if sources is None else tuple(sources), profile, seasons, buildings)
+
+
+def _valid_buildings(raw: Any) -> bool:
+    """Lista de contornos [[lon, lat], ...]; conferida aqui sem carregar o motor."""
+    return isinstance(raw, list) and len(raw) <= 12_000 and all(
+        isinstance(ring, list) and 3 <= len(ring) <= 61
+        and all(isinstance(p, list) and len(p) == 2 and all(type(v) in (int, float) for v in p) for p in ring)
+        for ring in raw
+    )
 
 
 def summary(data: dict[str, Any]) -> str:

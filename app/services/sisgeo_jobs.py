@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 QUEUED, RUNNING, DONE, FAILED, CANCELED = "na_fila", "processando", "pronto", "erro", "cancelado"
 ACTIVE = (QUEUED, RUNNING)
 MAX_PENDING_PER_USER = 5
+MAX_BUILDINGS_BYTES = 1_200_000  # construções do Google na tarefa; o Workflow aceita até 4 MB no total
 RETRY_BASE_S = 10
 CANCEL_GRACE = timedelta(minutes=5)  # depois do prazo, o próprio fornecedor já encerrou a execução
 # Render Workflows, plano Flex (12/2026): CPU por hora e memória por GB-hora.
@@ -155,10 +156,11 @@ def unavailable_reason(db: Session, area_ha: float) -> str | None:
 
 def enqueue(db: Session, *, user_id: int, organization_id: int | None, geometry: dict[str, Any], area_ha: float, engine: int,
             sources: list[str] | None = None, profile: bool = False, org_limit: int = 0, user_limit: int = 0,
-            owner_email: str | None = None) -> SisgeoJob:
+            owner_email: str | None = None, buildings: list[list[list[float]]] | None = None) -> SisgeoJob:
     """Grava o pedido. Se o mesmo pedido do usuário já está em andamento, devolve o que existe.
 
-    org_limit e user_limit: análises por mês da conta e do usuário (0 = sem limite)."""
+    org_limit e user_limit: análises por mês da conta e do usuário (0 = sem limite). buildings: contornos das construções do
+    Google para os motores 7 e 8 (None = sem consulta)."""
     body = {"geometry": geometry, "engine": engine, "sources": sorted(sources) if sources else None, "profile": profile}
     request_key = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
 
@@ -181,6 +183,8 @@ def enqueue(db: Session, *, user_id: int, organization_id: int | None, geometry:
     if engine == 8:
         from app.services import area_analysis, area_seasons
         payload["seasons"] = area_seasons.pack(area_analysis.geometry_bounds(geometry))
+    if buildings is not None and engine in (7, 8) and len(json.dumps(buildings)) <= MAX_BUILDINGS_BYTES:
+        payload["buildings"] = buildings  # acima do limite a tarefa não cabe no Workflow: segue sem elas
     if owner_email:  # modo suporte: a análise fica com o usuário da organização, não com o super admin
         payload["owner_email"] = owner_email
     job = SisgeoJob(id=job_id, organization_id=organization_id, user_id=user_id, request_key=request_key, status=QUEUED, engine=engine,

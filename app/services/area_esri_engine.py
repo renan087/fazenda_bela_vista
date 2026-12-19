@@ -25,7 +25,7 @@ import numpy as np
 from PIL import Image
 
 from app.services import area_analysis as aa
-from app.services import area_canopy, area_irrigated_fields
+from app.services import area_buildings, area_canopy, area_irrigated_fields
 from app.services import area_temporal_2026 as at
 
 logger = logging.getLogger(__name__)
@@ -1337,6 +1337,27 @@ def probabilities_to_engine_bytes(
 
 # --------------------------------------------------------------------------- 5. Entrada principal do Motor 7
 
+def _google_buildings(probs: np.ndarray, inside_10: bytes, fw: int, fh: int, left: float, top: float,
+                      fstep: float) -> tuple[bytes | None, dict[str, Any]]:
+    """Construções do Google Open Buildings (vindas com a tarefa) no lugar da estimativa pela foto.
+
+    O pixel coberto por uma construção do Google vira construção com certeza; nos 30 m em volta, a foto não pode mais
+    chamar quintal, terreiro ou estrada de construção. Longe delas, a leitura da foto segue valendo (obra depois de 2023)."""
+    polygons = area_buildings.incoming.get()
+    if polygons is None:
+        return None, {"usado": False}
+    ins = np.frombuffer(bytes(inside_10), dtype=np.uint8) > 0
+    mask = area_buildings.mask_10m(polygons, fw, fh, left, top, fstep) & ins
+    near = area_buildings.near_10m(mask, fw, fh) & ins
+    i_bld = _V7_INDEX["construcoes"]
+    probs[near, i_bld] = 0.0
+    probs[near] /= np.maximum(probs[near].sum(axis=1, keepdims=True), 1e-6)
+    probs[mask] = 0.0
+    probs[mask, i_bld] = 1.0
+    meta = {"usado": True, "poligonos": len(polygons), "pixels": int(mask.sum())}
+    return mask.astype(np.uint8).tobytes(), meta
+
+
 def check_land_use_v7(geometry: Any, options: frozenset[str] = frozenset()) -> dict[str, Any]:
     return _check_esri(geometry, options, 7)
 
@@ -1427,6 +1448,7 @@ def _check_esri(geometry, options, version):
         )
     wc_crop = aux["wc_crop"] if bool(aux["wc_avail"][0]) else None
     del features, aux, _labels
+    google, google_meta = _google_buildings(probs, inside_10, fw, fh, left, top, fstep)
     engine = probabilities_to_engine_bytes(probs, grid, width, height, factor, wc_crop=wc_crop)
 
     # Sinais de pomar para o cruzamento (vetorizado em NumPy: < 0,002 s mesmo em 4.000 ha!)
@@ -1484,11 +1506,13 @@ def _check_esri(geometry, options, version):
         "seed_classes": clf_meta["seed_classes"],
         "base": base["key"],
         "calibrated_probability": False,
+        "construcoes_google": google_meta,
     })
 
     result["consolidated"] = ac.build_consolidated_10m(
         grid, engine, no_dw, shape, width, height, left, top, step, area_ha, factor,
         result["suggestions"], result.get("doubts") or [], vision=None, trust_engine=True,
+        buildings_mask_10m=google,
         _cache_meta={
             "year": base["year"],
             "collection": base["collection"],

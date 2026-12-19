@@ -1591,7 +1591,8 @@ def build_consolidated_10m(
         1) Base MapBiomas reamostrada a 10 m (ou `sem_classificacao` se código ausente)
         2) Sugestões de ALTA confiança do Motor 5 (GEE 10 m + Dynamic World)
         3) Polígonos confirmados de lavoura perene pela visão CBERS-4A 2 m
-        4) Edificações (Open Buildings v3 / 2.5D) quando fornecidas
+        4) Edificações (Open Buildings v3 / 2.5D) quando fornecidas: a construção fica com a medida do Google, e a da base
+           que o Google não confirma volta para a classe que o motor viu (a não ser que o motor também veja construção)
         5) Correções explicitamente confirmadas pelo usuário (sempre vencem)
     - Garante soma exata das classes (incluindo eventual `sem_classificacao`) == `round(area_ha, 2)`.
     - Diferencia explicitamente a origem da área: `confirmado_usuario`, `sugestao_alta_confianca`,
@@ -1684,6 +1685,29 @@ def build_consolidated_10m(
                 cls_map[i] = (grp + 1) if grp is not None else UNCLASS
                 provenance[i] = 0
 
+    google = buildings_mask_10m if buildings_mask_10m is not None and len(buildings_mask_10m) == fw * fh else None
+
+    def google_buildings(cmap: bytearray, prov: bytearray | None) -> None:
+        """Construções do Google com a medida dele; o resto que a base chamou de construção volta à leitura do motor."""
+        if google is None:
+            return
+        for i in range(fw * fh):
+            if not inside_10m[i]:
+                continue
+            if google[i]:
+                new = bld_code
+            elif cmap[i] == bld_code and 1 <= engine[i] // 16 <= n_groups and engine[i] // 16 != bld_code:
+                new = engine[i] // 16
+            else:
+                continue
+            if cmap[i] != new:
+                cmap[i] = new
+                if prov is not None:
+                    prov[i] = 1
+
+    # 3) Edificações do Google (antes de guardar a base: a confirmação parte do mesmo mapa da prévia)
+    google_buildings(cls_map, provenance)
+
     # Salva a base 10 m para confirmação em /sisgeo/analisar:
     # onde existe uma sugestão explícita para o usuário aprovar/rejeitar, a base antes da confirmação
     # volta ao MapBiomas (para que desmarcar a sugestão realmente não a aplique; marcar todas fecha 100% com a prévia).
@@ -1700,6 +1724,7 @@ def build_consolidated_10m(
                     cy = min(height - 1, (i // fw) // factor)
                     grp = lookup.get(grid[cy * width + cx])
                     confirm_base_cls[i] = (grp + 1) if grp is not None else UNCLASS
+        google_buildings(confirm_base_cls, None)
         _store_consolidated_base(shape, {
             "base_cls_map": bytes(confirm_base_cls),
             "inside_10m": bytes(inside_10m),
@@ -1730,13 +1755,6 @@ def build_consolidated_10m(
         for i in range(fw * fh):
             if inside_10m[i] and s_mask[i]:
                 cls_map[i] = to_code
-                provenance[i] = 1
-
-    # 3) Edificações (Open Buildings v3 / 2.5D), se fornecidas em 10 m
-    if buildings_mask_10m is not None and len(buildings_mask_10m) == fw * fh:
-        for i in range(fw * fh):
-            if inside_10m[i] and buildings_mask_10m[i]:
-                cls_map[i] = bld_code
                 provenance[i] = 1
 
     # 4) Dúvidas pendentes (apenas marca pixels que ainda não viraram sugestão alta nem confirmação)

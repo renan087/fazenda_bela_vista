@@ -32,3 +32,21 @@ No executor a foto é lida em zoom 17 sempre que o retângulo do imóvel couber 
 Medido em um Mac (17/12/2026), antes → depois: 1.000 ha 2,5 → 3,2 s; 2.000 ha 3,0 → 4,4 s; 4.000 ha 3,7 → 7,5 s, com pico de 0,8 GB. Imóveis que já cabiam em zoom 17 não mudam. A concordância entre o imóvel inteiro e o recorte subiu de 82 para 91% em Araguari, de 83 para 92% em Angico e de 92 para 97% em Três Lagoas. O acerto agregado nas cinco janelas ficou em 76,2% (antes 76,5%): lavoura perene e anual melhoram; pastagem e silvicultura recuam, porque o imóvel grande passa a ter os mesmos erros que o recorte em zoom 17 já tinha.
 
 Causas conhecidas e ainda abertas em zoom 17: estrada reta com cercas gera sinal de fileiras e vira lavoura perene; talhão de eucalipto com altura de dossel baixa ou desigual no mapa de 10 m fica como vegetação nativa. Um filtro de largura mínima para as fileiras foi testado e descartado: derrubaria metade da evidência de café em lavouras estreitas.
+
+## Construções do Google (18/12/2026)
+
+Nos motores 7 e 8 a classe "Construções" segue o Google Open Buildings, o mesmo das benfeitorias. Antes, o mapa final herdava a
+área urbana da base (MapBiomas ou WorldCover, em blocos de 30 m) e a regra do telhado claro, e chegava a 2,6 vezes a medida real.
+
+- O Web manda os contornos na tarefa (`buildings`): os que a tela já trouxe em `/sisgeo/benfeitorias` (guardados 30 dias) ou uma
+  consulta nova (`sisgeo_saved.buildings_for_task`). Lista cortada (mais de 3.000) ou maior que 1,2 MB não vai; se o Google não
+  responder, a revisão segue como antes.
+- No executor (`area_esri_engine._google_buildings`): pixel de 10 m coberto pelo menos pela metade vira construção; construção
+  menor, com pelo menos 50 m², fica com o pixel mais coberto; nos 30 m em volta, a foto não pode chamar nada de construção.
+  Longe delas, a leitura da foto continua valendo (obra depois de 2023).
+- No mapa final (`build_consolidated_10m`): construção da base que o Google não confirma volta para a classe que o motor viu,
+  antes de guardar a base da confirmação (prévia e confirmação continuam iguais). Sugestões aceitas ainda podem cobrir uma casa.
+- `engine.construcoes_google` registra se a lista veio, quantos contornos e quantos pixels.
+
+Medido nos cinco imóveis de referência (Google → mapa final, antes → depois): Vila Valério 2,61 ha → 6,85 → 2,31;
+Bebedouro 0,67 → 4,23 → 1,21; Araguari 2,90 → 2,61 → 2,70; Três Lagoas 0,69 → 0,22 → 0,45; Angico 5,93 → 19,79 → 5,64.

@@ -247,6 +247,29 @@ def load(db: Session, scope: Scope, geometry: Any) -> dict[str, Any]:
     return out
 
 
+def buildings_for_task(db: Session, scope: Scope, geometry: Any) -> list[list[list[float]]] | None:
+    """Construções do Google para a revisão do SiSGeo: as que a tela já trouxe ou, se faltam, uma consulta agora (e guarda).
+
+    None quando o Google não respondeu: a revisão segue sem elas, como antes."""
+    from app.services import area_buildings
+
+    data = None
+    try:
+        row = _row(db, scope, geometry_key(geometry), "benfeitorias")
+        if row is not None and _fresh(row.analyzed_at):
+            data = _unpack(row)
+    except Exception:
+        logger.exception("SiSGeo: construções guardadas ilegíveis")
+    if data is None:
+        try:
+            data = area_buildings.analyze_buildings(geometry)
+        except Exception as exc:
+            logger.warning("SiSGeo: revisão sem as construções do Google: %s", exc)
+            return None
+        keep(db, scope, geometry, "benfeitorias", data)
+    return area_buildings.task_polygons(data)
+
+
 def link(db: Session, scope: Scope, prop: AreaProperty) -> None:
     """Imóvel salvo: prende a análise do perímetro a ele. Se o desenho mudou, a análise do desenho antigo sai."""
     try:
