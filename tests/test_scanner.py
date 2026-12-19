@@ -242,3 +242,36 @@ def test_catalog_and_identify_routes(client):
 
 def test_sisgeo_only_users_can_use_the_scanner():
     assert path_allowed("/api/scanner/digitalizacoes")
+
+
+def test_download_pdf_before_saving_applies_color_and_quality(client):
+    """Baixar no passo 3: o PDF sai com a cor e a qualidade escolhidas e nada é gravado."""
+    http, sessions, _ = client
+    color = Image.new("RGB", (900, 1200), (200, 60, 40))
+    buf = io.BytesIO()
+    color.save(buf, "JPEG", quality=90, dpi=(300, 300))
+    plan = json.dumps([{"f": 0, "p": None, "r": 0}])
+    resp = http.post("/api/scanner/pdf/montar", files=[("paginas", ("p.jpg", buf.getvalue(), "image/jpeg"))],
+                     data={"plano": plan, "cor": "cinza", "qualidade": "200", "nome": "Escritura pública"})
+    assert resp.status_code == 200 and resp.headers["content-type"] == "application/pdf"
+    assert resp.headers["content-disposition"] == 'attachment; filename="Escritura publica.pdf"'
+    assert b"/DeviceGray" in resp.content and b"/Width 600" in resp.content  # 900 px a 300 dpi → 600 px a 200 dpi
+    with sessions() as db:
+        assert db.query(ScannerScan).count() == 0
+    bad = http.post("/api/scanner/pdf/montar", files=[("paginas", ("p.jpg", buf.getvalue(), "image/jpeg"))], data={"plano": ""})
+    assert bad.status_code == 400 and "Arrume as páginas" in bad.json()["message"]
+
+
+def test_smaller_file_compression_shrinks_scanned_pages():
+    """“Menor arquivo” recomprime até a página colorida de 300 dpi, que no “Normal” entra como veio do scanner."""
+    img = Image.new("RGB", (1240, 1754), (244, 238, 220))
+    draw = ImageDraw.Draw(img)
+    for y in range(100, 1650, 40):
+        draw.text((80, y), "Texto de teste de uma escritura ficticia " * 3, fill=(30, 30, 90))
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=95, dpi=(300, 300))
+    pages = [ss.Page(data=buf.getvalue(), content_type="image/jpeg", filename="p.jpg")]
+    plan = [{"f": 0, "p": None, "r": 0}]
+    normal, _ = ss.build_from_plan(pages, plan, color="cor")
+    smaller, _ = ss.build_from_plan(pages, plan, color="cor", compression="menor")
+    assert len(normal) > len(buf.getvalue()) and len(smaller) < len(normal) * 0.7

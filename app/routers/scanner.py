@@ -3,6 +3,8 @@ de quem está logado; o agente nunca recebe senha nem chave do SiSFarm."""
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, UploadFile
@@ -121,6 +123,40 @@ async def _read_pages(files: list[UploadFile]) -> list[Page]:
     return pages
 
 
+def _plan(plano: str) -> list[dict] | None:
+    if not plano.strip():
+        return None
+    try:
+        plan = json.loads(plano)
+    except ValueError as exc:
+        raise ScanError("A ordem das páginas chegou com erro. Tente de novo.") from exc
+    if not isinstance(plan, list) or not plan or not all(isinstance(x, dict) for x in plan):
+        raise ScanError("A ordem das páginas chegou com erro. Tente de novo.")
+    return plan
+
+
+@router.post("/pdf/montar")
+async def build_pdf(request: Request, paginas: list[UploadFile] = File(...), csrf_token: str = Form(""), plano: str = Form(""),
+                    cor: str = Form(""), qualidade: int = Form(0), dpi: int = Form(300), nome: str = Form(""), compressao: str = Form("normal"),
+                    user: User = Depends(get_current_user_web)):
+    """O PDF como vai ficar (ordem, giro, cor e qualidade), para baixar antes de guardar. Nada é gravado."""
+    _csrf(request, csrf_token)
+    try:
+        plan = _plan(plano)
+        if plan is None:
+            raise ScanError("Arrume as páginas antes de baixar o PDF.")
+        pages = await _read_pages(paginas)
+        pdf_bytes, _count = await run_in_threadpool(
+            scanner_scans.build_from_plan, pages, plan, dpi=dpi, color=cor if cor in scanner_scans.COLORS else "",
+            max_dpi=qualidade if 72 <= qualidade < 600 else None, compression=compressao,
+        )
+    except ScanError as exc:
+        return _error(str(exc))
+    base = re.sub(r"[^A-Za-z0-9._ -]+", "", unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode()).strip()[:60] or "documento-digitalizado"
+    return Response(pdf_bytes, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{base}.pdf"', "Cache-Control": "private, no-store"})
+
+
 @router.post("/digitalizacoes")
 async def create(
     request: Request,
@@ -136,6 +172,7 @@ async def create(
     plano: str = Form(""),
     cor: str = Form(""),
     qualidade: int = Form(0),
+    compressao: str = Form("normal"),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
@@ -143,19 +180,12 @@ async def create(
     misturando as do scanner com as de PDFs enviados."""
     _csrf(request, csrf_token)
     try:
-        plan = None
-        if plano.strip():
-            try:
-                plan = json.loads(plano)
-            except ValueError as exc:
-                raise ScanError("A ordem das páginas chegou com erro. Tente de novo.") from exc
-            if not isinstance(plan, list) or not all(isinstance(x, dict) for x in plan):
-                raise ScanError("A ordem das páginas chegou com erro. Tente de novo.")
+        plan = _plan(plano)
         pages = await _read_pages(paginas)
         scan = await run_in_threadpool(
             scanner_scans.create_scan, db, organization_id=user.organization_id, user_id=user.id, pages=pages, scanner_model_id=modelo,
             scanner_name=scanner, source=origem, destination=destino, kind=tipo or None, dpi=dpi, remove_blank=tirar_brancas,
-            plan=plan, color=cor, max_dpi=qualidade if 72 <= qualidade < 600 else None,
+            plan=plan, color=cor, max_dpi=qualidade if 72 <= qualidade < 600 else None, compression=compressao,
         )
     except ScanError as exc:
         return _error(str(exc))

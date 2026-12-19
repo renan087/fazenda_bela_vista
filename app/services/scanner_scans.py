@@ -155,6 +155,8 @@ def build_pdf(pages: list[Page], dpi: int = 300, remove_blank: bool = True) -> t
 
 
 COLORS = {"cor", "cinza", "pb"}
+# compressão do JPEG das páginas do scanner (passo 3): "normal" lê melhor, "menor" deixa o arquivo bem menor
+COMPRESSIONS = {"normal": 85, "menor": 60}
 THUMB_WIDTH = 240
 
 
@@ -193,13 +195,14 @@ def pdf_thumbs(data: bytes, width: int = THUMB_WIDTH, only: int | None = None) -
     return out
 
 
-def _image_page(page: Page, rotation: int, color: str, dpi: int, max_dpi: int | None) -> tuple[bytes, tuple[int, int], tuple[float, float]]:
+def _image_page(page: Page, rotation: int, color: str, dpi: int, max_dpi: int | None,
+                quality: int = 85) -> tuple[bytes, tuple[int, int], tuple[float, float]]:
     """Página de imagem pronta para o PDF: giro, cor e qualidade escolhidos. Sem mudança, o JPEG entra como veio."""
     from PIL import Image, ImageOps
 
     jpeg, size, page_dpi, _ = _prepare(page, dpi)
     keep_color = color in ("", "cor")
-    if not rotation and keep_color and (not max_dpi or max(page_dpi) <= max_dpi):
+    if not rotation and keep_color and quality >= 85 and (not max_dpi or max(page_dpi) <= max_dpi):
         return jpeg, size, page_dpi
     img = Image.open(io.BytesIO(jpeg))
     if rotation:
@@ -215,11 +218,12 @@ def _image_page(page: Page, rotation: int, color: str, dpi: int, max_dpi: int | 
         img = img.resize((max(1, round(img.width * k)), max(1, round(img.height * k))))
         page_dpi = (page_dpi[0] * k, page_dpi[1] * k)
     buf = io.BytesIO()
-    img.save(buf, "JPEG", quality=85, dpi=page_dpi)
+    img.save(buf, "JPEG", quality=quality, dpi=page_dpi)
     return buf.getvalue(), img.size, page_dpi
 
 
-def build_from_plan(files: list[Page], plan: list[dict], *, dpi: int = 300, color: str = "", max_dpi: int | None = None) -> tuple[bytes, int]:
+def build_from_plan(files: list[Page], plan: list[dict], *, dpi: int = 300, color: str = "", max_dpi: int | None = None,
+                    compression: str = "normal") -> tuple[bytes, int]:
     """PDF na ordem que a pessoa arrumou: cada item é {"f": arquivo, "p": página do PDF (ou nada, se for imagem), "r": giro}.
     Páginas do scanner e de PDFs enviados podem vir misturadas; cor e qualidade valem só para as do scanner."""
     import pypdfium2 as pdfium
@@ -258,7 +262,7 @@ def build_from_plan(files: list[Page], plan: list[dict], *, dpi: int = 300, colo
             continue
         if not kind:
             raise ScanError("Formato de página não aceito. Use JPG, PNG, TIFF ou PDF.")
-        jpeg, (w, h), (dx, dy) = _image_page(page, r, color, dpi, max_dpi)
+        jpeg, (w, h), (dx, dy) = _image_page(page, r, color, dpi, max_dpi, COMPRESSIONS.get(compression, 85))
         buf = io.BytesIO(jpeg)
         keep.append(buf)
         width, height = w / dx * 72, h / dy * 72
@@ -347,14 +351,15 @@ def purge_old(db: Session) -> int:
 
 def create_scan(db: Session, *, organization_id: int | None, user_id: int, pages: list[Page], scanner_model_id: str = "",
                 scanner_name: str = "", source: str = "", destination: str = "", kind: str | None = None, dpi: int = 300,
-                remove_blank: bool = True, plan: list[dict] | None = None, color: str = "", max_dpi: int | None = None) -> ScannerScan:
+                remove_blank: bool = True, plan: list[dict] | None = None, color: str = "", max_dpi: int | None = None,
+                compression: str = "normal") -> ScannerScan:
     source = (source or "").strip().lower()
     if source and source not in PROTOCOLS | {"arquivo"}:
         raise ScanError("Origem do escaneamento não reconhecida.")
     if scanner_model_id and not find_model(scanner_model_id):
         raise ScanError("Modelo de scanner não está no catálogo.")
     if plan is not None:
-        pdf, count = build_from_plan(pages, plan, dpi=dpi, color=color, max_dpi=max_dpi)
+        pdf, count = build_from_plan(pages, plan, dpi=dpi, color=color, max_dpi=max_dpi, compression=compression)
         blanks = 0
     else:
         pdf, count, blanks = build_pdf(pages, dpi=dpi, remove_blank=remove_blank)

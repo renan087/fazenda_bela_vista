@@ -113,7 +113,7 @@ window.SisgeoDigitalizar = (() => {
     passo: 1, ag: 'buscando', agMsg: '', devs: [], dev: null, baixar: null, conf: '',
     blank: true, duplex: false, verso: false, lendo: '', nota: null,
     pags: {}, itens: [], fora: [], sel: new Set(), aba: 'doc', menu: null, ver: null, prox: 1, alvo,
-    modo: 'um', tipo: alvo ? alvo.nome : '', cor: 'cinza', dpi: 300, enviando: '', erro: '',
+    modo: 'um', tipo: alvo ? alvo.nome : '', cor: 'cinza', dpi: 300, comp: 'normal', enviando: '', erro: '',
   });
   const plano = (it) => it.pages.map((p) => { const g = M.pags[p]; return { f: g.f, p: g.p, r: g.r }; });
   const todas = () => M.itens.flatMap((it) => it.pages);
@@ -141,7 +141,7 @@ window.SisgeoDigitalizar = (() => {
     M = null;
     document.documentElement.classList.remove('dg-trava');
     const fim = () => { el.remove(); if (volta && volta.focus) volta.focus({ preventScroll: true }); };
-    if (reduz()) fim(); else { el.classList.add('is-sai'); setTimeout(fim, 160); }
+    if (reduz()) fim(); else { el.classList.add('is-sai'); setTimeout(fim, 220); }
   };
 
   // etapa 1: acha o agente, pede autorização, lista os scanners
@@ -210,6 +210,125 @@ window.SisgeoDigitalizar = (() => {
     } catch (e) { if (M) { M.ag = 'pede'; M.agMsg = e.message; pinta(); } }
   };
 
+  // tamanho estimado do PDF (passo 3): refaz no navegador o que o servidor faz em _image_page
+  // (cinza / preto e branco, reduz para o dpi escolhido, JPEG 85%); PDF enviado entra como veio
+  const TAM = new Map(); // `${página}|${cor}|${dpi}` → bytes
+  const chaveTam = (id) => `${id}|${M.cor}|${M.dpi}|${M.comp}`;
+  const QJPEG = { normal: 0.85, menor: 0.6 }; // igual a COMPRESSIONS no servidor
+  const DPI_SCANNER = 300; // o agente sempre lê a 300 dpi, colorido
+  const tamPagina = (id) => {
+    const g = M.pags[id];
+    const arq = ARQ[g.f];
+    if (arq.tipo === 'pdf') return arq.blob.size / (arq.n || 1);
+    if (M.cor === 'cor' && M.dpi >= DPI_SCANNER && M.comp === 'normal') return arq.blob.size; // vai como veio do scanner
+    return TAM.get(chaveTam(id));
+  };
+  const reamostra = async (blob, cor, dpi, q) => {
+    const bmp = await createImageBitmap(blob);
+    const k = Math.min(1, dpi / DPI_SCANNER);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * k));
+    c.height = Math.max(1, Math.round(bmp.height * k));
+    const g = c.getContext('2d', { willReadFrequently: cor === 'pb' });
+    if (cor !== 'cor') g.filter = 'grayscale(1)';
+    g.drawImage(bmp, 0, 0, c.width, c.height);
+    if (bmp.close) bmp.close();
+    if (cor === 'pb') {
+      const d = g.getImageData(0, 0, c.width, c.height);
+      const a = d.data;
+      for (let i = 0; i < a.length; i += 4) { const v = a[i] > 160 ? 255 : 0; a[i] = v; a[i + 1] = v; a[i + 2] = v; }
+      g.putImageData(d, 0, 0);
+    }
+    const out = await new Promise((r) => c.toBlob(r, 'image/jpeg', q));
+    c.width = 0; c.height = 0;
+    return out ? out.size : 0;
+  };
+  let medindo = false;
+  const mede = async () => {
+    if (medindo || !M) return;
+    medindo = true;
+    try {
+      for (;;) {
+        if (!M || M.passo !== 3) break;
+        const falta = todas().find((id) => tamPagina(id) === undefined);
+        if (falta === undefined) break;
+        const k = chaveTam(falta);
+        TAM.set(k, await reamostra(ARQ[M.pags[falta].f].blob, M.cor, M.dpi, QJPEG[M.comp]).catch(() => ARQ[M.pags[falta].f].blob.size));
+        if (M && M.passo === 3) pintaTam();
+      }
+    } finally { medindo = false; }
+  };
+  const corDe = (id) => (ARQ[M.pags[id].f].tipo === 'img' && M.cor !== 'cor' ? M.cor : '');
+  const folhaCor = (id) => { const c = corDe(id); return folha(M.pags[id], c ? ` is-${c}` : ''); };
+  // miniatura da lateral com a cor do PDF (a da tela é colorida, como veio do scanner)
+  const tingeThumb = async (id) => {
+    const p = M.pags[id];
+    const cor = corDe(id);
+    if (!cor) return p.thumb;
+    try {
+      const bmp = await createImageBitmap(await (await fetch(p.thumb)).blob());
+      const c = document.createElement('canvas');
+      c.width = bmp.width; c.height = bmp.height;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.filter = 'grayscale(1)';
+      g.drawImage(bmp, 0, 0);
+      if (cor === 'pb') {
+        const d = g.getImageData(0, 0, c.width, c.height);
+        for (let i = 0; i < d.data.length; i += 4) { const v = d.data[i] > 160 ? 255 : 0; d.data[i] = v; d.data[i + 1] = v; d.data[i + 2] = v; }
+        g.putImageData(d, 0, 0);
+      }
+      return c.toDataURL('image/jpeg', 0.8);
+    } catch { return p.thumb; }
+  };
+  // baixa o PDF como vai ficar, sem guardar nada
+  const baixa = async (pages, nome) => {
+    if (M.baixando) return;
+    M.baixando = nome; M.erro = ''; pinta();
+    try {
+      const usados = [...new Set(pages.map((p) => M.pags[p].f))];
+      const fd = new FormData();
+      fd.set('csrf_token', ctx.csrf || '');
+      usados.forEach((f) => fd.append('paginas', ARQ[f].blob, ARQ[f].tipo === 'pdf' ? ARQ[f].nome : `pagina-${f}.jpg`));
+      fd.set('plano', JSON.stringify(pages.map((p) => { const g = M.pags[p]; return { f: usados.indexOf(g.f), p: g.p, r: g.r }; })));
+      fd.set('cor', usados.some((f) => ARQ[f].tipo === 'img') ? M.cor : '');
+      fd.set('qualidade', String(M.dpi));
+      fd.set('compressao', M.comp);
+      fd.set('nome', nome);
+      const res = await fetch('/api/scanner/pdf/montar', { method: 'POST', body: fd, credentials: 'same-origin' });
+      if (!res.ok || !(res.headers.get('Content-Type') || '').includes('pdf')) {
+        const o = await res.json().catch(() => ({}));
+        throw new Error(o.message || o.detail || 'Não foi possível montar o PDF. Tente de novo.');
+      }
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a');
+      a.href = url; a.download = `${nome || 'documento-digitalizado'}.pdf`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      if (ctx.avisa) ctx.avisa('PDF baixado. Nada foi guardado no SiSGeo.');
+    } catch (e) { if (M) M.erro = e.message; }
+    if (M) { M.baixando = ''; pinta(); }
+  };
+  const nomeBaixa = (k) => (M.modo === 'um' || M.itens.length < 2 ? (M.tipo || 'Documento digitalizado') : `Documento digitalizado - arquivo ${k + 1}`);
+  const fmtTam = (b) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB`);
+  const tamDe = (pages) => {
+    let t = 0;
+    for (const id of pages) { const v = tamPagina(id); if (v === undefined) return null; t += v; }
+    return t + 1200 + pages.length * 600; // estrutura do PDF
+  };
+  const txtTam = (pages) => { const t = tamDe(pages); return t === null ? '' : `cerca de ${fmtTam(t)}`; };
+  // troca só os números (sem redesenhar a janela)
+  const pintaTam = () => {
+    if (!M) return;
+    M.el.querySelectorAll('[data-dg-tam]').forEach((el) => {
+      const pages = el.dataset.dgTam === 'tudo' ? todas() : (M.itens[Number(el.dataset.dgTam)] || { pages: [] }).pages;
+      const t = txtTam(pages);
+      el.classList.toggle('is-calc', !t);
+      const v = el.querySelector('[data-dg-tam-v]');
+      if (v && v.textContent !== (t || 'calculando…')) { v.textContent = t || 'calculando…'; if (!reduz()) { el.classList.remove('is-novo'); void el.offsetWidth; el.classList.add('is-novo'); } }
+    });
+  };
+  const etiquetaTam = (chave, pages, grande) => { const t = txtTam(pages); return `<span class="dg-tam${grande ? ' is-g' : ''}${t ? '' : ' is-calc'}" data-dg-tam="${chave}">${ic('doc', 13)}<span>Tamanho estimado: <b data-dg-tam-v>${t || 'calculando…'}</b></span></span>`; };
+
   // etapa 2: páginas do scanner e de PDFs
   const novaPagina = (f, p, thumb) => { const id = M.prox++; M.pags[id] = { id, f, p, r: 0, thumb, novo: true }; return id; };
   const digitaliza = async () => {
@@ -246,7 +365,7 @@ window.SisgeoDigitalizar = (() => {
     try {
       const out = await form('/api/scanner/pdf/paginas', { arquivo: [[file, file.name]] });
       if (!M) return;
-      ARQ.push({ blob: file, tipo: 'pdf', nome: file.name, big: {} });
+      ARQ.push({ blob: file, tipo: 'pdf', nome: file.name, big: {}, n: out.thumbs.length });
       const f = ARQ.length - 1;
       const ids = out.thumbs.map((t, i) => novaPagina(f, i, t));
       const id = `p${ids[0]}`;
@@ -318,13 +437,13 @@ window.SisgeoDigitalizar = (() => {
     const r = M.dev && M.dev.route;
     const out = await form('/api/scanner/digitalizacoes', {
       paginas: usados.map((f) => [ARQ[f].blob, ARQ[f].tipo === 'pdf' ? ARQ[f].nome : `pagina-${f}.jpg`]),
-      plano: JSON.stringify(pl2), tipo: leitor && NOMES.some(([, k]) => k === leitor) ? leitor : '', cor: temImg ? M.cor : '', qualidade: String(M.dpi),
+      plano: JSON.stringify(pl2), tipo: leitor && NOMES.some(([, k]) => k === leitor) ? leitor : '', cor: temImg ? M.cor : '', qualidade: String(M.dpi), compressao: M.comp,
       origem: temImg && r ? r.source : 'arquivo', modelo: temImg && M.dev && M.dev.model ? M.dev.model.id : '', scanner: temImg && M.dev ? M.dev.name : '', destino: 'sisgeo',
     });
     const s = out.scan;
     const lido = s.reading || {};
     return {
-      id: s.id, pdf: s.pdf_url, pages: s.pages, kind: s.kind || '', partes: lido.parts || [], thumb: M.pags[pages[0]].thumb, r: M.pags[pages[0]].r,
+      id: s.id, pdf: s.pdf_url, pages: s.pages, kind: s.kind || '', partes: lido.parts || [], thumb: await tingeThumb(pages[0]), r: M.pags[pages[0]].r,
       nome: alvo ? alvo.nome : tipoTxt || lido.title || 'Documento digitalizado', alvo: alvo ? alvo.chave : '', plano: { arq: usados, itens: pl2 },
     };
   };
@@ -434,7 +553,7 @@ window.SisgeoDigitalizar = (() => {
   const seg = (lista, atual, attr) => `<div class="dg-seg" role="group">${lista.map(([v, t, h]) => `<button type="button" aria-pressed="${atual === v}" ${attr}="${v}"><b>${t}</b>${h ? `<small>${h}</small>` : ''}</button>`).join('')}</div>`;
   const corpoConfig = () => {
     const um = M.modo === 'um' || M.itens.length < 2;
-    const arqs = M.itens.map((it, k) => `<li>${ic('doc', 16)}<b>Arquivo ${k + 1}</b><span>${paginas(it.pages.length)}</span></li>`).join('');
+    const arqs = M.itens.map((it, k) => `<li>${ic('doc', 16)}<b>Arquivo ${k + 1}</b><span>${paginas(it.pages.length)}</span>${etiquetaTam(String(k), it.pages)}<button type="button" class="dg-ib dg-baixa" data-dg="baixa" data-k="${k}" aria-label="Baixar o arquivo ${k + 1} em PDF" title="Baixar sem guardar"${M.baixando || M.enviando ? ' disabled' : ''}>${M.baixando === nomeBaixa(k) ? '<span class="dg-gira is-p" aria-hidden="true"></span>' : ic('baixar', 17)}</button></li>`).join('');
     const N = todas().length;
     return `<div class="dg-cfg">
       ${M.itens.length > 1 ? `<div class="dg-c"><span class="dg-rot">Como guardar?</span>${seg([['um', 'Tudo num arquivo só', 'um documento'], ['grupo', 'Um arquivo por grupo', `${M.itens.length} arquivos`]], M.modo, 'data-dg-modo')}</div>` : ''}
@@ -443,8 +562,9 @@ window.SisgeoDigitalizar = (() => {
           <small class="dg-dica">${M.alvo ? 'O SiSGeo confere se é mesmo este documento ao ler.' : 'Sem escolher, o SiSGeo tenta reconhecer sozinho.'}</small></div>`
     : `<div class="dg-c"><span class="dg-rot">Arquivos que vão para a lateral</span><ul class="dg-arqs">${arqs}</ul><small class="dg-dica">Você diz o que é cada um ao soltar na lista ou salvar como novo.</small></div>`}
       ${temScanner() ? `<div class="dg-c"><span class="dg-rot">Cor do PDF</span>${seg([['cor', 'Colorido'], ['cinza', 'Cinza'], ['pb', 'Preto e branco']], M.cor, 'data-dg-cor')}</div>
-      <div class="dg-c"><span class="dg-rot">Qualidade</span>${seg([['200', '200 dpi', 'arquivo menor'], ['300', '300 dpi', 'recomendado']], String(M.dpi), 'data-dg-dpi')}<small class="dg-dica">Cor e qualidade valem para as páginas do scanner; PDFs enviados ficam como vieram.</small></div>` : ''}
-      <div class="dg-resumo">${folha(M.pags[todas()[0]])}<div><b>${um ? `PDF com ${paginas(N)}` : `${M.itens.length} arquivos com ${paginas(N)}`}</b><small>Nada é guardado agora: ${um ? 'o arquivo vai' : 'os arquivos vão'} para a lateral da página e você confere antes de guardar.</small></div></div>
+      <div class="dg-c"><span class="dg-rot">Qualidade</span>${seg([['200', '200 dpi', 'arquivo menor'], ['300', '300 dpi', 'recomendado']], String(M.dpi), 'data-dg-dpi')}</div>
+      <div class="dg-c"><span class="dg-rot">Compressão</span>${seg([['normal', 'Normal', 'melhor leitura'], ['menor', 'Menor arquivo', 'imagem mais leve']], M.comp, 'data-dg-comp')}<small class="dg-dica">Cor, qualidade e compressão valem para as páginas do scanner; PDFs enviados ficam como vieram.</small></div>` : ''}
+      <div class="dg-resumo">${folhaCor(todas()[0])}<div class="dg-resumo-t"><b>${um ? `PDF com ${paginas(N)}` : `${M.itens.length} arquivos com ${paginas(N)}`}</b>${etiquetaTam('tudo', todas(), true)}<small>Nada é guardado agora: ${um ? 'o arquivo vai' : 'os arquivos vão'} para a lateral da página e você confere antes de guardar.</small></div>${um ? `<button type="button" class="dg-b is-sec is-p dg-baixa-pdf" data-dg="baixa" data-k="-1"${M.baixando || M.enviando ? ' disabled' : ''}>${M.baixando ? '<span class="dg-gira is-p" aria-hidden="true"></span><span>Montando…</span>' : `${ic('baixar', 16)}<span>Baixar PDF</span>`}</button>` : ''}</div>
       ${M.erro ? `<p class="dg-err">${ic('alerta', 15)}${esc(M.erro)}</p>` : ''}</div>`;
   };
   const rodapeConfig = () => `${bt('is-sec', 'Voltar às páginas', `data-dg="passo2"${M.enviando ? ' disabled' : ''}`, 'esq')}<span class="dg-ft-t">${M.enviando ? `<span class="dg-gira is-p" aria-hidden="true"></span>${esc(M.enviando)}` : ''}</span>${bt('is-pri', 'Concluir digitalização', `data-dg="concluir"${M.enviando ? ' disabled' : ''}`, 'ok')}`;
@@ -594,12 +714,13 @@ window.SisgeoDigitalizar = (() => {
   const liga = (el) => {
     el.addEventListener('click', (e) => {
       if (e.target === el) return; // clique no fundo não fecha: perderia as páginas
-      const t = e.target.closest('[data-dg],[data-dg-modo],[data-dg-cor],[data-dg-dpi]');
+      const t = e.target.closest('[data-dg],[data-dg-modo],[data-dg-cor],[data-dg-dpi],[data-dg-comp]');
       if (M.menu && !e.target.closest('.dg-mn,[data-dg="menu"]')) { M.menu = null; if (!t) { pinta(); return; } }
       if (!t || t.disabled) return;
       if (t.dataset.dgModo) { M.modo = t.dataset.dgModo; pinta(); return; }
-      if (t.dataset.dgCor) { M.cor = t.dataset.dgCor; pinta(); return; }
-      if (t.dataset.dgDpi) { M.dpi = Number(t.dataset.dgDpi); pinta(); return; }
+      if (t.dataset.dgCor) { M.cor = t.dataset.dgCor; pinta(); mede(); return; }
+      if (t.dataset.dgDpi) { M.dpi = Number(t.dataset.dgDpi); pinta(); mede(); return; }
+      if (t.dataset.dgComp) { M.comp = t.dataset.dgComp; pinta(); mede(); return; }
       const a = t.dataset.dg;
       const card = t.closest('[data-dg-it]');
       const it = card && M.itens.find((i) => i.id === card.dataset.dgIt);
@@ -608,7 +729,7 @@ window.SisgeoDigitalizar = (() => {
         fechar, procura: etapaScanner, autoriza, confere, sopdf: () => { M.dev = null; M.passo = 2; },
         dev: () => { M.dev = M.devs.filter((d) => d.usable)[Number(t.dataset.i)]; },
         passo1: () => { M.passo = 1; if (M.verEl) M.verEl.remove(); M.verEl = null; M.ver = null; if (!M.devs.length) etapaScanner(); },
-        passo2: () => { M.passo = 2; M.erro = ''; if (M.dev) M.conf = ''; }, passo3: () => { M.passo = 3; M.erro = ''; M.menu = null; M.sel.clear(); },
+        passo2: () => { M.passo = 2; M.erro = ''; if (M.dev) M.conf = ''; }, passo3: () => { M.passo = 3; M.erro = ''; M.menu = null; M.sel.clear(); setTimeout(mede, 0); },
         blank: () => { M.blank = !M.blank; }, duplex: () => { M.duplex = !M.duplex; M.verso = false; }, digitaliza,
         'aba-doc': () => { M.aba = 'doc'; }, 'aba-rem': () => { M.aba = 'rem'; M.sel.clear(); },
         todas: () => { if (M.sel.size === M.itens.length) M.sel.clear(); else M.itens.forEach((i) => M.sel.add(i.id)); },
@@ -622,6 +743,7 @@ window.SisgeoDigitalizar = (() => {
         'v-menos': () => { zoom(1 / 1.25, 0, 0); return 'fica'; }, 'v-mais': () => { zoom(1.25, 0, 0); return 'fica'; },
         'v-gira': () => { const p = M.pags[M.ver.pages[M.ver.i]]; p.r = (p.r + 90) % 360; M.ver.z = 1; aplica(); return 'fica'; }, 'v-fecha': () => { fechaVer(); return 'fica'; },
         'tipo-limpa': () => { M.tipo = ''; }, concluir,
+        baixa: () => { const k = Number(t.dataset.k); const pages = k < 0 ? todas() : (M.itens[k] || { pages: [] }).pages; if (pages.length) baixa(pages, nomeBaixa(k < 0 ? 0 : k)); return 'fica'; },
       };
       if (a === 'sel') e.preventDefault();
       if (acoes[a]) { const r = acoes[a](); if (r !== 'fica' && (!(r instanceof Promise) || a === 'digitaliza' || a === 'concluir')) pinta(); }
@@ -801,7 +923,7 @@ window.SisgeoDigitalizar = (() => {
     el.innerHTML = `<section class="dg-jan dg-mini ${cls}" role="dialog" aria-modal="true" tabindex="-1">${html}</section>`;
     document.body.appendChild(el);
     const volta = document.activeElement;
-    const sai = () => { document.removeEventListener('keydown', esc_, true); const fim = () => { el.remove(); if (volta && volta.focus) volta.focus({ preventScroll: true }); }; if (reduz()) fim(); else { el.classList.add('is-sai'); setTimeout(fim, 160); } };
+    const sai = () => { document.removeEventListener('keydown', esc_, true); const fim = () => { el.remove(); if (volta && volta.focus) volta.focus({ preventScroll: true }); }; if (reduz()) fim(); else { el.classList.add('is-sai'); setTimeout(fim, 220); } };
     const esc_ = (e) => { if (e.key === 'Escape' && !el.dataset.ocupado) { e.stopPropagation(); sai(); } };
     document.addEventListener('keydown', esc_, true);
     el.querySelector('.dg-jan').focus({ preventScroll: true });
