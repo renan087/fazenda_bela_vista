@@ -1,5 +1,7 @@
 # SiSFarm — guia para agentes
 
+> **IDIOMA: SOMENTE PORTUGUÊS (pt-BR).** Toda mensagem ao usuário é em português, sempre, do começo ao fim de cada resposta — inclusive depois de resumo da conversa, em trabalhos longos, relatórios, perguntas, botões e pedidos de aprovação. Nunca escrever em inglês. Conferir antes de enviar.
+
 ERP agrícola para fazendas de café (pt-BR). Usuários: produtores e equipe de campo — linguagem simples, sem jargão técnico.
 
 ## Stack e estrutura
