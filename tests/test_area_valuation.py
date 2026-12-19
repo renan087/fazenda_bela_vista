@@ -184,7 +184,7 @@ def test_topico_do_laudo_nunca_fica_sozinho_no_fim_da_folha():
 
 
 def test_valuation_map_uses_the_legend_colors():
-    """No anexo do laudo, cada camada do mapa tem a cor do grupo da avaliação (a da legenda), não a da análise."""
+    """No anexo do laudo, cada camada do mapa tem a cor do grupo, a mesma da legenda e da terra nua (cores do SiSGeo)."""
     import base64
     import io
 
@@ -206,5 +206,6 @@ def test_valuation_map_uses_the_legend_colors():
                 {"key": "agua", "image": png((9, 9, 9), 255)}]
     out = av.map_overlays(overlays, {"campo_nativo": "reserva", "agua": av.FORA})
     assert [o["key"] for o in out] == ["pastagem", "campo_nativo"]  # o uso fora da avaliação some do mapa
-    assert pixel(out[0]) == (0x9B, 0xCB, 0x6B, 200)  # pastagem no verde da legenda, não no amarelo da análise
-    assert pixel(out[1]) == (0x2F, 0x6B, 0x3A, 180)  # o técnico pôs o campo nativo na reserva
+    assert pixel(out[0]) == (0xF2, 0xC2, 0x30, 200)  # pastagem no amarelo do SiSGeo, o mesmo da legenda
+    assert pixel(out[1]) == (0x2F, 0x8F, 0x4E, 180)  # o técnico pôs o campo nativo na reserva: verde-escuro da reserva
+    assert av.GRUPO["lavoura"][2] == "#C35FAA"  # lavoura roxa, como no SiSGeo

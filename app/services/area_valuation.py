@@ -44,8 +44,9 @@ CLASSE_DO_USO = {  # classe sugerida para cada uso do solo da análise do SiSGeo
     "vegetacao": "VIII", "agua": "VIII", "construcoes": "II", "solo_exposto": "IV",
 }
 # a terra nua entra na avaliação em grupos; cada uso da análise do SiSGeo cai num deles (o técnico pode trocar)
-GRUPOS = [("lavoura", "Lavoura", "#E3B341", "II"), ("pastagem", "Pastagem", "#9BCB6B", "III"), ("reserva", "Reserva legal e mata", "#2F6B3A", "VIII"),
-          ("app", "APP", "#1F5FA8", "VIII"), ("sede", "Sede, estradas e outras", "#8A958D", "II")]
+# Cores do SiSGeo (area_analysis.GROUPS): as mesmas no mapa, na legenda do laudo e na terra nua.
+GRUPOS = [("lavoura", "Lavoura", "#C35FAA", "II"), ("pastagem", "Pastagem", "#F2C230", "III"), ("reserva", "Reserva legal e mata", "#2F8F4E", "VIII"),
+          ("app", "APP", "#1F5FA8", "VIII"), ("sede", "Sede, estradas e outras", "#E4572E", "II")]
 GRUPO = {g[0]: g for g in GRUPOS}
 GRUPO_DO_USO = {"lavoura": "lavoura", "lavoura_perene": "lavoura", "mosaico": "lavoura", "silvicultura": "lavoura", "pastagem": "pastagem",
                 "campo_nativo": "pastagem", "vegetacao": "reserva", "construcoes": "sede", "solo_exposto": "sede", "agua": "sede"}
@@ -91,7 +92,9 @@ def _clean_classe(raw: dict) -> dict:
     classe = raw.get("classe") if raw.get("classe") in CLASSE else "III"
     acesso = raw.get("acesso") if raw.get("acesso") in ACESSO else "Ótima"
     fc = to_float(raw.get("fator_classe")) if raw.get("fator_classe") not in (None, "") else CLASSE[classe][2]
-    return {"key": _txt(raw.get("key"), 40), "name": _txt(raw.get("name"), 80) or "Uso do solo", "color": _txt(raw.get("color"), 9) or "#8A958D",
+    key = _txt(raw.get("key"), 40)
+    color = GRUPO[key][2] if key in GRUPO else _txt(raw.get("color"), 9) or "#8A958D"  # grupo: sempre a cor atual, mesmo em avaliação antiga
+    return {"key": key, "name": _txt(raw.get("name"), 80) or "Uso do solo", "color": color,
             "area": max(0.0, round(to_float(raw.get("area")), 4)), "classe": classe, "limite": raw.get("limite") if raw.get("limite") in LIMITES else "",
             "fator_classe": max(0.0, min(1.5, round(fc, 4))), "acesso": acesso, "origem": "analise" if raw.get("origem") == "analise" else "mao",
             "area_analise": max(0.0, round(to_float(raw.get("area_analise")), 4)),
@@ -181,7 +184,7 @@ def compute(data: dict) -> dict:
         terra += valor
         area_total += c["area"]
         nota += c["area"] * fator
-        classes.append({**c, "classe_nome": CLASSE[c["classe"]][1], "subclasse": f"{c['classe']}{c['limite']}", "fator_acesso": fa, "fator": round(fator, 4),
+        classes.append({**c, "color": GRUPO[c["key"]][2] if c.get("key") in GRUPO else c.get("color") or "#8A958D", "classe_nome": CLASSE[c["classe"]][1], "subclasse": f"{c['classe']}{c['limite']}", "fator_acesso": fa, "fator": round(fator, 4),
                         "valor_ha": round(valor_ha, 2), "valor": round(valor, 2)})
     hoje_ano = date.today().year
     benfs, bsum, nsum = [], 0.0, 0.0
