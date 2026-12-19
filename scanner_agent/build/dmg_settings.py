@@ -12,7 +12,7 @@ background = defines["fundo"]  # noqa: F821 (.tiff com 1x e 2x, para tela Retina
 window_rect = ((200, 160), (660, 428))  # 400 do fundo + a barra de título
 default_view = "icon-view"
 show_status_bar = show_tab_view = show_toolbar = show_pathbar = show_sidebar = False
-icon_size = 112
+icon_size = 88
 text_size = 13
-icon_locations = {nome: (170, 215), "Aplicativos": (490, 215)}  # igual ao fundo_dmg.py
+icon_locations = {nome: (182, 184), "Aplicativos": (441, 184)}  # centro dos cartões da arte (dmg-arte.png), um pouco acima para caber o nome
 hide_extension = [nome]
