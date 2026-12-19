@@ -2676,3 +2676,113 @@ def test_saved_property_with_car_and_no_map_uses_what_the_browser_fetched(area_a
     # o perímetro ficou gravado no imóvel: na próxima vez não precisa do CAR
     again = area_app.post("/sisgeo/perimetro", data={"csrf_token": csrf, "mode": "imovel", "imovel_id": str(prop["id"])})
     assert again.status_code == 200 and not calls and again.json()["data"]["source"] == "Imóvel cadastrado"
+
+
+class _FakeStorage:
+    def __init__(self):
+        self.files = {}
+
+    def key(self, name):
+        return f"temp/{name}"
+
+    def put(self, key, data):
+        self.files[key] = data
+
+    def get(self, key):
+        return self.files[key]
+
+    def url(self, key, method):
+        return f"https://r2.example.test/{key}?{method}"
+
+    def delete(self, key):
+        self.files.pop(key, None)
+
+
+class _FakeWorkflow:
+    """Faz o papel do Render: roda a tarefa "laudo" do executor, lendo e gravando no armazenamento de mentira."""
+
+    def __init__(self, storage, fail=False):
+        self.storage, self.fail, self.runs = storage, fail, {}
+
+    def submit(self, payload, key):
+        from types import SimpleNamespace
+
+        from sisgeo_worker import laudo
+
+        files = self.storage.files
+        name = lambda url: url.split("https://r2.example.test/", 1)[-1].split("?")[0]  # noqa: E731
+        ok = lambda content=b"": SimpleNamespace(content=content, raise_for_status=lambda: None)  # noqa: E731
+        client = SimpleNamespace(get=lambda url: ok(files[name(url)]),
+                                 put=lambda url, content: files.__setitem__(name(url), content) or ok())
+        if self.fail:
+            client = SimpleNamespace(get=lambda url: 1 / 0, put=None)
+        self.runs[key] = laudo.run_remote(payload, client)
+        return key
+
+    def poll(self, ref):
+        from app.services.sisgeo_executors import Poll
+
+        return Poll("terminou", self.runs[ref])
+
+    def cancel(self, ref):
+        return True
+
+
+def test_big_report_goes_to_the_workflow_through_the_file_storage(area_app, monkeypatch):
+    """Imóvel acima de 2.000 ha vai ao Render: os dados e o PDF passam pelo armazenamento, e nada fica lá depois."""
+    from app.services import area_report_jobs as rj
+
+    monkeypatch.setattr(ar, "esri_fetcher", lambda z, tiles: {})
+    monkeypatch.setattr(rj, "REMOTE_POLL_S", 0)
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    asked = [area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload())}).json()["pedido"]["id"]
+             for _ in range(2)]
+    assert rj.claim_next(area_app.sessions, "render", remote_on=True) is None  # imóvel pequeno e fila curta: fica aqui
+    monkeypatch.setenv("SISGEO_LAUDO_GRANDE_HA", "0.01")  # o imóvel do teste passa a contar como grande
+
+    assert rj.claim_next(area_app.sessions, "render", remote_on=False) is None  # Workflow desligado: nada vai para lá
+    first = rj.claim_next(area_app.sessions, "render", remote_on=True)
+    assert first == asked[0]
+    storage = _FakeStorage()
+    rj.process_remote(area_app.sessions, first, _FakeWorkflow(storage), storage)
+    done = area_app.get(f"/sisgeo/laudo/pedido/{first}").json()["pedido"]
+    assert done["status"] == "pronto" and done["numero"]
+    assert area_app.get(f"/sisgeo/laudo/pedido/{first}/pdf").content.startswith(b"%PDF")
+    assert storage.files == {}  # entrada e PDF apagados do armazenamento
+
+    # com o Workflow ligado, o próprio serviço não pega o laudo grande na primeira tentativa
+    assert rj.claim_next(area_app.sessions, "site", remote_on=True) is None
+    second = rj.claim_next(area_app.sessions, "render", remote_on=True)
+    assert second == asked[1]
+    rj.process_remote(area_app.sessions, second, _FakeWorkflow(storage, fail=True), storage)
+    retry = area_app.get(f"/sisgeo/laudo/pedido/{second}").json()["pedido"]
+    assert retry["status"] == "na_fila"  # falhou no Render: volta para a fila
+    assert rj.claim_next(area_app.sessions, "render", remote_on=True) is None  # e não volta ao Render
+    rj.tick(area_app.sessions, runner=_inline_runner, remote_on=True)
+    assert area_app.get(f"/sisgeo/laudo/pedido/{second}").json()["pedido"]["status"] == "pronto"
+
+
+def test_long_queue_sends_reports_to_the_workflow(area_app, monkeypatch):
+    from app.services import area_report_jobs as rj
+
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    for _ in range(2):
+        area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload())})
+    assert rj.claim_next(area_app.sessions, "render", remote_on=True) is None  # fila curta e imóvel pequeno: fica aqui
+    monkeypatch.setenv("SISGEO_LAUDO_GRANDE_FILA", "1")
+    assert rj.claim_next(area_app.sessions, "render", remote_on=True)  # mais de 1 esperando: o Render ajuda
+
+
+def test_workflow_needs_the_switch_the_key_and_the_storage(monkeypatch):
+    from app.core.config import get_settings
+    from app.services import area_report_jobs as rj, media_storage
+
+    monkeypatch.delenv("SISGEO_LAUDO_WORKFLOW", raising=False)
+    assert rj.workflow() is None
+    monkeypatch.setenv("SISGEO_LAUDO_WORKFLOW", "1")
+    monkeypatch.setattr(get_settings(), "render_api_key", "rnd_x")
+    monkeypatch.setattr(media_storage, "r2_configured", lambda: False)
+    assert rj.workflow() is None
+    monkeypatch.setattr(media_storage, "r2_configured", lambda: True)
+    executor = rj.workflow()
+    assert executor is not None and executor._task.endswith("/laudo")

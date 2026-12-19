@@ -22,7 +22,7 @@ except ModuleNotFoundError as exc:
     sys.exit("O SDK do Render não foi instalado. No painel do Workflow, o Build Command precisa ser: "
              "pip install -r sisgeo_worker/requirements.txt (o requirements.txt da raiz é o do servidor Web).")
 
-from sisgeo_worker import runner
+from sisgeo_worker import laudo, runner
 
 PLAN = "flex"  # até 1 CPU e 4 GB, cobrado pelo uso
 DEFAULT_TIMEOUT_MIN = 20
@@ -43,6 +43,12 @@ def timeout_seconds() -> int:
 @app.task(name="analyze", plan=PLAN, timeout_seconds=timeout_seconds(), retry=NO_RETRY)
 def analyze(ctx: TaskContext, job: dict) -> dict:
     return runner.run(job)
+
+
+@app.task(name="laudo", plan=PLAN, timeout_seconds=300, retry=NO_RETRY)
+def laudo_pdf(ctx: TaskContext, job: dict) -> dict:
+    """Laudo em PDF grande ou com a fila do site cheia: entrada e PDF passam pelo armazenamento de arquivos."""
+    return laudo.run_remote(job)
 
 
 @app.task(name="check", plan=PLAN, timeout_seconds=120, retry=NO_RETRY)

@@ -1,6 +1,8 @@
 # Executor do SiSGeo
 
-Roda a análise de uso do solo (motores 1 a 6) em um processo separado do servidor Web. O site só o usa com a fila ligada
+Roda a análise de uso do solo (motores 1 a 6) em um processo separado do servidor Web. Também monta o laudo em PDF
+(`laudo.py`): no próprio serviço, um por vez, e no Workflow (tarefa `laudo`) só os grandes, com `SISGEO_LAUDO_WORKFLOW=1`
+no serviço Web; entrada e PDF passam pelo R2, porque a tarefa aceita só 4 MB. O site só o usa com a fila ligada
 (`SISGEO_EXECUTOR`, desligada por padrão; regras em `app/services/sisgeo_jobs.py`).
 
 - `contract.py`: entrada e saída versionadas.

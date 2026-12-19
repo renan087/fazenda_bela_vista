@@ -16,8 +16,13 @@ O laudo em PDF entra numa fila (`app/services/area_report_jobs.py`, tabela `area
 tempo estimado, e a fila monta um laudo por vez (`SISGEO_LAUDO_PARALELOS`, padrão 1) em outro processo (`python -m sisgeo_worker.laudo`), sem
 banco nem segredos, que sai ao terminar e devolve a memória (~55 MB por laudo). O número é reservado ao começar a montar; o processo que cai tem
 uma nova tentativa sozinha, depois a tela oferece "Tentar de novo" com os mesmos dados e o mesmo número. Cancelar só vale antes de começar. Os
-dados e o PDF do pedido somem um dia depois; o laudo salvo continua em Laudos. O Render Workflows para pedidos grandes ainda não está ligado:
-ele aceita só 4 MB por tarefa, então os dados teriam de ir antes para o armazenamento de arquivos.
+dados e o PDF do pedido somem um dia depois; o laudo salvo continua em Laudos.
+
+Laudo grande vai ao Render Workflows (tarefa `laudo` do `sisgeo-worker`), só com `SISGEO_LAUDO_WORKFLOW=1`, `RENDER_API_KEY` e o R2
+configurados. Grande = imóvel acima de `SISGEO_LAUDO_GRANDE_HA` (2.000 ha) ou mais de `SISGEO_LAUDO_GRANDE_FILA` (10) laudos
+esperando; até `SISGEO_LAUDO_WORKFLOW_MAX` (3) ao mesmo tempo lá. Como o Workflow aceita só 4 MB por tarefa, a entrada e o PDF
+passam pelo R2 em `sisgeo/laudos-temp/`, por endereços que valem 30 minutos, e são apagados ao terminar. Se o Workflow falhar,
+a nova tentativa é feita no próprio serviço. Custo medido por laudo (Flex): menos de US$ 0,001; fica em `area_report_jobs.cost_usd`.
 
 | Parte | Fonte | Licença | Precisa do Earth Engine? |
 |---|---|---|---|

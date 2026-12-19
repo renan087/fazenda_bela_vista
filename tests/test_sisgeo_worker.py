@@ -149,7 +149,7 @@ def render_app(monkeypatch):
 
 def test_render_tasks_use_flex_without_provider_retries(render_app, monkeypatch):
     module, tasks = render_app
-    assert set(tasks) == {"analyze", "check"}
+    assert set(tasks) == {"analyze", "check", "laudo_pdf"}
     assert all(o["plan"] == "flex" and o["retry"]["max_retries"] == 0 for _, o in tasks.values())
     assert tasks["analyze"][1]["timeout_seconds"] == 1200
     for raw, seconds in (("5", 300), ("0", 60), ("999", 3600), ("x", 1200)):

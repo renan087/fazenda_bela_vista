@@ -20,6 +20,8 @@ class AreaReportJob(Base):
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     user_email: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     status: Mapped[str] = mapped_column(String(12), nullable=False)  # na_fila | processando | pronto | erro | cancelado
+    area_ha: Mapped[float | None] = mapped_column(Float, nullable=True)  # imóvel grande vai ao Render Workflows
+    cost_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0)  # gasto no Render Workflows
     property_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     payload: Mapped[str | None] = deferred(mapped_column(Text, nullable=True))  # dados do laudo (JSON), com o registro do INCRA
     pdf: Mapped[bytes | None] = deferred(mapped_column(LargeBinary, nullable=True))
@@ -28,7 +30,7 @@ class AreaReportJob(Base):
     number: Mapped[str | None] = mapped_column(String(12), nullable=True)  # 2026-0042, reservado ao começar a montar
     saved_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # laudo guardado em Laudos do cliente
     property_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # imóvel cadastrado junto com o laudo
-    executor: Mapped[str | None] = mapped_column(String(20), nullable=True)  # site | render
+    executor: Mapped[str | None] = mapped_column(String(20), nullable=True)  # site | render (Workflow, para laudos grandes)
     external_ref: Mapped[str | None] = mapped_column(String(200), nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

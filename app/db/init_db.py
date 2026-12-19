@@ -1854,6 +1854,8 @@ def _sync_schema() -> None:
         connection.execute(text("ALTER TABLE signing_external_signers ADD COLUMN IF NOT EXISTS last_accessed_at TIMESTAMPTZ"))
         connection.execute(text("ALTER TABLE signing_external_signers ADD COLUMN IF NOT EXISTS access_count INTEGER NOT NULL DEFAULT 0"))
         connection.execute(text("ALTER TABLE sisgeo_jobs ADD COLUMN IF NOT EXISTS cost_usd DOUBLE PRECISION NOT NULL DEFAULT 0"))
+        connection.execute(text("ALTER TABLE area_report_jobs ADD COLUMN IF NOT EXISTS area_ha DOUBLE PRECISION"))
+        connection.execute(text("ALTER TABLE area_report_jobs ADD COLUMN IF NOT EXISTS cost_usd DOUBLE PRECISION NOT NULL DEFAULT 0"))
         connection.execute(text("ALTER TABLE area_clients ADD COLUMN IF NOT EXISTS postal_code VARCHAR(9)"))
         connection.execute(text("ALTER TABLE area_clients ADD COLUMN IF NOT EXISTS street VARCHAR(180)"))
         connection.execute(text("ALTER TABLE area_clients ADD COLUMN IF NOT EXISTS number VARCHAR(20)"))

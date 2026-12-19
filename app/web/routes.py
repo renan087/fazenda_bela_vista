@@ -27026,7 +27026,8 @@ async def _area_report_run(request: Request, csrf_token: str, dados: str, db: Se
 
     try:
         job = await run_in_threadpool(area_report_jobs.enqueue, db, user_id=user.id, organization_id=user.organization_id,
-                                      user_email=_sisgeo_email(user), payload=payload, property_name=summary.get("imovel") or "")
+                                      user_email=_sisgeo_email(user), payload=payload, property_name=summary.get("imovel") or "",
+                                      area_ha=summary.get("area_ha"))
     except area_report_jobs.ReportQueueError as exc:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=429)
     return JSONResponse({"ok": True, "pedido": area_report_jobs.status(db, job)}, status_code=202)

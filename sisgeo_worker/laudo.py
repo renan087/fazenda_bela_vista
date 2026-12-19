@@ -1,6 +1,8 @@
-"""Monta o PDF do laudo da Análise de área em um processo separado do servidor Web.
+"""Monta o PDF do laudo da Análise de área fora do servidor Web.
 
-python -m sisgeo_worker.laudo entrada.json saida.pdf etapa.json
+No próprio serviço: python -m sisgeo_worker.laudo entrada.json saida.pdf etapa.json
+No Render Workflows (laudos grandes): run_remote, que baixa a entrada e envia o PDF por endereços temporários do
+armazenamento de arquivos, porque o Workflow aceita só 4 MB por tarefa.
 
 entrada.json: {"payload": dados do laudo, "summary": resumo, "meta": número e código}. Enquanto monta, grava a etapa e a
 porcentagem em etapa.json, para a tela acompanhar. Não usa banco nem segredos do site: quando termina, o processo sai e
@@ -37,6 +39,46 @@ def build(job: dict, progress=None) -> bytes:
         geometry=(payload.get("perimeter") or {}).get("geometry"), logo=area_report.decode_logo(form.get("logo")),
         progress=progress,
     )
+
+
+CONTRACT = 1
+MAX_INPUT_BYTES = 60 * 1024 * 1024
+
+
+def run_remote(job: dict, client=None) -> dict:
+    """Tarefa "laudo" do Workflow: {"contract", "job_id", "input_url", "output_url"}. Nunca levanta exceção."""
+    import time
+
+    import httpx
+
+    from sisgeo_worker import runner
+
+    started, cpu_started = time.monotonic(), time.process_time()
+    job_id = str(job.get("job_id") or "")[:64] if isinstance(job, dict) else ""
+
+    def out(status: str, error: dict | None = None, size: int = 0) -> dict:
+        return {"contract": CONTRACT, "job_id": job_id, "status": status, "error": error, "bytes": size,
+                "metrics": runner._metrics(started, cpu_started)}
+
+    if not (isinstance(job, dict) and job.get("contract") == CONTRACT and job_id
+            and str(job.get("input_url", "")).startswith("https://") and str(job.get("output_url", "")).startswith("https://")):
+        return out("erro", {"code": "entrada_invalida", "message": "Pedido de laudo fora do contrato.", "retryable": False})
+    own = client is None
+    client = client or httpx.Client(timeout=httpx.Timeout(120, connect=10))
+    try:
+        got = client.get(job["input_url"])
+        got.raise_for_status()
+        if len(got.content) > MAX_INPUT_BYTES:
+            return out("erro", {"code": "entrada_grande", "message": "Os dados do laudo passaram do limite.", "retryable": False})
+        pdf = build(json.loads(got.content))
+        sent = client.put(job["output_url"], content=pdf)
+        sent.raise_for_status()
+        return out("ok", size=len(pdf))
+    except Exception as exc:  # o Web decide se tenta de novo (no próprio serviço)
+        return out("erro", {"code": "falha_inesperada", "message": type(exc).__name__, "retryable": True})
+    finally:
+        if own:
+            client.close()
 
 
 def main(argv: list[str] | None = None) -> int:
