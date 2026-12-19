@@ -12530,6 +12530,38 @@ html[data-sf-theme="dark"] .dg-pg p { color: #A3ADA6; }
 }
 html[data-sf-theme="dark"] .dg-bc-t small .dg-prazo { color: #A3ADA6; }
 html[data-sf-theme="dark"] .dg-bc-t small .dg-prazo.is-perto { color: #F2BD5C; }
+html[data-sf-theme="dark"] .dg-rot-l small { color: #8C978F; }
+html[data-sf-theme="dark"] .dg-combo-tag { background: #1D2A1D; color: #9BCB6B; }
+html[data-sf-theme="dark"] .dg-cor-op { border: 1px solid #222C27; background: #121916; color: #E8EDE9; }
+html[data-sf-theme="dark"] .dg-cor-op:hover { border-color: #3A4740; }
+html[data-sf-theme="dark"] .dg-cor-op[aria-pressed="true"] { border-color: #446A36; background: #121916; box-shadow: 0 0 0 3px #2A4626; }
+html[data-sf-theme="dark"] .dg-cor-op .dg-fl.dg-cor-fl { background: #121916; box-shadow: 0 0 0 1px #222C27,0 2px 6px rgba(0, 0, 0, 0.13); }
+html[data-sf-theme="dark"] .dg-cor-t small { color: #8C978F; }
+html[data-sf-theme="dark"] .dg-cor-tam { color: #A3ADA6; background: #1A231F; }
+html[data-sf-theme="dark"] .dg-cor-op[aria-pressed="true"] .dg-cor-tam { background: #1D2A1D; color: #9BCB6B; }
+html[data-sf-theme="dark"] .dg-cor-ok { background: #4E7A3E; color: #FFFFFF; }
+html[data-sf-theme="dark"] .dg-seg-tam { color: #8C978F; }
+html[data-sf-theme="dark"] .dg-seg.is-tam button[aria-pressed="true"] .dg-seg-tam { color: #9BCB6B; }
+html[data-sf-theme="dark"] .dg-nota-cfg { background: #1A231F; color: #A3ADA6; }
+html[data-sf-theme="dark"] .dg-nota-cfg svg { color: #8C978F; }
+html[data-sf-theme="dark"] .dg-nota-cfg.is-pb { background: #1D2A1D; color: #9BCB6B; }
+html[data-sf-theme="dark"] .dg-nota-cfg.is-pb svg { color: #9BCB6B; }
+html[data-sf-theme="dark"] .dg-como { border: 1px solid #222C27; background: #1A231F; }
+html[data-sf-theme="dark"] .dg-como-h { color: #E8EDE9; }
+html[data-sf-theme="dark"] .dg-pill { background: #121916; border: 1px solid #222C27; color: #A3ADA6; }
+html[data-sf-theme="dark"] .dg-como-f { background: linear-gradient(180deg,#1A231F,#1A231F); }
+html[data-sf-theme="dark"] .dg-como-pilha { background: #121916; box-shadow: 0 0 0 1px #222C27; }
+html[data-sf-theme="dark"] .dg-como-f .dg-fl.dg-como-fl { background: #121916; box-shadow: 0 0 0 1px #222C27,0 8px 22px rgba(0, 0, 0, 0.22); }
+html[data-sf-theme="dark"] .dg-como-n>span:first-child { color: #A3ADA6; }
+html[data-sf-theme="dark"] .dg-como-v { color: #E8EDE9; }
+html[data-sf-theme="dark"] .dg-como-v.is-calc { color: #8C978F; }
+html[data-sf-theme="dark"] .dg-barra { background: #2A3530; }
+html[data-sf-theme="dark"] .dg-barra span { background: linear-gradient(90deg,#4E7A3E,#9BCB6B); }
+html[data-sf-theme="dark"] .dg-razao { color: #A3ADA6; }
+html[data-sf-theme="dark"] .dg-chips span { background: #121916; border: 1px solid #222C27; color: #A3ADA6; }
+html[data-sf-theme="dark"] .dg-como-nota { color: #A3ADA6; }
+html[data-sf-theme="dark"] .dg-como-nota svg { color: #8C978F; }
+html[data-sf-theme="dark"] .dg-ft-res [data-dg-res-nome] { color: #E8EDE9; }
 /* sisgeo_documentos.css */
 html[data-sf-theme="dark"] .dx-li .ri-li-t small.is-w { color: #F2BD5C; }
 html[data-sf-theme="dark"] .dx-s { background: #1D2A1D; color: #9BCB6B; }

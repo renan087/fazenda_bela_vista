@@ -6,6 +6,8 @@
 window.SisgeoDigitalizar = (() => {
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const P = {
+    folha: 'M5 19c8 1 14-5 14-14-9 0-15 5-14 14zM5 19l7-7',
+    info: 'M12 8h.01M11 12h1v5h1M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z',
     relogio: 'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18zM12 7v5l3 2',
     scan: 'M5 9V4h14v5M5 14h14v6H5zM3 9h18v5H3zM8 17h8', x: 'm6 6 12 12M18 6 6 18', ok: 'M5 12.5 10 17l9-10', up: 'M12 16V4M7 9l5-5 5 5M4 20h16',
     dots: 'M5 12h.01M12 12h.01M19 12h.01', eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
@@ -232,16 +234,20 @@ window.SisgeoDigitalizar = (() => {
 
   // tamanho estimado do PDF (passo 3): refaz no navegador o que o servidor faz em _image_page
   // (cinza / preto e branco, reduz para o dpi escolhido, JPEG 85%); PDF enviado entra como veio
-  const TAM = new Map(); // `${página}|${cor}|${dpi}` → bytes
-  const chaveTam = (id) => `${id}|${M.cor}|${M.dpi}|${M.cor === 'pb' ? '' : M.comp}`;
+  const TAM = new Map(); // `${página}|${cor}|${dpi}|${compressão}` → bytes
+  const atual = () => ({ cor: M.cor, dpi: M.dpi, comp: M.comp });
+  const chaveTam = (id, o) => `${id}|${o.cor}|${o.dpi}|${o.cor === 'pb' ? '' : o.comp}`;
+  // o que o passo 3 mostra: a escolha de agora e cada opção trocando só uma coisa
+  const combos = () => { const a = atual(); return [a, ...['cor', 'cinza', 'pb'].map((cor) => ({ ...a, cor })), ...[200, 300].map((dpi) => ({ ...a, dpi })), ...['menor', 'normal'].map((comp) => ({ ...a, comp }))]; };
+  const comboDe = (txt) => { const o = atual(); if (!txt) return o; const [k, v] = txt.split('='); o[k] = k === 'dpi' ? Number(v) : v; return o; };
   const QJPEG = { normal: 0.85, menor: 0.6 }; // igual a COMPRESSIONS no servidor
   const DPI_SCANNER = 300; // o agente sempre lê a 300 dpi, colorido
-  const tamPagina = (id) => {
+  const tamPagina = (id, o = atual()) => {
     const g = M.pags[id];
     const arq = ARQ[g.f];
     if (arq.tipo === 'pdf') return arq.blob.size / (arq.n || 1);
-    if (M.cor === 'cor' && M.dpi >= DPI_SCANNER && M.comp === 'normal') return arq.blob.size; // vai como veio do scanner
-    return TAM.get(chaveTam(id));
+    if (o.cor === 'cor' && o.dpi >= DPI_SCANNER && o.comp === 'normal') return arq.blob.size; // vai como veio do scanner
+    return TAM.get(chaveTam(id, o));
   };
   const reamostra = async (blob, cor, dpi, q) => {
     const bmp = await createImageBitmap(blob);
@@ -304,27 +310,29 @@ window.SisgeoDigitalizar = (() => {
     try {
       for (;;) {
         if (!M || M.passo !== 3) break;
-        const falta = todas().find((id) => tamPagina(id) === undefined);
-        if (falta === undefined) break;
-        const k = chaveTam(falta);
-        TAM.set(k, await reamostra(ARQ[M.pags[falta].f].blob, M.cor, M.dpi, QJPEG[M.comp]).catch(() => ARQ[M.pags[falta].f].blob.size));
+        let falta = null;
+        for (const o of combos()) { const id = todas().find((x) => tamPagina(x, o) === undefined); if (id !== undefined) { falta = { id, o }; break; } }
+        if (!falta) break;
+        const { id, o } = falta;
+        TAM.set(chaveTam(id, o), await reamostra(ARQ[M.pags[id].f].blob, o.cor, o.dpi, QJPEG[o.comp]).catch(() => ARQ[M.pags[id].f].blob.size));
         if (M && M.passo === 3) pintaTam();
       }
     } finally { medindo = false; }
   };
   const corDe = (id) => (ARQ[M.pags[id].f].tipo === 'img' && M.cor !== 'cor' ? M.cor : '');
   const PB = new Map(); // página → miniatura em preto e branco
-  const folhaCor = (id) => {
-    const c = corDe(id);
-    if (c !== 'pb') return folha(M.pags[id], c ? ` is-${c}` : '');
-    if (PB.has(id)) return folha({ ...M.pags[id], thumb: PB.get(id) }, ' is-pbok');
-    tingeThumb(id).then((u) => { PB.set(id, u); if (M && M.passo === 3) pinta(); });
-    return folha(M.pags[id], ' is-cinza');
+  const folhaModo = (id, modo, extra = '') => {
+    const c = ARQ[M.pags[id].f].tipo === 'img' && modo !== 'cor' ? modo : '';
+    if (c !== 'pb') return folha(M.pags[id], `${c ? ` is-${c}` : ''}${extra}`);
+    if (PB.has(id)) return folha({ ...M.pags[id], thumb: PB.get(id) }, ` is-pbok${extra}`);
+    tingeThumb(id, 'pb').then((u) => { PB.set(id, u); if (M && M.passo === 3) pinta(); });
+    return folha(M.pags[id], ` is-cinza${extra}`);
   };
+  const folhaCor = (id, extra = '') => folhaModo(id, M.cor, extra);
   // miniatura da lateral com a cor do PDF (a da tela é colorida, como veio do scanner)
-  const tingeThumb = async (id) => {
+  const tingeThumb = async (id, modo) => {
     const p = M.pags[id];
-    const cor = corDe(id);
+    const cor = modo !== undefined ? (ARQ[p.f].tipo === 'img' && modo !== 'cor' ? modo : '') : corDe(id);
     if (!cor) return p.thumb;
     try {
       const bmp = await createImageBitmap(await (await fetch(p.thumb)).blob());
@@ -367,22 +375,39 @@ window.SisgeoDigitalizar = (() => {
   };
   const nomeBaixa = (k) => (M.modo === 'um' || M.itens.length < 2 ? (M.tipo || 'Documento digitalizado') : `Documento digitalizado - arquivo ${k + 1}`);
   const fmtTam = (b) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB`);
-  const tamDe = (pages) => {
+  const tamDe = (pages, o = atual()) => {
     let t = 0;
-    for (const id of pages) { const v = tamPagina(id); if (v === undefined) return null; t += v; }
+    for (const id of pages) { const v = tamPagina(id, o); if (v === undefined) return null; t += v; }
     return t + 1200 + pages.length * 600; // estrutura do PDF
   };
-  const txtTam = (pages) => { const t = tamDe(pages); return t === null ? '' : `cerca de ${fmtTam(t)}`; };
+  const FMT = { cerca: (b) => `cerca de ${fmtTam(b)}`, aprox: (b) => `≈ ${fmtTam(b)}`, num: fmtTam };
+  const txtTam = (pages, o = atual(), fmt = 'cerca') => { const t = tamDe(pages, o); return t === null ? '' : FMT[fmt](t); };
+  // barra do painel: a escolha de agora perto do colorido (mesma qualidade e compressão)
+  const razao = () => {
+    const cur = tamDe(todas());
+    const ref = tamDe(todas(), { ...atual(), cor: 'cor' });
+    if (cur === null || ref === null || !ref) return null;
+    const pct = Math.max(4, Math.min(100, Math.round((cur / ref) * 100)));
+    if (M.cor === 'cor') return { pct, txt: 'Cores como no papel' };
+    const r = ref / cur;
+    return { pct, txt: r >= 1.5 ? `${r >= 10 ? Math.round(r) : r.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}× menor que o colorido` : `${Math.max(1, Math.round((1 - cur / ref) * 100))}% menor que o colorido` };
+  };
   // troca só os números (sem redesenhar a janela)
   const pintaTam = () => {
     if (!M) return;
     M.el.querySelectorAll('[data-dg-tam]').forEach((el) => {
       const pages = el.dataset.dgTam === 'tudo' ? todas() : (M.itens[Number(el.dataset.dgTam)] || { pages: [] }).pages;
-      const t = txtTam(pages);
+      const t = txtTam(pages, comboDe(el.dataset.o), el.dataset.fmt || 'cerca');
+      const vazio = el.dataset.fmt === 'cerca' || !el.dataset.fmt ? 'calculando…' : '…';
       el.classList.toggle('is-calc', !t);
       const v = el.querySelector('[data-dg-tam-v]');
-      if (v && v.textContent !== (t || 'calculando…')) { v.textContent = t || 'calculando…'; if (!reduz()) { el.classList.remove('is-novo'); void el.offsetWidth; el.classList.add('is-novo'); } }
+      if (v && v.textContent !== (t || vazio)) { v.textContent = t || vazio; if (!reduz()) { el.classList.remove('is-novo'); void el.offsetWidth; el.classList.add('is-novo'); } }
     });
+    const rz = razao();
+    const barra = M.el.querySelector('[data-dg-barra]');
+    if (barra && rz) { barra.style.width = `${rz.pct}%`; barra.parentElement.classList.remove('is-calc'); }
+    const rt = M.el.querySelector('[data-dg-razao]');
+    if (rt) rt.textContent = rz ? rz.txt : 'Calculando…';
   };
   const etiquetaTam = (chave, pages, grande) => { const t = txtTam(pages); return `<span class="dg-tam${grande ? ' is-g' : ''}${t ? '' : ' is-calc'}" data-dg-tam="${chave}">${ic('doc', 13)}<span>Tamanho estimado: <b data-dg-tam-v>${t || 'calculando…'}</b></span></span>`; };
 
@@ -610,21 +635,51 @@ window.SisgeoDigitalizar = (() => {
   const seg = (lista, atual, attr) => `<div class="dg-seg" role="group">${lista.map(([v, t, h]) => `<button type="button" aria-pressed="${atual === v}" ${attr}="${v}"><b>${t}</b>${h ? `<small>${h}</small>` : ''}</button>`).join('')}</div>`;
   const corpoConfig = () => {
     const um = M.modo === 'um' || M.itens.length < 2;
-    const arqs = M.itens.map((it, k) => `<li>${ic('doc', 16)}<b>Arquivo ${k + 1}</b><span>${paginas(it.pages.length)}</span>${etiquetaTam(String(k), it.pages)}<button type="button" class="dg-ib dg-baixa" data-dg="baixa" data-k="${k}" aria-label="Baixar o arquivo ${k + 1} em PDF" title="Baixar sem guardar"${M.baixando || M.enviando ? ' disabled' : ''}>${M.baixando === nomeBaixa(k) ? '<span class="dg-gira is-p" aria-hidden="true"></span>' : ic('baixar', 17)}</button></li>`).join('');
     const N = todas().length;
-    return `<div class="dg-cfg">
+    const scan = temScanner();
+    const pImg = todas().find((id) => ARQ[M.pags[id].f].tipo === 'img');
+    const tamEm = (o, fmt, cls = '') => `<span class="${cls}${txtTam(todas(), comboDe(o), fmt) ? '' : ' is-calc'}" data-dg-tam="tudo" data-o="${o}" data-fmt="${fmt}"><span data-dg-tam-v>${txtTam(todas(), comboDe(o), fmt) || '…'}</span></span>`;
+    const arqs = M.itens.map((it, k) => `<li>${ic('doc', 16)}<b>Arquivo ${k + 1}</b><span>${paginas(it.pages.length)}</span>${etiquetaTam(String(k), it.pages)}<button type="button" class="dg-ib dg-baixa" data-dg="baixa" data-k="${k}" aria-label="Baixar o arquivo ${k + 1} em PDF" title="Baixar PDF"${M.baixando || M.enviando ? ' disabled' : ''}>${M.baixando === nomeBaixa(k) ? '<span class="dg-gira is-p" aria-hidden="true"></span>' : ic('baixar', 17)}</button></li>`).join('');
+    // cor: três cartões com a página naquela cor e o tamanho de cada uma
+    const CORES = [['cor', 'Colorido', 'fiel ao papel'], ['cinza', 'Cinza', 'tons de cinza'], ['pb', 'Preto e branco', 'texto nítido, mais leve']];
+    const cores = CORES.map(([v, t, h]) => `<button type="button" class="dg-cor-op" aria-pressed="${M.cor === v}" data-dg-cor="${v}">${M.cor === v ? `<span class="dg-cor-ok" aria-hidden="true">${ic('ok', 13, 3)}</span>` : ''}${pImg !== undefined ? folhaModo(pImg, v, ' dg-cor-fl') : ''}<span class="dg-cor-t"><b>${t}</b><small>${h}</small></span>${tamEm(`cor=${v}`, 'aprox', 'dg-cor-tam')}</button>`).join('');
+    const segTam = (lista, atualV, attr, chave) => `<div class="dg-seg is-tam" role="group">${lista.map(([v, t, h]) => `<button type="button" aria-pressed="${atualV === v}" ${attr}="${v}"><span><b>${t}</b><small>${h}</small></span>${tamEm(`${chave}=${v}`, 'aprox', 'dg-seg-tam')}</button>`).join('')}</div>`;
+    const daLista = M.tipo && NOMES.some(([n]) => n === M.tipo);
+    const esq = `<div class="dg-cfg">
       ${M.itens.length > 1 ? `<div class="dg-c"><span class="dg-rot">Como guardar?</span>${seg([['um', 'Tudo num arquivo só', 'um documento'], ['grupo', 'Um arquivo por grupo', `${M.itens.length} arquivos`]], M.modo, 'data-dg-modo')}</div>` : ''}
       ${um ? `<div class="dg-c dg-combo"><label class="dg-rot" for="dg-tipo">Que documento é?</label><div class="dg-combo-c"><span>${ic('busca', 16)}</span><input id="dg-tipo" type="text" role="combobox" aria-expanded="false" aria-controls="dg-tipo-l" aria-autocomplete="list" autocomplete="off" value="${esc(M.tipo)}" placeholder="Busque ou escreva o nome" data-dg-tipo>
-          ${M.tipo ? `<button type="button" class="dg-combo-x" data-dg="tipo-limpa" aria-label="Limpar">${ic('x', 15, 2)}</button>` : ''}</div><ul class="dg-combo-l" id="dg-tipo-l" role="listbox" hidden></ul>
+          ${daLista ? '<span class="dg-combo-tag">da lista</span>' : ''}${M.tipo ? `<button type="button" class="dg-combo-x" data-dg="tipo-limpa" aria-label="Limpar">${ic('x', 15, 2)}</button>` : ''}</div><ul class="dg-combo-l" id="dg-tipo-l" role="listbox" hidden></ul>
           <small class="dg-dica">${M.alvo ? 'O SiSGeo confere se é mesmo este documento ao ler.' : 'Sem escolher, o SiSGeo tenta reconhecer sozinho.'}</small></div>`
     : `<div class="dg-c"><span class="dg-rot">Arquivos que vão para a lateral</span><ul class="dg-arqs">${arqs}</ul><small class="dg-dica">Você diz o que é cada um ao soltar na lista ou salvar como novo.</small></div>`}
-      ${temScanner() ? `<div class="dg-c"><span class="dg-rot">Cor do PDF</span>${seg([['cor', 'Colorido', 'fiel ao papel'], ['cinza', 'Cinza', 'tons de cinza'], ['pb', 'Preto e branco', 'menor arquivo']], M.cor, 'data-dg-cor')}</div>
-      <div class="dg-c"><span class="dg-rot">Qualidade</span>${seg([['200', '200 dpi', 'recomendado'], ['300', '300 dpi', 'mais nítido']], String(M.dpi), 'data-dg-dpi')}</div>
-      <div class="dg-c">${M.cor === 'pb' ? '' : `<span class="dg-rot">Compressão</span>${seg([['menor', 'Menor arquivo', 'recomendado'], ['normal', 'Normal', 'imagem mais fiel']], M.comp, 'data-dg-comp')}`}<small class="dg-dica">${M.cor === 'pb' ? 'Preto e branco já sai no formato mais leve, sem perder o texto. ' : ''}Cor, qualidade e compressão valem para as páginas do scanner; PDFs enviados ficam como vieram.</small></div>` : ''}
-      <div class="dg-resumo">${folhaCor(todas()[0])}<div class="dg-resumo-t"><b>${um ? `PDF com ${paginas(N)}` : `${M.itens.length} arquivos com ${paginas(N)}`}</b>${etiquetaTam('tudo', todas(), true)}<small>Nada é guardado agora: ${um ? 'o arquivo vai' : 'os arquivos vão'} para a lateral da página e você confere antes de guardar.</small></div>${um ? `<button type="button" class="dg-b is-sec is-p dg-baixa-pdf" data-dg="baixa" data-k="-1"${M.baixando || M.enviando ? ' disabled' : ''}>${M.baixando ? '<span class="dg-gira is-p" aria-hidden="true"></span><span>Montando…</span>' : `${ic('baixar', 16)}<span>Baixar PDF</span>`}</button>` : ''}</div>
+      ${scan ? `<div class="dg-c"><div class="dg-rot-l"><span class="dg-rot">Cor do PDF</span><small>tamanho do arquivo</small></div><div class="dg-cores" role="group" aria-label="Cor do PDF">${cores}</div></div>
+      <div class="dg-c"><span class="dg-rot">Qualidade</span>${segTam([['200', '200 dpi', 'recomendado'], ['300', '300 dpi', 'mais nítido']], String(M.dpi), 'data-dg-dpi', 'dpi')}</div>
+      ${M.cor === 'pb' ? '' : `<div class="dg-c"><span class="dg-rot">Compressão</span>${segTam([['menor', 'Menor arquivo', 'recomendado'], ['normal', 'Normal', 'imagem mais fiel']], M.comp, 'data-dg-comp', 'comp')}</div>`}
+      <p class="dg-nota-cfg${M.cor === 'pb' ? ' is-pb' : ''}">${ic(M.cor === 'pb' ? 'folha' : 'info', 17)}<span>${M.cor === 'pb' ? '<b>Preto e branco já sai no formato mais leve</b>, sem perder letra fraca, carimbo nem assinatura. ' : ''}Cor, qualidade e compressão valem para as páginas do scanner; PDFs enviados ficam como vieram.</span></p>`
+    : `<p class="dg-nota-cfg">${ic('info', 17)}<span>PDF enviado do computador entra como veio: cor e qualidade não mudam.</span></p>`}
       ${M.erro ? `<p class="dg-err">${ic('alerta', 15)}${esc(M.erro)}</p>` : ''}</div>`;
+    // "Como vai ficar": a página na cor escolhida, o tamanho e a barra perto do colorido
+    const rz = scan ? razao() : null;
+    const chips = scan ? [CORES.find(([v]) => v === M.cor)[1], `${M.dpi} dpi`, M.cor === 'pb' ? '' : (M.comp === 'menor' ? 'Menor arquivo' : 'Compressão normal'), 'PDF'].filter(Boolean) : ['PDF enviado', 'como veio'];
+    const dir = `<aside class="dg-como" aria-label="Como vai ficar">
+      <div class="dg-como-h"><span>Como vai ficar</span><span class="dg-pill">${um ? paginas(N) : `${M.itens.length} arquivos · ${paginas(N)}`}</span></div>
+      <div class="dg-como-f"><span class="dg-como-pilha" aria-hidden="true"></span>${folhaCor(todas()[0], ' dg-como-fl')}</div>
+      <div class="dg-como-t">
+        <div class="dg-como-n"><span>Tamanho estimado</span>${tamEm('', 'num', 'dg-como-v')}</div>
+        ${scan ? `<div class="dg-barra${rz ? '' : ' is-calc'}" role="img" aria-label="Tamanho perto do colorido"><span data-dg-barra style="width:${rz ? rz.pct : 100}%"></span></div><small class="dg-razao" data-dg-razao>${rz ? rz.txt : 'Calculando…'}</small>` : ''}
+        <div class="dg-chips">${chips.map((c) => `<span>${c}</span>`).join('')}</div>
+      </div>
+      ${um ? `<button type="button" class="dg-b is-sec dg-baixa-pdf" data-dg="baixa" data-k="-1"${M.baixando || M.enviando ? ' disabled' : ''}>${M.baixando ? '<span class="dg-gira is-p" aria-hidden="true"></span><span>Montando o PDF…</span>' : `${ic('baixar', 17)}<span>Baixar PDF</span>`}</button>` : ''}
+      <p class="dg-como-nota">${ic('info', 15)}<span>Nada é guardado agora: ${um ? 'o arquivo vai' : 'os arquivos vão'} para a lateral da página e você confere antes de guardar.</span></p>
+    </aside>`;
+    return `<div class="dg-cfg3">${esq}${dir}</div>`;
   };
-  const rodapeConfig = () => `${bt('is-sec', 'Voltar às páginas', `data-dg="passo2"${M.enviando ? ' disabled' : ''}`, 'esq')}<span class="dg-ft-t">${M.enviando ? `<span class="dg-gira is-p" aria-hidden="true"></span>${esc(M.enviando)}` : ''}</span>${bt('is-pri', 'Concluir digitalização', `data-dg="concluir"${M.enviando ? ' disabled' : ''}`, 'ok')}`;
+  const rodapeConfig = () => {
+    const um = M.modo === 'um' || M.itens.length < 2;
+    const nome = um ? (M.tipo || 'Documento digitalizado') : `${M.itens.length} arquivos`;
+    const t = txtTam(todas(), atual(), 'aprox');
+    const res = `<span class="dg-ft-res"><span data-dg-res-nome>${esc(nome)}</span> · ${paginas(todas().length)} · <span data-dg-tam="tudo" data-fmt="aprox"><span data-dg-tam-v>${t || '…'}</span></span></span>`;
+    return `${bt('is-sec', 'Voltar às páginas', `data-dg="passo2"${M.enviando ? ' disabled' : ''}`, 'esq')}<span class="dg-ft-t">${M.enviando ? `<span class="dg-gira is-p" aria-hidden="true"></span>${esc(M.enviando)}` : res}</span>${bt('is-pri', 'Concluir digitalização', `data-dg="concluir"${M.enviando ? ' disabled' : ''}`, 'ok')}`;
+  };
 
   // ---- visualização ampliada: um elemento só, atualizado no lugar (redesenhar a janela fazia a folha piscar)
   const ZMIN = 0.5;
@@ -763,7 +818,7 @@ window.SisgeoDigitalizar = (() => {
     const pe = M.passo === 1 ? rodapeScanner() : M.passo === 2 ? rodapeDigitalizar() : rodapeConfig();
     jan.innerHTML = `${cab()}<div class="dg-corpo is-p${M.passo}">${corpo}</div><footer class="dg-pe">${pe}</footer>`;
     if (M.verEl) jan.appendChild(M.verEl); // a visualização continua aberta sem recarregar a imagem
-    jan.classList.toggle('is-larga', M.passo === 2);
+    jan.classList.toggle('is-larga', M.passo === 2 || M.passo === 3);
     if (foco === 'tipo') { const i = jan.querySelector('[data-dg-tipo]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } } else if (foco) { const b = jan.querySelector(`[data-dg="${foco}"]`); if (b) b.focus({ preventScroll: true }); }
   };
 
@@ -831,7 +886,7 @@ window.SisgeoDigitalizar = (() => {
     };
     const fecha = () => { const ul = lista(); if (ul) ul.hidden = true; const i = M.el.querySelector('[data-dg-tipo]'); if (i) i.setAttribute('aria-expanded', 'false'); };
     el.addEventListener('focusin', (e) => { if (e.target.matches('[data-dg-tipo]')) mostra(e.target.value); });
-    el.addEventListener('input', (e) => { if (e.target.matches('[data-dg-tipo]')) { M.tipo = e.target.value; mostra(M.tipo); } });
+    el.addEventListener('input', (e) => { if (e.target.matches('[data-dg-tipo]')) { M.tipo = e.target.value; mostra(M.tipo); const r = M.el.querySelector('[data-dg-res-nome]'); if (r) r.textContent = M.tipo || 'Documento digitalizado'; } });
     el.addEventListener('mousedown', (e) => { const o = e.target.closest('[role="option"][data-nome]'); if (o) { e.preventDefault(); M.tipo = o.dataset.nome; fecha(); pinta(); } else if (!e.target.closest('.dg-combo')) fecha(); });
     el.addEventListener('keydown', (e) => {
       if (e.target.matches('[data-dg-tipo]')) {
