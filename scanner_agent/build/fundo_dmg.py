@@ -16,7 +16,7 @@ FONTE = "/System/Library/Fonts/SFNS.ttf"
 TITULO = "Instale o SiSFarm Scanner"
 SUBTITULO = "Arraste o ícone do SiSFarm Scanner para a pasta Aplicativos"
 DICA = "Depois, abra o SiSFarm Scanner pela pasta Aplicativos."
-DICA_X, DICA_Y = 158, 313  # logo depois do "i" da faixa da arte (pontos)
+DICA_X, DICA_FIM, DICA_Y = 156, 464, 313  # faixa da arte vai de 117 a 477; o texto começa depois do "i" e para antes da borda
 
 
 def fonte(tamanho: float, peso: int, s: int) -> ImageFont.FreeTypeFont:
@@ -44,7 +44,10 @@ def monta(s: int) -> Image.Image:
     img.alpha_composite(logotipo(logo * s), (round(x * s), round((44 - logo / 2) * s)))
     d.text(((x + logo + vao) * s, 44 * s), TITULO, font=f, fill=(15, 45, 20, 255), anchor="lm")
     d.text((W / 2 * s, 82 * s), SUBTITULO, font=fonte(14, 420, s), fill=(91, 102, 96, 255), anchor="mm")
-    d.text((DICA_X * s, DICA_Y * s), DICA, font=fonte(13, 480, s), fill=(28, 52, 30, 255), anchor="lm")
+    tam = 13.0
+    while d.textlength(DICA, font=fonte(tam, 480, s)) / s > DICA_FIM - DICA_X:  # nunca sai da faixa
+        tam -= 0.25
+    d.text((DICA_X * s, DICA_Y * s), DICA, font=fonte(tam, 480, s), fill=(28, 52, 30, 255), anchor="lm")
     return img
 
 
