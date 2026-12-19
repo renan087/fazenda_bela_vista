@@ -285,7 +285,7 @@
   };
 
   const renderList = (parado) => {
-    if (PAG) { window[PAG].render($('[data-pag]'), { data, dono: DONO, csrf, avisa: toast }); return; }
+    if (PAG) { window[PAG].render($('[data-pag]'), { data, dono: DONO, csrf, avisa: toast, recebe: (d) => { recebe(d); renderList(true); }, imovel: (id) => data.properties.find((p) => p.id === id) }); return; }
     const rows = visible();
     const k = kind();
     const total = { gleba: (data.glebas || []).length, report: data.reports.length, client: data.clients.length, prop: data.properties.length }[k];

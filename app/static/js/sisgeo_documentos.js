@@ -70,7 +70,7 @@ window.SisgeoDocumentos = (() => {
         ${fora ? `<hr>${mi('nao_e', 'lixo', 'Esta matrícula não é deste imóvel', 'is-danger')}` : ''}</div></div>`;
     const acao = tem ? menu(pid, it) : it.status === 'dispensado' ? bt('pedir', 'Voltar a pedir', 'ri-link dx-ped') : menuFalta;
     const nome = `${esc(it.label)}${tem && it.version > 1 ? ` <span class="dx-v">v${it.version}</span>` : ''}`;
-    return `<div class="ri-li dx-li${tem ? '' : ' is-falta'}${it.status === 'dispensado' ? ' is-disp' : ''}"><span class="dx-s ${st}" aria-hidden="true">${ic(it.status === 'velho' ? 'alert' : tem ? 'check' : it.status === 'dispensado' ? 'nao' : 'doc', 15, 2)}</span>
+    return `<div class="ri-li dx-li${tem ? '' : ' is-falta'}${it.status === 'dispensado' ? ' is-disp' : ''}" data-dg-dx="dx:${pid}:${esc(it.kind)}"><span class="dx-s ${st}" aria-hidden="true">${ic(it.status === 'velho' ? 'alert' : tem ? 'check' : it.status === 'dispensado' ? 'nao' : 'doc', 15, 2)}</span>
       <span class="ri-li-t"><b>${nome}</b><small class="${it.status === 'velho' ? 'is-w' : ''}">${esc(it.sub)}</small></span>${tem ? pill : ''}${acao}</div>`;
   };
   const conteudo = (pid) => {
@@ -397,5 +397,6 @@ window.SisgeoDocumentos = (() => {
   const botao = (p) => `<button type="button" class="ri-link dx-add" data-act="dx" data-dx-a="adicionar" data-id="${p.id}">${ic('plus', 15, 2.2)}Adicionar</button>`;
   const configura = (o) => { ctx = { ...ctx, ...o }; };
   const esquece = (pid) => { delete cache[pid]; };
-  return { bloco, botao, acao, configura, esquece, EV, evi };
+  const itens = (pid) => ((cache[pid] && cache[pid].items) || []).filter((i) => !i.legacy && !['ccir', 'cnd_itr'].includes(i.kind));  // para o Digitalizar
+  return { bloco, botao, acao, configura, esquece, itens, EV, evi };
 })();

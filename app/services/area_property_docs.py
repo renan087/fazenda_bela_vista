@@ -315,7 +315,9 @@ def options(prop: AreaProperty) -> list[dict[str, str]]:
     return [{"kind": k, "label": label(k)} for k in kinds]
 
 
-def save(db: Session, scope: Any, property_id: Any, kind: str, pdf: bytes, *, by: str, fields: dict | None = None, read: bool = False) -> dict[str, Any]:
+def save(db: Session, scope: Any, property_id: Any, kind: str, pdf: bytes, *, by: str, fields: dict | None = None, read: bool = False,
+         update_registry: bool = True) -> dict[str, Any]:
+    """Guarda o PDF conferido. `update_registry=False` (o Digitalizar com a chave desligada) não mexe no cadastro do imóvel."""
     prop = _prop(db, scope, property_id)
     kind = check_kind(kind)
     _check_pdf(pdf)
@@ -324,7 +326,7 @@ def save(db: Session, scope: Any, property_id: Any, kind: str, pdf: bytes, *, by
     name = _file_name(kind, prop)
     v = record_version(db, org, prop.id, kind, pdf=pdf, file_name=name, by=by, fields=clean, read=read)  # antes: a anterior vira versão
     _set_current(db, org, prop.id, kind, pdf=pdf, file_name=name, by=by, fields=clean)
-    if base(kind) == "matricula":
+    if base(kind) == "matricula" and update_registry:
         _registry_from_pdf(prop, pdf)
     db.commit()
     return {"kind": kind, "label": label(kind, clean), "version": v.version}

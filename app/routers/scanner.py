@@ -2,9 +2,11 @@
 de quem está logado; o agente nunca recebe senha nem chave do SiSFarm."""
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
@@ -131,19 +133,46 @@ async def create(
     tipo: str = Form(""),
     dpi: int = Form(300),
     tirar_brancas: bool = Form(True),
+    plano: str = Form(""),
+    cor: str = Form(""),
+    qualidade: int = Form(0),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
+    """Páginas → PDF → leitura → rascunho. Com `plano` (JSON), as páginas entram na ordem e no giro que a pessoa arrumou,
+    misturando as do scanner com as de PDFs enviados."""
     _csrf(request, csrf_token)
     try:
+        plan = None
+        if plano.strip():
+            try:
+                plan = json.loads(plano)
+            except ValueError as exc:
+                raise ScanError("A ordem das páginas chegou com erro. Tente de novo.") from exc
+            if not isinstance(plan, list) or not all(isinstance(x, dict) for x in plan):
+                raise ScanError("A ordem das páginas chegou com erro. Tente de novo.")
         pages = await _read_pages(paginas)
-        scan = scanner_scans.create_scan(
-            db, organization_id=user.organization_id, user_id=user.id, pages=pages, scanner_model_id=modelo,
+        scan = await run_in_threadpool(
+            scanner_scans.create_scan, db, organization_id=user.organization_id, user_id=user.id, pages=pages, scanner_model_id=modelo,
             scanner_name=scanner, source=origem, destination=destino, kind=tipo or None, dpi=dpi, remove_blank=tirar_brancas,
+            plan=plan, color=cor, max_dpi=qualidade if 72 <= qualidade < 600 else None,
         )
     except ScanError as exc:
         return _error(str(exc))
     return {"ok": True, "scan": scanner_scans.scan_preview(scan)}
+
+
+@router.post("/pdf/paginas")
+async def pdf_pages(request: Request, arquivo: UploadFile = File(...), csrf_token: str = Form(""), largura: int = Form(240),
+                    pagina: int | None = Form(None), user: User = Depends(get_current_user_web)):
+    """Miniatura de cada página de um PDF enviado, para separar e arrumar junto com as do scanner. Nada é guardado."""
+    _csrf(request, csrf_token)
+    data = await arquivo.read(scanner_scans.MAX_TOTAL_BYTES + 1)
+    try:
+        thumbs = await run_in_threadpool(scanner_scans.pdf_thumbs, data, largura, pagina)
+    except ScanError as exc:
+        return _error(str(exc))
+    return {"ok": True, "pages": len(thumbs), "thumbs": thumbs}  # com `pagina`, só ela
 
 
 @router.get("/digitalizacoes/{scan_id}")

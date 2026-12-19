@@ -154,6 +154,125 @@ def build_pdf(pages: list[Page], dpi: int = 300, remove_blank: bool = True) -> t
     return out.getvalue(), len(pdf), blanks
 
 
+COLORS = {"cor", "cinza", "pb"}
+THUMB_WIDTH = 240
+
+
+def _open_pdf(data: bytes):
+    import pypdfium2 as pdfium
+
+    try:
+        return pdfium.PdfDocument(data)
+    except Exception as exc:
+        raise ScanError("Este PDF não abre. Ele pode estar com senha ou corrompido; baixe de novo e tente.") from exc
+
+
+def pdf_thumbs(data: bytes, width: int = THUMB_WIDTH, only: int | None = None) -> list[str]:
+    """Miniaturas (JPEG em base64) de cada página de um PDF enviado, para a pessoa separar e arrumar na tela.
+    Com `only`, só aquela página (a visualização ampliada pede uma maior)."""
+    import base64
+
+    if _kind_of(data) != "pdf":
+        raise ScanError("Este arquivo não é PDF. Envie um arquivo PDF.")
+    if len(data) > MAX_TOTAL_BYTES:
+        raise ScanError("O PDF passa de 80 MB. Envie um arquivo menor.")
+    doc = _open_pdf(data)
+    if len(doc) > MAX_PAGES:
+        raise ScanError(f"O PDF tem {len(doc)} páginas; o limite é {MAX_PAGES} por vez. Divida o documento.")
+    width = min(max(int(width or THUMB_WIDTH), 80), 1400)
+    if only is not None and not 0 <= only < len(doc):
+        raise ScanError("Essa página não existe no PDF.")
+    out = []
+    for number, page in enumerate(doc):
+        if only is not None and number != only:
+            continue
+        img = page.render(scale=width / (page.get_width() or 595)).to_pil().convert("RGB")
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=70)
+        out.append("data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode())
+    return out
+
+
+def _image_page(page: Page, rotation: int, color: str, dpi: int, max_dpi: int | None) -> tuple[bytes, tuple[int, int], tuple[float, float]]:
+    """Página de imagem pronta para o PDF: giro, cor e qualidade escolhidos. Sem mudança, o JPEG entra como veio."""
+    from PIL import Image, ImageOps
+
+    jpeg, size, page_dpi, _ = _prepare(page, dpi)
+    keep_color = color in ("", "cor")
+    if not rotation and keep_color and (not max_dpi or max(page_dpi) <= max_dpi):
+        return jpeg, size, page_dpi
+    img = Image.open(io.BytesIO(jpeg))
+    if rotation:
+        img = img.rotate(-rotation, expand=True)  # giro no sentido do relógio, como na tela
+    if color == "cinza":
+        img = ImageOps.grayscale(img)
+    elif color == "pb":
+        img = ImageOps.grayscale(img).point(lambda v: 255 if v > 160 else 0)
+    elif img.mode not in ("L", "RGB"):
+        img = img.convert("RGB")
+    if max_dpi and max(page_dpi) > max_dpi:
+        k = max_dpi / max(page_dpi)
+        img = img.resize((max(1, round(img.width * k)), max(1, round(img.height * k))))
+        page_dpi = (page_dpi[0] * k, page_dpi[1] * k)
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=85, dpi=page_dpi)
+    return buf.getvalue(), img.size, page_dpi
+
+
+def build_from_plan(files: list[Page], plan: list[dict], *, dpi: int = 300, color: str = "", max_dpi: int | None = None) -> tuple[bytes, int]:
+    """PDF na ordem que a pessoa arrumou: cada item é {"f": arquivo, "p": página do PDF (ou nada, se for imagem), "r": giro}.
+    Páginas do scanner e de PDFs enviados podem vir misturadas; cor e qualidade valem só para as do scanner."""
+    import pypdfium2 as pdfium
+
+    if not plan:
+        raise ScanError("Nenhuma página para guardar. Digitalize ou envie um PDF.")
+    if len(plan) > MAX_PAGES:
+        raise ScanError(f"São {len(plan)} páginas; o limite é {MAX_PAGES} por vez. Divida o documento.")
+    color = color if color in COLORS else ""
+    out = pdfium.PdfDocument.new()
+    keep: list[io.BytesIO] = []
+    sources: dict[int, Any] = {}
+    for item in plan:
+        try:
+            f, p, r = int(item.get("f", -1)), item.get("p"), int(item.get("r") or 0) % 360
+        except (TypeError, ValueError, AttributeError) as exc:
+            raise ScanError("A ordem das páginas chegou com erro. Tente de novo.") from exc
+        if not 0 <= f < len(files) or r % 90:
+            raise ScanError("A ordem das páginas chegou com erro. Tente de novo.")
+        page = files[f]
+        kind = _kind_of(page.data)
+        if kind == "pdf":
+            if f not in sources:
+                sources[f] = _open_pdf(page.data)
+            src = sources[f]
+            try:
+                index = int(p)
+            except (TypeError, ValueError) as exc:
+                raise ScanError("A ordem das páginas chegou com erro. Tente de novo.") from exc
+            if not 0 <= index < len(src):
+                raise ScanError("Uma das páginas não existe mais no PDF enviado. Envie o PDF de novo.")
+            out.import_pages(src, [index])
+            if r:
+                new = out[len(out) - 1]
+                new.set_rotation((new.get_rotation() + r) % 360)
+            continue
+        if not kind:
+            raise ScanError("Formato de página não aceito. Use JPG, PNG, TIFF ou PDF.")
+        jpeg, (w, h), (dx, dy) = _image_page(page, r, color, dpi, max_dpi)
+        buf = io.BytesIO(jpeg)
+        keep.append(buf)
+        width, height = w / dx * 72, h / dy * 72
+        image = pdfium.PdfImage.new(out)
+        image.load_jpeg(buf, inline=False)
+        image.set_matrix(pdfium.PdfMatrix().scale(width, height))
+        new_page = out.new_page(width, height)
+        new_page.insert_obj(image)
+        new_page.gen_content()
+    buf = io.BytesIO()
+    out.save(buf)
+    return buf.getvalue(), len(out)
+
+
 # --------------------------------------------------------------------------- leitura
 
 def _first_pages(pdf_bytes: bytes, count: int) -> bytes:
@@ -194,7 +313,26 @@ def read_scan(pdf_bytes: bytes, kind: str | None = None) -> tuple[dict[str, Any]
     method = how or "texto"
     if not reading:
         return {}, method, "Não reconheci o tipo deste documento. Confira a imagem e preencha os campos."
-    return _json_ready(asdict(reading)), method, ""
+    out = _json_ready(asdict(reading))
+    parts = document_parts(pages)
+    if len(parts) > 1:
+        out["parts"] = parts
+    return out, method, ""
+
+
+def document_parts(pages: list[str]) -> list[dict[str, Any]]:
+    """Quando um arquivo junta documentos diferentes (escritura + CCIR...): de que página a que página vai cada um.
+    A página que não abre um documento novo (continuação, sem título) fica com o anterior."""
+    from app.services.document_reader import read_text
+
+    parts: list[dict[str, Any]] = []
+    for number, text in enumerate(pages, start=1):
+        found = read_text(text)
+        if found and (not parts or parts[-1]["kind"] != found.kind):
+            parts.append({"kind": found.kind, "title": found.title, "first": number, "last": number})
+        elif parts:
+            parts[-1]["last"] = number
+    return parts
 
 
 # --------------------------------------------------------------------------- rascunho → confirmado
@@ -209,13 +347,17 @@ def purge_old(db: Session) -> int:
 
 def create_scan(db: Session, *, organization_id: int | None, user_id: int, pages: list[Page], scanner_model_id: str = "",
                 scanner_name: str = "", source: str = "", destination: str = "", kind: str | None = None, dpi: int = 300,
-                remove_blank: bool = True) -> ScannerScan:
+                remove_blank: bool = True, plan: list[dict] | None = None, color: str = "", max_dpi: int | None = None) -> ScannerScan:
     source = (source or "").strip().lower()
     if source and source not in PROTOCOLS | {"arquivo"}:
         raise ScanError("Origem do escaneamento não reconhecida.")
     if scanner_model_id and not find_model(scanner_model_id):
         raise ScanError("Modelo de scanner não está no catálogo.")
-    pdf, count, blanks = build_pdf(pages, dpi=dpi, remove_blank=remove_blank)
+    if plan is not None:
+        pdf, count = build_from_plan(pages, plan, dpi=dpi, color=color, max_dpi=max_dpi)
+        blanks = 0
+    else:
+        pdf, count, blanks = build_pdf(pages, dpi=dpi, remove_blank=remove_blank)
     reading, method, warning = read_scan(pdf, kind or None)
     purge_old(db)
     scan = ScannerScan(
