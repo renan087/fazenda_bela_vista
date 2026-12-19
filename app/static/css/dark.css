@@ -12424,6 +12424,9 @@ html[data-sf-theme="dark"] .dg-inst-p { color: #E8EDE9; }
 html[data-sf-theme="dark"] .dg-dev, html[data-sf-theme="dark"] .dg-achou { border: 1px solid #222C27; background: #121916; color: inherit; }
 html[data-sf-theme="dark"] .dg-dev[aria-checked="true"], html[data-sf-theme="dark"] .dg-achou { border-color: #2A4626; background: #1A231F; }
 html[data-sf-theme="dark"] .dg-achou.is-sem { background: #121916; border-color: #222C27; }
+html[data-sf-theme="dark"] .dg-achou.is-av { background: #2A2110; border-color: #47371A; }
+html[data-sf-theme="dark"] .dg-conf { color: #A3ADA6; }
+html[data-sf-theme="dark"] .dg-conf.is-av { color: #F2BD5C; }
 html[data-sf-theme="dark"] .dg-dev-i { background: #121916; border: 1px solid #222C27; color: #9BCB6B; }
 html[data-sf-theme="dark"] .dg-dev-t small { color: #9BCB6B; }
 html[data-sf-theme="dark"] .dg-dev-t span { color: #A3ADA6; }

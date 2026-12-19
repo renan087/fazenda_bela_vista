@@ -94,6 +94,11 @@ html.dg-trava{overflow:hidden}
 .dg-dev{cursor:pointer;transition:border-color .15s,background .15s}
 .dg-dev[aria-checked="true"],.dg-achou{border-color:#CFE3C6;background:#F6F8F5}
 .dg-achou.is-sem{background:#FFFFFF;border-color:#E3E8E2}
+.dg-achou.is-av{background:#FFF6E5;border-color:#F1D9A6}
+.dg-achou-b{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
+.dg-conf{display:inline-flex;align-items:center;gap:6px;color:#5B6660}
+.dg-conf.is-av{color:#8A5A00}
+@media (max-width:639px){.dg-achou{flex-wrap:wrap}.dg-achou-b{width:100%;justify-content:stretch}.dg-achou-b>*{flex:1}}
 .dg-dev-i{width:48px;height:48px;flex:none;border-radius:12px;background:#FFFFFF;border:1px solid #E3E8E2;color:#446A36;display:grid;place-items:center}
 .dg-dev-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .dg-dev-t small{font-size:12px;font-weight:600;color:#446A36}

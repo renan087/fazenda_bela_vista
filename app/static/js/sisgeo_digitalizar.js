@@ -62,6 +62,10 @@ window.SisgeoDigitalizar = (() => {
 
   const PORTAS = [47920, 47921, 47922];
   const AG = { porta: 0, chave: localStorage.getItem('sisgeo.scanner.chave') || '' };
+  // último scanner que digitalizou neste computador: a janela abre direto no passo 2 e confere o aparelho ali mesmo
+  const ULT = 'sisgeo.scanner.ultimo';
+  const ultimo = () => { try { const d = JSON.parse(localStorage.getItem(ULT) || 'null'); return d && d.name && d.route ? d : null; } catch { return null; } };
+  const guardaUltimo = (d) => { try { localStorage.setItem(ULT, JSON.stringify(d)); } catch { /* sem espaço: só não lembra */ } };
   const agente = async (path, body, ms = 1500) => {
     const c = new AbortController();
     const t = setTimeout(() => c.abort(), ms);
@@ -106,7 +110,7 @@ window.SisgeoDigitalizar = (() => {
   // ------------------------------------------------------------ janela
   let M = null;
   const novaJanela = (alvo) => ({
-    passo: 1, ag: 'buscando', agMsg: '', devs: [], dev: null, baixar: null,
+    passo: 1, ag: 'buscando', agMsg: '', devs: [], dev: null, baixar: null, conf: '',
     blank: true, duplex: false, verso: false, lendo: '', nota: null,
     pags: {}, itens: [], fora: [], sel: new Set(), aba: 'doc', menu: null, ver: null, prox: 1, alvo,
     modo: 'um', tipo: alvo ? alvo.nome : '', cor: 'cinza', dpi: 300, enviando: '', erro: '',
@@ -128,7 +132,8 @@ window.SisgeoDigitalizar = (() => {
     liga(el);
     pinta();
     el.querySelector('.dg-jan').focus({ preventScroll: true });
-    etapaScanner();
+    const u = AG.chave ? ultimo() : null;
+    if (u) { M.passo = 2; M.dev = u; confere(); pinta(); } else etapaScanner();
   };
   const fechar = () => {
     if (!M) return;
@@ -169,6 +174,33 @@ window.SisgeoDigitalizar = (() => {
     }
     pinta();
   };
+  // com o scanner lembrado: o agente responde na hora (libera Digitalizar); a lista completa vem depois, sem travar a tela
+  const confere = async () => {
+    if (!M) return;
+    M.conf = 'conferindo'; pinta();
+    const st = await procura();
+    if (!M) return;
+    if (!st || st.recusou || !st.paired) {
+      if (st && !st.recusou && !st.paired) { AG.chave = ''; localStorage.removeItem('sisgeo.scanner.chave'); M.passo = 1; M.ag = 'pede'; M.conf = ''; pinta(); return; }
+      M.conf = 'sem'; pinta(); return;
+    }
+    M.conf = 'pronto'; pinta();
+    const nome = M.dev && M.dev.name;
+    try {
+      const achados = await agente('/scanners', null, 25000);
+      const out = await json('/api/scanner/identificar', { devices: achados.devices || [], system: achados.system || st.system });
+      if (!M) return;
+      M.devs = out.devices || [];
+      M.ag = 'ok';
+      const igual = M.devs.find((d) => d.usable && d.name === nome);
+      if (igual) { M.dev = igual; M.conf = 'pronto'; guardaUltimo(igual); } else if (M.dev && M.dev.name === nome && !M.lendo) M.conf = 'sumiu';
+    } catch (e) {
+      if (!M) return;
+      if (e.status === 401) { AG.chave = ''; localStorage.removeItem('sisgeo.scanner.chave'); M.passo = 1; M.ag = 'pede'; M.conf = ''; }
+      // outro erro na lista: segue com o scanner lembrado; se ele falhar ao digitalizar, o aviso aparece ali
+    }
+    pinta();
+  };
   const autoriza = async () => {
     M.ag = 'autorizando'; pinta();
     try {
@@ -201,7 +233,8 @@ window.SisgeoDigitalizar = (() => {
         else M.itens.push({ id: `i${id}`, pages: [id] });
       }
       M.verso = M.duplex && !hw && !verso; // no vidro: avisa a hora de virar a folha
-    } catch (e) { if (M) M.erro = e.message; }
+      if ((out.pages || []).length) { guardaUltimo(M.dev); M.conf = 'pronto'; }
+    } catch (e) { if (M) { M.erro = e.message; if (M.conf) setTimeout(confere, 0); } }
     if (M) { M.lendo = ''; pinta(); }
   };
   const enviaPdf = async (file) => {
@@ -365,7 +398,10 @@ window.SisgeoDigitalizar = (() => {
     const d = M.dev;
     const N = todas().length;
     const R = M.fora.reduce((a, r) => a + r.pages.length, 0);
-    const card = d ? `<div class="dg-achou"><span class="dg-dev-i">${ic('scan', 22)}</span><span class="dg-dev-t"><small>Scanner</small><b>${esc(nomeDev(d))}</b><span>${ic('wifi', 14)}${rotaTxt(d.route)}</span></span>${bt('is-sec', 'Trocar', 'data-dg="passo1"', 'troca')}</div>`
+    const aviso = { sem: 'O SiSFarm Scanner não respondeu. Abra o programa e procure de novo.', sumiu: 'Não achamos este scanner agora. Confira se está ligado e no cabo ou na rede.' }[M.conf];
+    const linha = M.conf === 'conferindo' ? `<span class="dg-conf"><span class="dg-gira is-p" aria-hidden="true"></span>Conferindo o scanner…</span>`
+      : aviso ? `<span class="dg-conf is-av">${ic('alerta', 14)}${aviso}</span>` : `<span>${ic('wifi', 14)}${rotaTxt(d && d.route)}</span>`;
+    const card = d ? `<div class="dg-achou${aviso ? ' is-av' : ''}" aria-live="polite"><span class="dg-dev-i">${ic('scan', 22)}</span><span class="dg-dev-t"><small>Scanner</small><b>${esc(nomeDev(d))}</b>${linha}</span><span class="dg-achou-b">${aviso ? bt('is-sec', 'Procurar de novo', 'data-dg="confere"', 'busca') : ''}${bt('is-sec', 'Trocar', 'data-dg="passo1"', 'troca')}</span></div>`
       : `<div class="dg-achou is-sem"><span class="dg-dev-i">${ic('up', 22)}</span><span class="dg-dev-t"><small>Sem scanner</small><b>Envie o PDF do computador</b><span>Para usar o scanner, instale o SiSFarm Scanner.</span></span>${bt('is-sec', 'Usar scanner', 'data-dg="passo1"', 'scan')}</div>`;
     const lab = M.lendo ? 'Lendo…' : M.verso ? 'Digitalizar o verso' : N || R ? 'Digitalizar outra' : 'Digitalizar página';
     const nota = M.nota ? `<div class="dg-nota${M.nota.erro ? ' is-err' : ''}"><span>${ic(M.nota.erro ? 'alerta' : 'doc', 15)}<em title="${esc(M.nota.txt)}">${esc(M.nota.txt)}</em></span>${!M.nota.erro && (M.itens.find((i) => i.id === M.nota.item) || { pages: [] }).pages.length > 1 ? bt('is-sec is-p', 'Desagrupar as páginas', 'data-dg="nota-separa"', 'sep') : ''}</div>` : '';
@@ -378,7 +414,7 @@ window.SisgeoDigitalizar = (() => {
     return `<div class="dg-d">${card}</div><div class="dg-dd">
       <div class="dg-esq">${chave(M.blank, 'Tirar páginas em branco', 'Vão para Arquivos excluídos sozinhas', 'data-dg="blank"')}
         ${chave(M.duplex, 'Frente e verso', d && d.model && d.model.duplex ? 'O scanner lê os dois lados' : 'No vidro, avisamos a hora de virar a folha', `data-dg="duplex"${d ? '' : ' disabled'}`)}
-        <button type="button" class="dg-b is-pri is-g" data-dg="digitaliza"${!d || M.lendo ? ' disabled' : ''}>${ic('scan', 18)}<span>${lab}</span></button>
+        <button type="button" class="dg-b is-pri is-g" data-dg="digitaliza"${!d || M.lendo || ['conferindo', 'sem', 'sumiu'].includes(M.conf) ? ' disabled' : ''}>${ic('scan', 18)}<span>${lab}</span></button>
         ${M.lendo ? `<p class="dg-info"><span class="dg-gira is-p" aria-hidden="true"></span>${esc(M.lendo)}</p>` : ''}
         ${M.verso && !M.lendo ? `<p class="dg-info">${ic('troca', 15)}Vire a folha no vidro e clique em Digitalizar o verso.</p>` : ''}
         ${M.erro ? `<p class="dg-err">${ic('alerta', 15)}${esc(M.erro)}</p>` : ''}
@@ -569,10 +605,10 @@ window.SisgeoDigitalizar = (() => {
       const it = card && M.itens.find((i) => i.id === card.dataset.dgIt);
       M.flash = '';
       const acoes = {
-        fechar, procura: etapaScanner, autoriza, sopdf: () => { M.dev = null; M.passo = 2; },
+        fechar, procura: etapaScanner, autoriza, confere, sopdf: () => { M.dev = null; M.passo = 2; },
         dev: () => { M.dev = M.devs.filter((d) => d.usable)[Number(t.dataset.i)]; },
         passo1: () => { M.passo = 1; if (M.verEl) M.verEl.remove(); M.verEl = null; M.ver = null; if (!M.devs.length) etapaScanner(); },
-        passo2: () => { M.passo = 2; M.erro = ''; }, passo3: () => { M.passo = 3; M.erro = ''; M.menu = null; M.sel.clear(); },
+        passo2: () => { M.passo = 2; M.erro = ''; if (M.dev) M.conf = ''; }, passo3: () => { M.passo = 3; M.erro = ''; M.menu = null; M.sel.clear(); },
         blank: () => { M.blank = !M.blank; }, duplex: () => { M.duplex = !M.duplex; M.verso = false; }, digitaliza,
         'aba-doc': () => { M.aba = 'doc'; }, 'aba-rem': () => { M.aba = 'rem'; M.sel.clear(); },
         todas: () => { if (M.sel.size === M.itens.length) M.sel.clear(); else M.itens.forEach((i) => M.sel.add(i.id)); },
