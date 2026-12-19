@@ -1,0 +1,276 @@
+"""Digitalização: as páginas que o agente local trouxe do scanner viram um PDF, o leitor de documentos preenche e a pessoa confere.
+
+Fluxo (nada é gravado sem a pessoa confirmar):
+    create_scan(páginas)  → rascunho com o PDF e o que foi lido
+    scan_preview(id)      → a tela mostra a prévia e os campos
+    confirm_scan(id, campos conferidos) → confirmado; o módulo que pediu (SiSGeo, SiSFarm) guarda o arquivo
+
+As páginas JPEG entram no PDF sem recomprimir (pypdfium2), uma por vez, para não pesar na memória do servidor.
+"""
+from __future__ import annotations
+
+import io
+import json
+import logging
+import uuid
+from dataclasses import asdict, dataclass
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from app.models.scanner_scan import ScannerScan
+from app.services.scanner_catalog import PROTOCOLS, find_model
+
+logger = logging.getLogger(__name__)
+
+MAX_PAGES = 80
+MAX_PAGE_BYTES = 15 * 1024 * 1024
+MAX_TOTAL_BYTES = 80 * 1024 * 1024
+READ_PAGES = 6  # para reconhecer o documento bastam as primeiras páginas
+DRAFT_TTL = timedelta(days=1)
+_JPEG = b"\xff\xd8\xff"
+_PNG = b"\x89PNG\r\n\x1a\n"
+_TIFF = (b"II*\x00", b"MM\x00*")
+
+
+class ScanError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Page:
+    data: bytes
+    content_type: str = ""
+    filename: str = ""
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _kind_of(data: bytes) -> str:
+    if data[:5] == b"%PDF-":
+        return "pdf"
+    if data[:3] == _JPEG:
+        return "jpeg"
+    if data[:8] == _PNG:
+        return "png"
+    if data[:4] in _TIFF:
+        return "tiff"
+    return ""
+
+
+# --------------------------------------------------------------------------- páginas
+
+def is_blank(img) -> bool:
+    """Página em branco (verso vazio do frente e verso): quase nenhum ponto bem mais escuro que o papel."""
+    from PIL import ImageOps
+
+    gray = ImageOps.grayscale(img)
+    gray.thumbnail((600, 600))
+    hist = gray.histogram()
+    total = sum(hist) or 1
+    acc, paper = 0, 255
+    for level in range(255, -1, -1):  # cor do papel: o tom que cobre metade da página, vindo do claro
+        acc += hist[level]
+        if acc >= total / 2:
+            paper = level
+            break
+    dark = sum(hist[: max(0, paper - 60)])
+    return dark / total < 0.002
+
+
+def _prepare(page: Page, dpi: int) -> tuple[bytes, tuple[int, int], tuple[float, float], bool]:
+    """JPEG pronto para o PDF, tamanho em pixels, DPI e se está em branco."""
+    from PIL import Image, ImageOps
+
+    try:
+        img = Image.open(io.BytesIO(page.data))
+        img.load()
+    except Exception as exc:
+        raise ScanError(f"Não consegui abrir a página {page.filename or ''}. Escaneie de novo.".replace("  ", " ")) from exc
+    raw_dpi = img.info.get("dpi") or (dpi, dpi)
+    page_dpi = tuple(float(v) if 72 <= float(v or 0) <= 1200 else float(dpi) for v in raw_dpi[:2])
+    blank = is_blank(img)
+    rotated = ImageOps.exif_transpose(img)
+    keep_bytes = _kind_of(page.data) == "jpeg" and rotated is img and img.mode in {"L", "RGB"}
+    if keep_bytes:
+        return page.data, img.size, page_dpi, blank
+    img = rotated.convert("L" if rotated.mode in {"1", "L", "LA", "I", "I;16"} else "RGB")
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=85, dpi=page_dpi)
+    return buf.getvalue(), img.size, page_dpi, blank
+
+
+def build_pdf(pages: list[Page], dpi: int = 300, remove_blank: bool = True) -> tuple[bytes, int, int]:
+    """PDF com as páginas; devolve (pdf, páginas, brancas tiradas). Um PDF sozinho (o agente já juntou) passa como está."""
+    import pypdfium2 as pdfium
+
+    if not pages:
+        raise ScanError("Nenhuma página chegou do scanner. Coloque o documento e escaneie de novo.")
+    if len(pages) > MAX_PAGES:
+        raise ScanError(f"São {len(pages)} páginas; o limite é {MAX_PAGES} por vez. Divida o documento.")
+    total = 0
+    for page in pages:
+        total += len(page.data)
+        if len(page.data) > MAX_PAGE_BYTES:
+            raise ScanError("Uma página ficou grande demais. Escaneie com 300 DPI, em cinza ou preto e branco.")
+        if not _kind_of(page.data):
+            raise ScanError("Formato de página não aceito. O scanner deve mandar JPG, PNG, TIFF ou PDF.")
+    if total > MAX_TOTAL_BYTES:
+        raise ScanError("O documento ficou grande demais. Escaneie com 300 DPI, em cinza ou preto e branco.")
+    kinds = {_kind_of(p.data) for p in pages}
+    if "pdf" in kinds:
+        if len(pages) > 1:
+            raise ScanError("Mande um PDF só ou as páginas em imagem, não os dois juntos.")
+        try:
+            count = len(pdfium.PdfDocument(pages[0].data))
+        except Exception as exc:
+            raise ScanError("O PDF do scanner não abre. Escaneie de novo.") from exc
+        return pages[0].data, count, 0
+
+    pdf = pdfium.PdfDocument.new()
+    keep: list[io.BytesIO] = []  # o pdfium lê as imagens só ao salvar
+    blanks = 0
+    for page in pages:
+        jpeg, (w, h), (dx, dy), blank = _prepare(page, dpi)
+        if blank and remove_blank:
+            blanks += 1
+            continue
+        buf = io.BytesIO(jpeg)
+        keep.append(buf)
+        width, height = w / dx * 72, h / dy * 72
+        image = pdfium.PdfImage.new(pdf)
+        image.load_jpeg(buf, inline=False)
+        image.set_matrix(pdfium.PdfMatrix().scale(width, height))
+        new_page = pdf.new_page(width, height)
+        new_page.insert_obj(image)
+        new_page.gen_content()
+    if not len(pdf):
+        raise ScanError("Todas as páginas saíram em branco. Confira se o documento está virado para o lado certo do scanner.")
+    out = io.BytesIO()
+    pdf.save(out)
+    return out.getvalue(), len(pdf), blanks
+
+
+# --------------------------------------------------------------------------- leitura
+
+def _first_pages(pdf_bytes: bytes, count: int) -> bytes:
+    import pypdfium2 as pdfium
+
+    doc = pdfium.PdfDocument(pdf_bytes)
+    if len(doc) <= count:
+        return pdf_bytes
+    part = pdfium.PdfDocument.new()
+    part.import_pages(doc, list(range(count)))
+    out = io.BytesIO()
+    part.save(out)
+    return out.getvalue()
+
+
+def _json_ready(value: Any) -> Any:
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {k: _json_ready(v) for k, v in value.items()}
+    return value
+
+
+def read_scan(pdf_bytes: bytes, kind: str | None = None) -> tuple[dict[str, Any], str, str]:
+    """(campos lidos, como leu: texto|ia|ocr|"", aviso). Escaneado não tem texto: passa pela mesma leitura de imagem
+    das certidões (Haiku, ou o leitor de imagem da máquina). Não ler nunca impede de guardar o documento."""
+    from app.services.certidao_reader import CertidaoError, text_pages
+    from app.services.document_reader import read_text
+
+    try:
+        pages, how = text_pages(_first_pages(pdf_bytes, READ_PAGES), "application/pdf")
+    except CertidaoError:
+        return {}, "", "Não deu para ler o texto deste documento. Confira a imagem e preencha os campos."
+    except Exception as exc:  # leitura é ajuda: falha vira aviso, nunca erro
+        logger.warning("Leitura do escaneado falhou: %s", type(exc).__name__)
+        return {}, "", "Não deu para ler o texto deste documento agora. Preencha os campos."
+    reading = read_text("\n".join(pages), kind)
+    method = how or "texto"
+    if not reading:
+        return {}, method, "Não reconheci o tipo deste documento. Confira a imagem e preencha os campos."
+    return _json_ready(asdict(reading)), method, ""
+
+
+# --------------------------------------------------------------------------- rascunho → confirmado
+
+def purge_old(db: Session) -> int:
+    limit = _now() - DRAFT_TTL
+    count = (db.query(ScannerScan)
+             .filter(ScannerScan.status.in_(("rascunho", "descartado")), ScannerScan.created_at < limit)
+             .delete(synchronize_session=False))
+    return int(count or 0)
+
+
+def create_scan(db: Session, *, organization_id: int | None, user_id: int, pages: list[Page], scanner_model_id: str = "",
+                scanner_name: str = "", source: str = "", destination: str = "", kind: str | None = None, dpi: int = 300,
+                remove_blank: bool = True) -> ScannerScan:
+    source = (source or "").strip().lower()
+    if source and source not in PROTOCOLS | {"arquivo"}:
+        raise ScanError("Origem do escaneamento não reconhecida.")
+    if scanner_model_id and not find_model(scanner_model_id):
+        raise ScanError("Modelo de scanner não está no catálogo.")
+    pdf, count, blanks = build_pdf(pages, dpi=dpi, remove_blank=remove_blank)
+    reading, method, warning = read_scan(pdf, kind or None)
+    purge_old(db)
+    scan = ScannerScan(
+        id=uuid.uuid4().hex, organization_id=organization_id, user_id=user_id, status="rascunho",
+        destination=(destination or "")[:40], scanner_model_id=scanner_model_id or "", scanner_name=(scanner_name or "")[:200],
+        source=source, page_count=count, blank_pages_removed=blanks, pdf=pdf, pdf_size=len(pdf),
+        kind=str(reading.get("kind") or ""), read_method=method,
+        reading_json=json.dumps({"fields": reading, "warning": warning}, ensure_ascii=False), created_at=_now(),
+    )
+    db.add(scan)
+    db.commit()
+    return scan
+
+
+def get_scan(db: Session, scan_id: str, *, organization_id: int | None, user_id: int) -> ScannerScan:
+    scan = db.get(ScannerScan, str(scan_id or "")[:32])
+    if not scan or scan.user_id != user_id or scan.organization_id != organization_id or scan.status == "descartado":
+        raise LookupError("Digitalização não encontrada.")
+    return scan
+
+
+def scan_preview(scan: ScannerScan) -> dict[str, Any]:
+    stored = json.loads(scan.reading_json or "{}")
+    found = find_model(scan.scanner_model_id) if scan.scanner_model_id else None
+    return {
+        "id": scan.id, "status": scan.status, "destination": scan.destination,
+        "scanner": {"model_id": scan.scanner_model_id, "label": f"{found[0].name} {found[1].name}" if found else "",
+                    "name": scan.scanner_name, "source": scan.source},
+        "pages": scan.page_count, "blank_pages_removed": scan.blank_pages_removed, "pdf_size": scan.pdf_size,
+        "pdf_url": f"/api/scanner/digitalizacoes/{scan.id}/pdf",
+        "kind": scan.kind, "read_method": scan.read_method,
+        "reading": stored.get("fields") or {}, "warning": stored.get("warning") or "",
+        "confirmed": json.loads(scan.confirmed_json) if scan.confirmed_json else None,
+        "created_at": scan.created_at.isoformat() if scan.created_at else None,
+        "confirmed_at": scan.confirmed_at.isoformat() if scan.confirmed_at else None,
+    }
+
+
+def confirm_scan(db: Session, scan: ScannerScan, fields: dict[str, Any]) -> ScannerScan:
+    if scan.status != "rascunho":
+        raise ScanError("Esta digitalização já foi confirmada.")
+    if not isinstance(fields, dict):
+        raise ScanError("Campos conferidos inválidos.")
+    clean = {str(k)[:60]: (v if isinstance(v, (str, int, float, bool)) or v is None else str(v))
+             for k, v in list(fields.items())[:60]}
+    scan.confirmed_json = json.dumps(clean, ensure_ascii=False)
+    scan.status = "confirmado"
+    scan.confirmed_at = _now()
+    db.commit()
+    return scan
+
+
+def discard_scan(db: Session, scan: ScannerScan) -> None:
+    if scan.status == "confirmado":
+        raise ScanError("Documento já confirmado não se descarta por aqui.")
+    scan.status = "descartado"
+    scan.pdf = None
+    db.commit()

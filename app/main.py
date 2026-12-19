@@ -38,6 +38,7 @@ from app.routers.amazon_ses_webhook import router as amazon_ses_webhook_router
 from app.routers.whatsapp_record_access import router as whatsapp_record_access_router
 from app.routers.assistant_shared_reports import router as assistant_shared_reports_router
 from app.routers.api import router as api_router
+from app.routers.scanner import router as scanner_router
 from app.routers.auth import api_router as auth_api_router
 from app.routers.auth import router as auth_router
 from app.routers.authenticator import router as authenticator_router
@@ -469,4 +470,5 @@ app.include_router(livestock_router)
 app.include_router(marketing_router)
 app.include_router(auth_api_router)
 app.include_router(api_router)
+app.include_router(scanner_router)
 app.include_router(mobile_api_router)

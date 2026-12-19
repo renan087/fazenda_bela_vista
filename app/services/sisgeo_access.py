@@ -36,7 +36,7 @@ NEW_PASSWORD_PATH = "/login/criar-senha"
 NO_ACCESS_PATH = "/login/sem-sisgeo"
 DOOR = "sisgeo_door"
 MIN_PASSWORD = 8
-ALLOWED_PREFIXES = (HOME, "/logout", "/login", "/static", "/favicon")
+ALLOWED_PREFIXES = (HOME, "/logout", "/login", "/static", "/favicon", "/api/scanner")  # scanner serve aos dois
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 

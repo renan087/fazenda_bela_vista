@@ -83,7 +83,11 @@ def pdf_text(pdf_bytes: bytes) -> str:
 
 
 def read_document(pdf_bytes: bytes, kind: str | None = None) -> DocumentReading:
-    text = pdf_text(pdf_bytes)
+    return read_text(pdf_text(pdf_bytes), kind)
+
+
+def read_text(text: str, kind: str | None = None) -> DocumentReading:
+    """O mesmo reconhecimento a partir do texto já lido (ex.: páginas escaneadas que passaram pela leitura de imagem)."""
     if not text:
         return DocumentReading()
     for key, item in _READERS.items():

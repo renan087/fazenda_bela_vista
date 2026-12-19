@@ -1,0 +1,139 @@
+"""Rotas do scanner (SiSFarm e SiSGeo). A página fala com o agente local, recebe as páginas e manda para cá com a sessão
+de quem está logado; o agente nunca recebe senha nem chave do SiSFarm."""
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse, Response
+from sqlalchemy.orm import Session
+
+from app.core.csrf import validate_csrf
+from app.core.deps import get_current_user_web
+from app.db.session import get_db
+from app.models import User
+from app.services import scanner_catalog, scanner_scans
+from app.services.scanner_scans import Page, ScanError
+
+router = APIRouter(prefix="/api/scanner", tags=["scanner"])
+
+
+def _error(message: str, status: int = 400) -> JSONResponse:
+    return JSONResponse({"ok": False, "message": message}, status_code=status)
+
+
+def _csrf(request: Request, token: str | None = None) -> None:
+    validate_csrf(request, token or request.headers.get("x-csrf-token") or "")
+
+
+def _scan(db: Session, scan_id: str, user: User):
+    try:
+        return scanner_scans.get_scan(db, scan_id, organization_id=user.organization_id, user_id=user.id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/catalogo")
+def catalog(sistema: str = "windows", q: str = "", user: User = Depends(get_current_user_web)):
+    try:
+        return {"ok": True, **scanner_catalog.catalog(sistema, q)}
+    except scanner_catalog.ScannerCatalogError as exc:
+        return _error(str(exc))
+
+
+@router.get("/modelos/{model_id}")
+def model(model_id: str, sistema: str = "windows", user: User = Depends(get_current_user_web)):
+    found = scanner_catalog.find_model(model_id)
+    if not found:
+        return _error("Modelo não está no catálogo.", 404)
+    try:
+        return {"ok": True, "model": scanner_catalog.model_info(*found, sistema)}
+    except scanner_catalog.ScannerCatalogError as exc:
+        return _error(str(exc))
+
+
+@router.post("/identificar")
+def identify(request: Request, body: dict[str, Any] = Body(...), user: User = Depends(get_current_user_web)):
+    """Recebe o que o agente achou na máquina e devolve cada aparelho reconhecido, ou pede para escolher da lista."""
+    _csrf(request, body.get("csrf_token"))
+    try:
+        return {"ok": True, **scanner_catalog.identify(body.get("devices") or [], body.get("system"))}
+    except scanner_catalog.ScannerCatalogError as exc:
+        return _error(str(exc))
+
+
+async def _read_pages(files: list[UploadFile]) -> list[Page]:
+    if len(files) > scanner_scans.MAX_PAGES:
+        raise ScanError(f"São {len(files)} páginas; o limite é {scanner_scans.MAX_PAGES} por vez. Divida o documento.")
+    pages, total = [], 0
+    for upload in files:
+        data = await upload.read(scanner_scans.MAX_PAGE_BYTES + 1)
+        total += len(data)
+        if len(data) > scanner_scans.MAX_PAGE_BYTES or total > scanner_scans.MAX_TOTAL_BYTES:
+            raise ScanError("O documento ficou grande demais. Escaneie com 300 DPI, em cinza ou preto e branco.")
+        pages.append(Page(data=data, content_type=upload.content_type or "", filename=upload.filename or ""))
+    return pages
+
+
+@router.post("/digitalizacoes")
+async def create(
+    request: Request,
+    paginas: list[UploadFile] = File(...),
+    csrf_token: str = Form(""),
+    modelo: str = Form(""),
+    scanner: str = Form(""),
+    origem: str = Form(""),
+    destino: str = Form(""),
+    tipo: str = Form(""),
+    dpi: int = Form(300),
+    tirar_brancas: bool = Form(True),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    _csrf(request, csrf_token)
+    try:
+        pages = await _read_pages(paginas)
+        scan = scanner_scans.create_scan(
+            db, organization_id=user.organization_id, user_id=user.id, pages=pages, scanner_model_id=modelo,
+            scanner_name=scanner, source=origem, destination=destino, kind=tipo or None, dpi=dpi, remove_blank=tirar_brancas,
+        )
+    except ScanError as exc:
+        return _error(str(exc))
+    return {"ok": True, "scan": scanner_scans.scan_preview(scan)}
+
+
+@router.get("/digitalizacoes/{scan_id}")
+def preview(scan_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    return {"ok": True, "scan": scanner_scans.scan_preview(_scan(db, scan_id, user))}
+
+
+@router.get("/digitalizacoes/{scan_id}/pdf")
+def pdf(scan_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    scan = _scan(db, scan_id, user)
+    if not scan.pdf:
+        raise HTTPException(status_code=404, detail="Arquivo não encontrado.")
+    return Response(scan.pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="documento-{scan.id[:8]}.pdf"', "Cache-Control": "private, no-store"})
+
+
+@router.post("/digitalizacoes/{scan_id}/confirmar")
+def confirm(scan_id: str, request: Request, body: dict[str, Any] = Body(...), db: Session = Depends(get_db),
+            user: User = Depends(get_current_user_web)):
+    _csrf(request, body.get("csrf_token"))
+    scan = _scan(db, scan_id, user)
+    try:
+        scanner_scans.confirm_scan(db, scan, body.get("fields") or {})
+    except ScanError as exc:
+        return _error(str(exc))
+    return {"ok": True, "scan": scanner_scans.scan_preview(scan)}
+
+
+@router.delete("/digitalizacoes/{scan_id}")
+def discard(scan_id: str, request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    _csrf(request)
+    scan = _scan(db, scan_id, user)
+    try:
+        scanner_scans.discard_scan(db, scan)
+    except ScanError as exc:
+        return _error(str(exc))
+    return {"ok": True}

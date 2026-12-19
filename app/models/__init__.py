@@ -103,6 +103,7 @@ from app.models.coffee_classification import CoffeeClassification
 from app.models.coffee_sensory_profile import CoffeeSensoryProfile
 from app.models.coffee_sensory_attribute import CoffeeClassificationSetting, CoffeeSensoryAttribute
 from app.models.nfe_repository import CentralNfeDocument, CentralNfeLookupLog
+from app.models.scanner_scan import ScannerScan
 
 __all__ = [
     "EmailDelivery",
@@ -210,6 +211,7 @@ __all__ = [
     "StockInventorySession",
     "TrustedBrowserToken",
     "User",
+    "ScannerScan",
 ]
 
 from app.models.assistant_capability import AssistantCapability
