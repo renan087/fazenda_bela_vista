@@ -506,6 +506,23 @@ def _checklist(data: dict, calc: dict, docs: list[dict], n_owners: int, n_mats: 
     ]
 
 
+def _quando(d: datetime | None) -> str:
+    return d.strftime("%d/%m/%Y às %H:%M") if d else ""
+
+
+def _laudo_atual(v: AreaValuation, r: AreaValuationReport) -> dict:
+    """O último laudo desta avaliação e se ela mudou depois dele (a hora da emissão fica guardada na própria avaliação)."""
+    try:
+        em = datetime.fromisoformat((v.data or {}).get("laudo_em") or "")
+    except ValueError:
+        em = None
+    if em is not None and (v.data or {}).get("laudo_id") != r.id:
+        em = None
+    mudou = bool(em and v.updated_at and v.updated_at > em)
+    return {"id": r.id, "number": r.number, "value": brl(r.value), "date": _quando(em) or (r.created_at.strftime("%d/%m/%Y") if r.created_at else ""),
+            "mudou": mudou, "alterada": _quando(v.updated_at) if mudou else ""}
+
+
 def state(db: Session, scope: Any, property_id: Any) -> dict:
     from app.services import area_property_docs, sisgeo_saved
     from app.services.area_cessions import owners
@@ -530,7 +547,7 @@ def state(db: Session, scope: Any, property_id: Any) -> dict:
         "valuation": {"id": v.id if v else None, "updated": (v.updated_at or v.created_at).strftime("%d/%m/%Y") if v and (v.updated_at or v.created_at) else "",
                       "uso_data": data.get("uso_data", ""), "uso_fonte": data.get("uso_fonte", ""), "dados": data.get("dados") or {}, "ideal_ha_set": to_float(data.get("ideal_ha")),
                       "emissao": data.get("emissao") or {},
-                      "laudo": {"id": emitidos[0].id, "number": emitidos[0].number} if emitidos else None},
+                      "laudo": _laudo_atual(v, emitidos[0]) if emitidos else None},
         "calc": calc,
         "grau": _grau(len(calc["amostras"])),
         "modelo": _modelo(db, scope),
@@ -661,7 +678,9 @@ def emit(db: Session, scope: Any, property_id: Any, *, purpose: str, technician:
                               attachments=[{"kind": k, "version": ver} for k, ver in data["versions"]],
                               file_name=f"laudo_avaliacao_{re.sub(r'[^A-Za-z0-9]+', '_', number)}_{slug}.pdf", pdf=pdf, created_by=(by or "")[:255])
     db.add(row)
-    v.data = {**(v.data or {}), "emissao": {**extra, "finalidade": _txt(purpose, 120)}}
+    db.flush()
+    v.data = {**(v.data or {}), "emissao": {**extra, "finalidade": _txt(purpose, 120)}, "laudo_id": row.id,
+              "laudo_em": datetime.now().replace(microsecond=0).isoformat()}
     for k, ver in data["versions"]:
         area_property_docs.mark_used(db, org, prop.id, k, ver, laudo=number, by=by)
     db.commit()

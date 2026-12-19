@@ -22,6 +22,7 @@
     grafico: 'M4 20V10M10 20V4M16 20v-7M22 20H2', balanca: 'M12 3v18M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0zM8 21h8', doc: 'M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5',
     foto: 'M4 7h3l2-3h6l2 3h3v13H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', up: 'M12 16V4M7 9l5-5 5 5M4 20h16', check: 'M5 12.5 10 17l9-10', chev: 'm9 6 6 6-6 6', seta: 'M5 12h14M13 6l6 6-6 6',
     trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+    emitir: 'M7 3h7l4 4v14H7zM14 3v4h4M12 11v6M9.5 14.5 12 17l2.5-2.5', laudo: 'M7 3h7l4 4v14H7zM14 3v4h4M9.5 14.5l2 2 3.5-4', gira: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
     alert: 'M12 8v5M12 16.5h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z', troca: 'M4.5 8.5h13M14 5l3.5 3.5L14 12M19.5 15.5h-13M10 12l-3.5 3.5L10 19',
   };
   const ic = (k, s = 18, sw = 1.9) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[k]}"/></svg>`;
@@ -65,9 +66,15 @@
   const pct = (x) => `${Math.round(x * 100)}%`;
   const cabeca = () => {
     const l = D.valuation.laudo;
-    root.querySelector('[data-av-pill]').innerHTML = l
-      ? `<a class="av-pi" href="/sisgeo/avaliacao/laudos/${l.id}/pdf" target="_blank" rel="noopener" title="Abrir o laudo em PDF">Laudo ${esc(l.number)} emitido</a>`
-      : '<span class="av-pi is-w">Rascunho</span>';
+    const pdf = l ? `/sisgeo/avaliacao/laudos/${l.id}/pdf` : '';
+    root.querySelector('[data-av-pill]').innerHTML = !l ? '<span class="av-pi is-w">Rascunho</span>'
+      : l.mudou ? '<span class="av-pi is-w">Alterada depois do laudo</span>' : `<span class="av-pi">${ic('check', 13, 2.6)}Laudo emitido</span>`;
+    // o botão principal muda com o laudo: emitir, abrir o que já saiu ou emitir o atualizado
+    root.querySelector('[data-av-acoes]').innerHTML = !l
+      ? `<button type="button" class="av-btn is-primary" data-av="emitir">${ic('emitir')}<span>Emitir laudo</span></button>`
+      : l.mudou
+        ? `<a class="av-btn is-sec" href="${pdf}" target="_blank" rel="noopener">Ver laudo nº ${esc(l.number)}</a><button type="button" class="av-btn is-primary" data-av="emitir">${ic('gira', 17)}<span>Emitir laudo atualizado</span></button>`
+        : `<button type="button" class="av-btn is-sec" data-av="de-novo">Emitir de novo</button><a class="av-btn is-primary" href="${pdf}" target="_blank" rel="noopener">${ic('laudo')}<span>Abrir laudo<span class="av-ph-n"> nº ${esc(l.number)}</span></span></a>`;
     const c = D.calc;
     const pt = c.total ? Math.round((100 * c.terra) / c.total) : 0;
     const pb = c.total ? 100 - pt : 0;
@@ -148,8 +155,20 @@
   const pendencias = () => {
     const L = D.checklist;
     const ok = L.filter((x) => x.ok).length;
-    { const st = root.querySelector('[data-av-ph-s]'); if (st) st.innerHTML = ok === L.length ? '<b>Tudo pronto</b><small>Pode emitir o laudo</small>' : `<b>Pronto para emitir?</b><small>${ok} de ${L.length} itens conferidos</small>`; }
-    root.querySelector('[data-av-check]').innerHTML = `<h2>Para emitir o laudo</h2><p>${ok === L.length ? 'Tudo pronto' : `${ok} de ${L.length} prontos`}</p>
+    const l = D.valuation.laudo;
+    { const st = root.querySelector('[data-av-ph-s]'); if (st) st.innerHTML = l ? (l.mudou ? `<b>Alterada</b><small>Depois do laudo nº ${esc(l.number)}</small>` : `<b>Laudo nº ${esc(l.number)}</b><small>Emitido em ${esc(l.date)}</small>`)
+      : ok === L.length ? '<b>Tudo pronto</b><small>Pode emitir o laudo</small>' : `<b>Pronto para emitir?</b><small>${ok} de ${L.length} itens conferidos</small>`; }
+    const pdf = l ? `/sisgeo/avaliacao/laudos/${l.id}/pdf` : '';
+    const card = !l ? '' : l.mudou
+      ? `<div class="av2-ld is-w"><div class="av2-ld-h"><span class="av2-ld-i" aria-hidden="true">${ic('alert', 20)}</span><div><h2>A avaliação mudou depois do laudo nº ${esc(l.number)}</h2><p>Alterada em ${esc(l.alterada)}. O laudo emitido não traz essas mudanças.</p></div></div>
+        <div class="av2-ld-cp"><div><span>No laudo emitido</span><b>R$ ${esc(l.value)}</b></div><div><span>Agora</span><b>R$ ${brl(D.calc.valor)}</b></div></div>
+        <p class="av2-ld-t">Para o cliente receber o valor certo, emita o laudo atualizado. O anterior continua guardado.</p>
+        <div class="av2-ld-a is-cel"><a class="av-lk" href="${pdf}" target="_blank" rel="noopener">Ver o laudo nº ${esc(l.number)}</a></div></div>`
+      : `<div class="av2-ld"><div class="av2-ld-h"><span class="av2-ld-i" aria-hidden="true">${ic('laudo', 20)}</span><div><h2>Laudo nº ${esc(l.number)}</h2><p>Emitido em ${esc(l.date)}</p></div></div>
+        <div class="av2-ld-cp"><div><span>Valor no laudo</span><b>R$ ${esc(l.value)}</b></div></div>
+        <p class="av2-ld-ok">${ic('check', 16, 2.2)}Nada mudou na avaliação depois deste laudo</p>
+        <div class="av2-ld-a"><button type="button" class="av-lk is-cel" data-av="de-novo">Emitir de novo</button><button type="button" class="av-lk" data-av="anteriores">Ver todos os laudos</button></div></div>`;
+    root.querySelector('[data-av-check]').innerHTML = l && ok === L.length ? card : `${card}<h2${l ? ' class="av2-ld-sub"' : ''}>${l ? 'Ainda falta para o próximo laudo' : 'Para emitir o laudo'}</h2><p>${ok === L.length ? 'Tudo pronto' : `${ok} de ${L.length} prontos`}</p>
       <div class="av2-pg" aria-hidden="true"><i style="width:${Math.round((100 * ok) / L.length)}%"></i></div>
       ${L.map((x) => `<div class="av2-sp"><span class="av2-oi${x.ok ? '' : ' is-w'}" aria-hidden="true">${ic(x.ok ? 'check' : 'alert', 15, 2.2)}</span><div><b>${esc(x.label)}</b><small>${esc(x.sub)}</small>
         ${x.acao ? (x.key === 'prop' ? `<a class="av-lk" href="${esc(root.dataset.back)}">${esc(x.acao)}</a>` : `<button type="button" class="av-lk" data-av="${ACAO[x.key]}">${esc(x.acao)}</button>`) : ''}</div></div>`).join('')}`;
@@ -603,7 +622,9 @@
         const out = await envia('/emitir', { finalidade, tecnico: v('tec') ? v('tec').value : '0', anexos: JSON.stringify(kinds),
           fotos: anexar && v('fotos') && v('fotos').checked ? '1' : '0', mapa: !v('mapa') || v('mapa').checked ? '1' : '0',
           banco, solicitante: fin === FINS[0] ? v('solicitante').value.trim() : '', art: v('art').value.trim() });
-        D.valuation.laudo = { id: out.data.id, number: out.data.number };
+        const agora = new Date();
+        D.valuation.laudo = { id: out.data.id, number: out.data.number, value: brl(c.valor), mudou: false, alterada: '',
+          date: `${agora.toLocaleDateString('pt-BR')} às ${agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` };
         D.valuation.emissao = { banco, art: v('art').value.trim(), finalidade };
         D.reports.unshift({ id: out.data.id, number: out.data.number, value: brl(c.valor), date: new Date().toLocaleDateString('pt-BR'), purpose: finalidade });
         render();
@@ -634,6 +655,17 @@
         b.disabled = true;
         try { await novaDe(b.dataset.de, g); } catch (err) { g.erro(err.message); b.disabled = false; }
       })),
+    });
+  };
+  // laudo já emitido e nada mudou: confirma antes de gerar outro número com o mesmo valor
+  const modalDeNovo = () => {
+    const l = D.valuation.laudo;
+    if (!l) { modalEmitir(); return; }
+    I.abreGaveta({
+      titulo: 'Emitir outro laudo?', sub: D.property.name, centro: true, classe: 'av-gv av-u', salvar: 'Emitir mesmo assim',
+      corpo: `<p class="av-dica">O laudo nº ${esc(l.number)} já está pronto e nada mudou na avaliação desde então. Um novo laudo sai com outro número e com o mesmo valor; o nº ${esc(l.number)} continua guardado.</p>
+        <a class="av-btn" href="/sisgeo/avaliacao/laudos/${l.id}/pdf" target="_blank" rel="noopener" style="align-self:flex-start;margin-top:12px">${ic('laudo', 17)}Abrir o laudo nº ${esc(l.number)}</a>`,
+      aoEnviar: async () => { setTimeout(modalEmitir, 260); },
     });
   };
   const modalExcluir = () => {
@@ -691,6 +723,7 @@
       case 'fotos': { const b = D.calc.benfeitorias.find((x) => !(x.fotos || []).length); if (b) wizard(b.id); break; }
       case 'dados': modalDados(); break;
       case 'emitir': modalEmitir(); break;
+      case 'de-novo': modalDeNovo(); break;
       case 'nova': try { await novaDe(null); } catch (err) { toast(err.message, true); } break;
       case 'anteriores': modalAnteriores(); break;
       case 'excluir': modalExcluir(); break;

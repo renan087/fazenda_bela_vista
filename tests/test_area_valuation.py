@@ -209,3 +209,31 @@ def test_valuation_map_uses_the_legend_colors():
     assert pixel(out[0]) == (0xF2, 0xC2, 0x30, 200)  # pastagem no amarelo do SiSGeo, o mesmo da legenda
     assert pixel(out[1]) == (0x2F, 0x8F, 0x4E, 180)  # o técnico pôs o campo nativo na reserva: verde-escuro da reserva
     assert av.GRUPO["lavoura"][2] == "#C35FAA"  # lavoura roxa, como no SiSGeo
+
+
+def test_issued_report_shows_open_and_a_later_change_asks_for_the_updated_one(area_app):  # noqa: F811
+    from datetime import datetime, timedelta
+
+    from app.models.area_record import AreaValuation
+
+    o = Office(area_app)
+    prop = o.prop(o.client("Paulo Exemplo", "111.444.777-35"))
+    _save(o, prop, "amostras", [{"nome": "Fazenda A", "area": "100,00", "preco": "900.000,00"}])
+    _save(o, prop, "classes", [{"key": "pastagem", "name": "Pastagem", "area": 100, "classe": "III", "acesso": "Ótima"}])
+    def laudo_da_pagina():
+        page = o.app.get(f"/sisgeo/imoveis/{prop}/avaliacao").text
+        assert "data-av-acoes" in page
+        return json.loads(page.split('id="av-data">', 1)[1].split("</script>", 1)[0])["valuation"]["laudo"]
+
+    assert laudo_da_pagina() is None
+    out = o.app.post(f"/sisgeo/imoveis/{prop}/avaliacao/emitir", data={"csrf_token": o.csrf, "finalidade": "Garantia de crédito rural"}).json()["data"]
+    laudo = laudo_da_pagina()
+    assert laudo["number"] == out["number"] and laudo["mudou"] is False and laudo["value"] == "720.000,00" and " às " in laudo["date"]
+    with area_app.sessions() as db:  # o laudo saiu um minuto antes da próxima mudança
+        v = db.query(AreaValuation).filter(AreaValuation.property_id == prop).one()
+        v.data = {**v.data, "laudo_em": (datetime.now() - timedelta(minutes=1)).replace(microsecond=0).isoformat()}
+        db.commit()
+    r = o.app.post(f"/sisgeo/imoveis/{prop}/avaliacao/salvar", data={"csrf_token": o.csrf, "parte": "classes",
+                                                                     "valor": json.dumps([{"key": "pastagem", "name": "Pastagem", "area": 110, "classe": "III", "acesso": "Ótima"}])})
+    laudo = r.json()["data"]["valuation"]["laudo"]
+    assert laudo["mudou"] and laudo["number"] == out["number"] and laudo["value"] == "720.000,00" and laudo["alterada"]
