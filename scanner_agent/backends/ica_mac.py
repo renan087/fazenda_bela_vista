@@ -31,10 +31,32 @@ class MainLoop:
         self.browser = None
         self.delegate = None
         self.started: float | None = None
+        self._after: Callable[[Callable[[], Any]], Any] | None = None
         MainLoop.current = self
+
+    def attach(self) -> None:
+        """Quando o ícone do menu (NSApplication) já gira a linha principal: os pedidos entram por callAfter."""
+        from PyObjCTools import AppHelper
+
+        self._after = AppHelper.callAfter
+        AppHelper.callAfter(self._start_browser)
 
     def call(self, fn: Callable[[], Any], timeout: float = 30) -> Any:
         box: dict[str, Any] = {"done": threading.Event()}
+        if self._after is not None:
+            def run():
+                try:
+                    box["value"] = fn()
+                except BaseException as exc:
+                    box["error"] = exc
+                box["done"].set()
+
+            self._after(run)
+            if not box["done"].wait(timeout):
+                raise ScanFailed("O Mac demorou para responder ao scanner. Tente de novo.")
+            if "error" in box:
+                raise box["error"]
+            return box.get("value")
         self.tasks.put((fn, box))
         if not box["done"].wait(timeout):
             raise ScanFailed("O Mac demorou para responder ao scanner. Tente de novo.")

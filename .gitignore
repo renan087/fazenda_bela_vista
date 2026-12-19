@@ -16,3 +16,4 @@ sisfarm-geospatial-*.json
 
 # Teste do SiSGeo: localização das áreas e resultados ficam só nesta máquina
 work/sisgeo-teste/
+dist-scanner/

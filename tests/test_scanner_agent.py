@@ -14,6 +14,7 @@ from scanner_agent import config, devices
 from scanner_agent.backends import ScanFailed, ScanOptions, escl, usb
 from scanner_agent.pairing import Pairing
 from scanner_agent.server import Agent, make_server
+from tests.test_scanner import LocalTestClient as Local  # criado antes do bloqueio de rede do conftest
 
 ORIGIN = "https://sisfarm.com.br"
 
@@ -271,3 +272,124 @@ def test_discover_survives_a_broken_route():
             return [{"source": "wia", "name": "HP"}]
 
     assert devices.discover(modules={"a": Broken, "b": Good}) == [{"source": "wia", "name": "HP"}]
+
+
+# --------------------------------------------------------------------------- passo 3: abrir com o computador, versão, cópia única
+
+def test_autostart_on_mac_writes_and_removes_the_launch_agent(tmp_path, monkeypatch):
+    import plistlib
+
+    from scanner_agent import autostart
+
+    monkeypatch.setattr(config, "system", lambda: "mac")
+    monkeypatch.setattr(autostart.subprocess, "run", lambda *a, **k: None)
+    assert not autostart.is_enabled(tmp_path)
+    autostart.enable(tmp_path, ["/Applications/SiSFarm Scanner.app/Contents/MacOS/SiSFarm Scanner"])
+    data = plistlib.loads(autostart._plist_path(tmp_path).read_bytes())
+    assert data["Label"] == "br.com.sisfarm.scanner" and data["RunAtLoad"] is True
+    assert autostart.is_enabled(tmp_path)
+    autostart.disable(tmp_path)
+    assert not autostart.is_enabled(tmp_path)
+
+
+def test_first_run_only_on_the_installed_mac_app(tmp_path, monkeypatch):
+    from scanner_agent import autostart
+
+    calls = []
+    monkeypatch.setattr(autostart, "enable", lambda *a, **k: calls.append(1))
+    marker = tmp_path / "primeira-vez.ok"
+    autostart.first_run_default(marker)  # rodando pelo Python (desenvolvimento): não mexe
+    monkeypatch.setattr(autostart.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(config, "system", lambda: "windows")
+    autostart.first_run_default(marker)  # Windows: quem decide é o instalador
+    monkeypatch.setattr(config, "system", lambda: "mac")
+    autostart.first_run_default(marker)
+    autostart.first_run_default(marker)  # só na primeira vez
+    assert calls == [1] and marker.exists()
+
+
+def test_version_compare_and_download_choice():
+    from scanner_agent import updates
+
+    assert updates.parse("0.10.0") > updates.parse("0.9.9") > updates.parse("v0.2")
+    assert updates.download_key("mac", "arm64") == "mac_apple" and updates.download_key("mac", "x86_64") == "mac_intel"
+    assert updates.download_key("windows") == "windows"
+
+
+@pytest.fixture
+def fake_site():
+    state = {"body": {}}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            body = json.dumps(state["body"]).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server.server_address[1], state
+    server.shutdown()
+
+
+def test_update_check_only_offers_newer_https_links(fake_site, monkeypatch):
+    from scanner_agent import updates
+
+    port, state = fake_site
+    monkeypatch.setenv("SISFARM_SCANNER_DEV", "1")
+    monkeypatch.setattr(updates, "download_key", lambda: "windows")
+    url = f"http://127.0.0.1:{port}/api/scanner/agente"
+    state["body"] = {"version": "9.0.0", "downloads": {"windows": "https://sisfarm.com.br/api/scanner/agente/baixar/windows"}}
+    assert updates.check(url) == {"version": "9.0.0", "url": "https://sisfarm.com.br/api/scanner/agente/baixar/windows"}
+    state["body"] = {"version": "0.0.1", "downloads": {"windows": "https://x"}}
+    assert updates.check(url) is None  # já está em dia
+    state["body"] = {"version": "9.0.0", "downloads": {"windows": "http://inseguro"}}
+    assert updates.check(url) is None
+    monkeypatch.delenv("SISFARM_SCANNER_DEV")
+    assert updates.check(url) is None  # fora do desenvolvimento, só https
+    assert updates.check("http://127.0.0.1:1/nada") is None
+
+
+def test_second_copy_sees_the_first_one(fake_site):
+    from scanner_agent.__main__ import already_running
+
+    port, state = fake_site
+    state["body"] = {"app": "sisfarm-scanner"}
+    assert already_running((port,))
+    state["body"] = {"app": "outro"}
+    assert not already_running((port,))
+
+
+def test_tray_and_build_recipe_do_not_need_their_libraries_to_import():
+    import importlib
+
+    importlib.import_module("scanner_agent.tray")  # pystray só ao abrir o ícone
+    from pathlib import Path
+
+    spec = Path("scanner_agent/build/sisfarm_scanner.spec").read_text()
+    iss = Path("scanner_agent/build/windows.iss").read_text()
+    assert "NSLocalNetworkUsageDescription" in spec and "LSUIElement" in spec
+    assert "PrivilegesRequired=lowest" in iss and "SiSFarm-Scanner-Windows" in iss
+
+
+def test_server_tells_the_version_and_where_to_download():
+    from fastapi import FastAPI
+
+    from app.routers.scanner import INSTALLERS, router
+    from scanner_agent import VERSION
+
+    app = FastAPI()
+    app.include_router(router)
+    with Local(app) as http:
+        data = http.get("/api/scanner/agente").json()  # sem login: o programa consulta sozinho
+        assert data["version"] == VERSION and set(data["downloads"]) == set(INSTALLERS)
+        assert all(link.startswith("https://sisfarm.com.br/") for link in data["downloads"].values())
+        resp = http.get("/api/scanner/agente/baixar/mac_apple", follow_redirects=False)
+        assert resp.status_code == 302
+        assert resp.headers["location"].endswith(f"/scanner-v{VERSION}/SiSFarm-Scanner-Mac-Apple.dmg")
+        assert http.get("/api/scanner/agente/baixar/linux", follow_redirects=False).status_code == 404

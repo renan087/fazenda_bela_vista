@@ -1,0 +1,78 @@
+name: SiSFarm Scanner (instaladores)
+
+# Monta os instaladores do agente local do scanner. Etiqueta scanner-vX.Y.Z (igual a scanner_agent/__init__.py)
+# publica no GitHub Releases, de onde /api/scanner/agente/baixar/<sistema> manda baixar.
+on:
+  push:
+    tags: ["scanner-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  montar:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, tipo: Windows }
+          - { os: macos-15, tipo: Apple }
+          - { os: macos-15-intel, tipo: Intel }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependências do agente
+        run: pip install -r scanner_agent/requirements.txt
+
+      - name: Conferir que o agente abre
+        if: runner.os == 'macOS'
+        run: python -m scanner_agent --help
+
+      - name: Montar para Mac (.dmg)
+        if: runner.os == 'macOS'
+        run: scanner_agent/build/build_mac.sh ${{ matrix.tipo }}
+
+      - name: Montar para Windows (.exe)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean scanner_agent/build/sisfarm_scanner.spec --distpath dist-scanner/dist --workpath dist-scanner/build
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $v = python -c "from scanner_agent import VERSION; print(VERSION)"
+          & $iscc "/DVersao=$v" scanner_agent\build\windows.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalador-${{ matrix.tipo }}
+          path: |
+            dist-scanner/*.exe
+            dist-scanner/*.dmg
+          if-no-files-found: error
+
+  publicar:
+    needs: montar
+    if: startsWith(github.ref, 'refs/tags/scanner-v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: arquivos
+          merge-multiple: true
+
+      - name: Publicar no GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          versao="${GITHUB_REF_NAME#scanner-v}"
+          gh release create "$GITHUB_REF_NAME" arquivos/* --repo "$GITHUB_REPOSITORY" \
+            --title "SiSFarm Scanner $versao" \
+            --notes "Instaladores do SiSFarm Scanner $versao: Windows 10/11, Mac com chip Apple e Mac Intel." \
+          || gh release upload "$GITHUB_REF_NAME" arquivos/* --clobber --repo "$GITHUB_REPOSITORY"

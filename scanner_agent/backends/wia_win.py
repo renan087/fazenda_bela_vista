@@ -19,7 +19,7 @@ def _manager():
     import comtypes.client
 
     comtypes.CoInitialize()
-    return comtypes.client.CreateObject("WIA.DeviceManager")
+    return comtypes.client.CreateObject("WIA.DeviceManager", dynamic=True)  # sem gerar código: funciona no programa empacotado
 
 
 def _prop(props, key):

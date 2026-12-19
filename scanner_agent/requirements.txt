@@ -1,6 +1,7 @@
 # SiSFarm Scanner (agente local). Só o que o agente usa; nada do servidor Web.
 pillow==11.1.0
 zeroconf==0.154.1
+pystray==0.19.5
 # Windows
 pytwain==2.3.0; sys_platform == "win32"
 comtypes==1.5.0; sys_platform == "win32"

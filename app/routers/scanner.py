@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from app.core.csrf import validate_csrf
@@ -16,6 +16,26 @@ from app.services import scanner_catalog, scanner_scans
 from app.services.scanner_scans import Page, ScanError
 
 router = APIRouter(prefix="/api/scanner", tags=["scanner"])
+
+# Instaladores do SiSFarm Scanner: montados pelo GitHub (.github/workflows/scanner-agent.yml) a cada etiqueta scanner-v*.
+RELEASES = "https://github.com/renan087/fazenda_bela_vista/releases/download"
+INSTALLERS = {
+    "windows": ("Windows 10 ou 11", "SiSFarm-Scanner-Windows.exe"),
+    "mac_apple": ("Mac com chip Apple (M1 ou mais novo)", "SiSFarm-Scanner-Mac-Apple.dmg"),
+    "mac_intel": ("Mac com processador Intel", "SiSFarm-Scanner-Mac-Intel.dmg"),
+}
+
+
+def agent_info(base_url: str = "https://sisfarm.com.br") -> dict[str, Any]:
+    from scanner_agent import VERSION
+
+    tag = f"scanner-v{VERSION}"
+    return {
+        "version": VERSION,
+        "downloads": {key: f"{base_url}/api/scanner/agente/baixar/{key}" for key in INSTALLERS},
+        "labels": {key: label for key, (label, _) in INSTALLERS.items()},
+        "files": {key: f"{RELEASES}/{tag}/{name}" for key, (_, name) in INSTALLERS.items()},
+    }
 
 
 def _error(message: str, status: int = 400) -> JSONResponse:
@@ -31,6 +51,19 @@ def _scan(db: Session, scan_id: str, user: User):
         return scanner_scans.get_scan(db, scan_id, organization_id=user.organization_id, user_id=user.id)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/agente")
+def agent():
+    """Versão atual do SiSFarm Scanner e onde baixar (aberto: o programa consulta sem login). Links sempre em https."""
+    return {"ok": True, **agent_info()}
+
+
+@router.get("/agente/baixar/{sistema}")
+def download(sistema: str):
+    if sistema not in INSTALLERS:
+        raise HTTPException(status_code=404, detail="Sistema não encontrado.")
+    return RedirectResponse(agent_info()["files"][sistema], status_code=302)
 
 
 @router.get("/catalogo")

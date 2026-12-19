@@ -38,13 +38,27 @@ python3 -m venv .venv-scanner && .venv-scanner/bin/pip install -r scanner_agent/
 No Windows: `.venv-scanner\Scripts\python -m scanner_agent`. O registro fica em `agente.log`, na pasta de dados:
 `%APPDATA%\SiSFarm Scanner` no Windows e `~/Library/Application Support/SiSFarm Scanner` no Mac.
 
-## Empacotar (passo 3)
+## Programa instalado (passo 3)
 
-Cada sistema gera o seu: o instalador do Windows sai de uma máquina Windows e o do Mac, de um Mac.
+- **Ícone com menu** (`tray.py`): ao lado do relógio no Windows e na barra de cima no Mac. Mostra a versão, o aviso de
+  versão nova, a opção "Abrir junto com o computador" e "Tirar a autorização dos sites".
+- **Abrir junto com o computador** (`autostart.py`): no Windows, pela lista de programas que iniciam com o usuário
+  (a caixinha do instalador já vem marcada). No Mac, por um item em `~/Library/LaunchAgents`, ligado na primeira vez.
+- **Uma cópia só**: se já há uma respondendo nas portas, a segunda fecha.
+- **Versão nova** (`updates.py`): consulta `https://sisfarm.com.br/api/scanner/agente` ao abrir e duas vezes por dia.
+  Não instala sozinho: avisa e leva ao download.
+- **Sem assinatura (por decisão de 18/12/2026)**: no Windows aparece "O Windows protegeu o computador" (clicar em
+  "Mais informações" e depois em "Executar assim mesmo"). No Mac, o programa abre pelo botão direito e "Abrir" ou por
+  Ajustes > Privacidade e Segurança > "Abrir mesmo assim". O Mac recebe só a assinatura local gratuita (ad hoc), sem a
+  qual o chip Apple não abre o programa.
 
-```bash
-pyinstaller --name "SiSFarm Scanner" --windowed --noconfirm scanner_agent/__main__.py
-```
+## Montar os instaladores
 
-Pendente no passo 3: ícone, abrir junto com o computador, assinatura do instalador (Windows) e notarização (Mac) e a
-página de download no SiSFarm.
+Os três saem pelo GitHub (`.github/workflows/scanner-agent.yml`): mudar `VERSION` em `scanner_agent/__init__.py`,
+fazer o commit e criar a etiqueta `scanner-vX.Y.Z`. O GitHub monta e publica no Releases:
+
+- `SiSFarm-Scanner-Windows.exe` (Inno Setup, `build/windows.iss`; instala sem pedir administrador)
+- `SiSFarm-Scanner-Mac-Apple.dmg` e `SiSFarm-Scanner-Mac-Intel.dmg` (`build/build_mac.sh`)
+
+O site manda baixar por `/api/scanner/agente/baixar/windows`, `/mac_apple` e `/mac_intel`. Para montar o do Mac
+nesta máquina: `scanner_agent/build/build_mac.sh Apple` (sai em `dist-scanner/`).
