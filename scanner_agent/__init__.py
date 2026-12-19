@@ -4,4 +4,4 @@ Roda só em 127.0.0.1, responde só aos endereços do SiSFarm e cada site precis
 (janela do próprio sistema). Não guarda documentos: as páginas vão direto para a página, que manda ao servidor.
 """
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"

@@ -1,5 +1,5 @@
 ; Instalador do SiSFarm Scanner para Windows (Inno Setup 6). Montado pelo GitHub em .github/workflows/scanner-agent.yml:
-;   iscc /DVersao=0.2.0 scanner_agent\build\windows.iss
+;   iscc /DVersao=0.2.1 scanner_agent\build\windows.iss
 ; Instala só para o usuário (sem pedir administrador), em %LOCALAPPDATA%\Programs\SiSFarm Scanner.
 
 #ifndef Versao
