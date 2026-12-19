@@ -7,6 +7,7 @@
       "aliases": ["kodak alaris", "kodak", "alaris"],
       "usb_vendor_ids": ["29cc", "040a"],
       "driver_page": {"windows": "https://www.alarisworld.com/pt-br/support", "mac": "https://www.alarisworld.com/pt-br/support"},
+      "driver_signers": ["Kodak Alaris", "Eastman Kodak"],
       "models": [
         {"id": "kodak-i940", "name": "ScanMate i940", "aliases": ["scanmate i940", "i940"], "kind": "documentos", "adf": true, "duplex": true, "connections": ["usb"], "dpi": 300,
          "protocols": {"windows": ["twain", "wia", "isis"], "mac": []}, "mac_alternative": "kodak-i940m", "usb_product_ids": []},
@@ -32,6 +33,7 @@
       "aliases": ["hp", "hewlett packard", "hewlett-packard"],
       "usb_vendor_ids": ["03f0"],
       "driver_page": {"windows": "https://support.hp.com/br-pt/drivers", "mac": "https://support.hp.com/br-pt/drivers"},
+      "driver_signers": ["HP Inc", "Hewlett-Packard", "HP Development Company"],
       "models": [
         {"id": "hp-smart-tank-517", "name": "Smart Tank 517", "aliases": ["smart tank 517", "smart tank 510 series", "smart tank 510"], "kind": "multifuncional", "adf": false, "duplex": false, "connections": ["usb", "wifi"], "dpi": 300,
          "protocols": {"windows": ["wia", "twain", "escl"], "mac": ["ica", "escl"]}, "usb_product_ids": ["1954"]},
@@ -57,6 +59,7 @@
       "aliases": ["epson", "seiko epson"],
       "usb_vendor_ids": ["04b8"],
       "driver_page": {"windows": "https://epson.com.br/suporte", "mac": "https://epson.com.br/suporte"},
+      "driver_signers": ["Seiko Epson", "Epson America"],
       "models": [
         {"id": "epson-l3250", "name": "EcoTank L3250 / L3150", "aliases": ["l3250", "l3150", "l3210", "l3110", "l3250 series", "l3150 series"], "kind": "multifuncional", "adf": false, "duplex": false, "connections": ["usb", "wifi"], "dpi": 300,
          "protocols": {"windows": ["wia", "twain", "escl"], "mac": ["ica", "escl"]}, "usb_product_ids": []},
@@ -78,6 +81,7 @@
       "aliases": ["canon"],
       "usb_vendor_ids": ["04a9"],
       "driver_page": {"windows": "https://www.canon.com.br/suporte", "mac": "https://www.canon.com.br/suporte"},
+      "driver_signers": ["Canon"],
       "models": [
         {"id": "canon-g3110", "name": "Mega Tank G3110 / G3160 / G3170", "aliases": ["g3110", "g3160", "g3170", "g3010", "g3110 series", "g3010 series"], "kind": "multifuncional", "adf": false, "duplex": false, "connections": ["usb", "wifi"], "dpi": 300,
          "protocols": {"windows": ["wia", "twain", "escl"], "mac": ["ica", "escl"]}, "usb_product_ids": []},
@@ -99,6 +103,7 @@
       "aliases": ["brother"],
       "usb_vendor_ids": ["04f9"],
       "driver_page": {"windows": "https://support.brother.com/g/b/countrytop.aspx?c=br&lang=pt", "mac": "https://support.brother.com/g/b/countrytop.aspx?c=br&lang=pt"},
+      "driver_signers": ["Brother Industries"],
       "models": [
         {"id": "brother-dcp-t420w", "name": "DCP-T420W / DCP-T520W / DCP-T720DW", "aliases": ["dcp t420w", "dcp t520w", "dcp t720dw", "dcp t220", "dcp t510w"], "kind": "multifuncional", "adf": false, "duplex": false, "connections": ["usb", "wifi"], "dpi": 300,
          "protocols": {"windows": ["wia", "twain", "escl"], "mac": ["ica", "escl"]}, "usb_product_ids": []},
@@ -116,6 +121,7 @@
       "aliases": ["fujitsu", "pfu", "ricoh pfu", "scansnap"],
       "usb_vendor_ids": ["04c5"],
       "driver_page": {"windows": "https://www.pfu.ricoh.com/global/scanners/downloads/", "mac": "https://www.pfu.ricoh.com/global/scanners/downloads/"},
+      "driver_signers": ["PFU Limited", "PFU", "Fujitsu", "Ricoh"],
       "models": [
         {"id": "fujitsu-ix1600", "name": "ScanSnap iX1600 / iX1500 / iX1400", "aliases": ["scansnap ix1600", "scansnap ix1500", "scansnap ix1400", "ix1600", "ix1500", "ix1400"], "kind": "documentos", "adf": true, "duplex": true, "connections": ["usb", "wifi"], "dpi": 300,
          "protocols": {"windows": [], "mac": []}, "note": "Os ScanSnap só escaneiam pelo programa ScanSnap Home; salve em PDF e envie o arquivo.", "usb_product_ids": []},
@@ -133,6 +139,7 @@
       "aliases": ["avision"],
       "usb_vendor_ids": ["0638"],
       "driver_page": {"windows": "https://www.avision.com/en/support/download", "mac": "https://www.avision.com/en/support/download"},
+      "driver_signers": ["Avision"],
       "models": [
         {"id": "avision-ad240", "name": "AD240 / AD230 / AD280", "aliases": ["ad240", "ad230", "ad280", "ad215", "ad240u"], "kind": "documentos", "adf": true, "duplex": true, "connections": ["usb"], "dpi": 300,
          "protocols": {"windows": ["twain", "wia", "isis"], "mac": ["twain"]}, "usb_product_ids": []},
@@ -148,6 +155,7 @@
       "aliases": ["plustek"],
       "usb_vendor_ids": ["07b3"],
       "driver_page": {"windows": "https://plustek.com/br/support/", "mac": "https://plustek.com/br/support/"},
+      "driver_signers": ["Plustek"],
       "models": [
         {"id": "plustek-ps186", "name": "SmartOffice PS186 / PS286 / PS30D", "aliases": ["ps186", "ps286", "ps30d", "ps188", "ps283", "smartoffice"], "kind": "documentos", "adf": true, "duplex": true, "connections": ["usb"], "dpi": 300,
          "protocols": {"windows": ["twain", "wia"], "mac": ["twain"]}, "usb_product_ids": []},
@@ -161,6 +169,7 @@
       "aliases": ["panasonic"],
       "usb_vendor_ids": ["04da"],
       "driver_page": {"windows": "https://www.panasonic.com/global/business/document-scanners.html", "mac": "https://www.panasonic.com/global/business/document-scanners.html"},
+      "driver_signers": ["Panasonic"],
       "models": [
         {"id": "panasonic-kv", "name": "KV-S1027C / KV-S1057C / KV-S1037X", "aliases": ["kv s1027c", "kv s1057c", "kv s1037x", "kv s1015c", "kv s1026c"], "kind": "documentos", "adf": true, "duplex": true, "connections": ["usb", "rede"], "dpi": 300,
          "protocols": {"windows": ["twain", "isis"], "mac": []}, "usb_product_ids": []}
@@ -172,6 +181,7 @@
       "aliases": ["xerox", "fuji xerox"],
       "usb_vendor_ids": ["0924"],
       "driver_page": {"windows": "https://www.support.xerox.com/", "mac": "https://www.support.xerox.com/"},
+      "driver_signers": ["Xerox"],
       "models": [
         {"id": "xerox-b205", "name": "B205 / B215 / B225 / B235", "aliases": ["b205", "b215", "b225", "b235"], "kind": "multifuncional", "adf": true, "duplex": false, "connections": ["usb", "wifi", "rede"], "dpi": 300,
          "protocols": {"windows": ["wia", "twain", "escl"], "mac": ["ica", "escl"]}, "usb_product_ids": []},
@@ -185,6 +195,7 @@
       "aliases": ["samsung"],
       "usb_vendor_ids": ["04e8"],
       "driver_page": {"windows": "https://support.hp.com/br-pt/drivers", "mac": "https://support.hp.com/br-pt/drivers"},
+      "driver_signers": ["HP Inc", "Hewlett-Packard", "Samsung Electronics"],
       "models": [
         {"id": "samsung-m2070", "name": "Xpress M2070 / M2885 / SCX-4521", "aliases": ["m2070", "m2885", "m2835", "scx 4521", "scx 3405", "xpress"], "kind": "multifuncional", "adf": false, "duplex": false, "connections": ["usb", "wifi"], "dpi": 300,
          "protocols": {"windows": ["wia", "twain"], "mac": ["ica", "twain"]}, "usb_product_ids": []}
@@ -196,6 +207,7 @@
       "aliases": ["lexmark"],
       "usb_vendor_ids": ["043d"],
       "driver_page": {"windows": "https://support.lexmark.com/", "mac": "https://support.lexmark.com/"},
+      "driver_signers": ["Lexmark"],
       "models": [
         {"id": "lexmark-mx", "name": "MX321 / MX431 / MX522 / MB2236", "aliases": ["mx321", "mx431", "mx522", "mb2236", "mx"], "kind": "multifuncional", "adf": true, "duplex": true, "connections": ["usb", "rede"], "dpi": 300,
          "protocols": {"windows": ["wia", "twain", "escl"], "mac": ["ica", "escl"]}, "usb_product_ids": []}
@@ -207,6 +219,7 @@
       "aliases": ["kyocera", "kyocera mita"],
       "usb_vendor_ids": ["0482"],
       "driver_page": {"windows": "https://www.kyoceradocumentsolutions.com.br/pt/support/downloads.html", "mac": "https://www.kyoceradocumentsolutions.com.br/pt/support/downloads.html"},
+      "driver_signers": ["Kyocera"],
       "models": [
         {"id": "kyocera-ecosys", "name": "ECOSYS M2040 / M2640 / M3655", "aliases": ["m2040dn", "m2640idw", "m3655idn", "m2040", "m2640", "ecosys"], "kind": "multifuncional", "adf": true, "duplex": true, "connections": ["usb", "rede"], "dpi": 300,
          "protocols": {"windows": ["wia", "twain", "escl"], "mac": ["twain", "escl"]}, "usb_product_ids": []}
@@ -218,6 +231,7 @@
       "aliases": ["pantum"],
       "usb_vendor_ids": ["232b"],
       "driver_page": {"windows": "https://global.pantum.com/support/download/", "mac": "https://global.pantum.com/support/download/"},
+      "driver_signers": ["Pantum"],
       "models": [
         {"id": "pantum-m6550", "name": "M6550NW / M6800FDW / BM5100", "aliases": ["m6550nw", "m6800fdw", "bm5100", "m6550", "m6559"], "kind": "multifuncional", "adf": false, "duplex": false, "connections": ["usb", "wifi"], "dpi": 300,
          "protocols": {"windows": ["wia", "twain"], "mac": ["ica", "twain"]}, "usb_product_ids": []}
@@ -229,6 +243,7 @@
       "aliases": ["visioneer", "documate"],
       "usb_vendor_ids": ["04a7"],
       "driver_page": {"windows": "https://www.visioneer.com/support/", "mac": "https://www.visioneer.com/support/"},
+      "driver_signers": ["Visioneer", "Xerox"],
       "models": [
         {"id": "visioneer-documate", "name": "DocuMate 3125 / 4790 / 6440", "aliases": ["documate 3125", "documate 4790", "documate 6440", "documate"], "kind": "documentos", "adf": true, "duplex": true, "connections": ["usb"], "dpi": 300,
          "protocols": {"windows": ["twain", "wia", "isis"], "mac": ["twain"]}, "usb_product_ids": []}

@@ -48,6 +48,7 @@ ERP agrícola para fazendas de café (pt-BR). Usuários: produtores e equipe de 
 ## Scanner de documentos (SiSFarm e SiSGeo)
 - O servidor não enxerga o scanner: o agente local `scanner_agent/` (Windows e Mac; ver o README dele) acha o aparelho (TWAIN/WIA, ICA/SANE, eSCL na rede, lista de USB) e a página manda as páginas para `/api/scanner` (`app/routers/scanner.py`) com a sessão do usuário.
 - Catálogo de marcas/modelos em `app/data/scanners.json` (protocolos e página oficial do driver por sistema; drivers não ficam no nosso servidor). Reconhecimento em `app/services/scanner_catalog.py`; não achou nenhum que escaneie → lista para escolher.
+- Drivers: **não guardamos nem repassamos driver** (decisão de 18/12/2026). `/api/scanner/drivers/{modelo}` dá só o site oficial, se ele responde e o passo a passo (`app/services/scanner_drivers.py`); a pessoa baixa e o agente (`scanner_agent/drivers.py`, rota `POST /driver`) confere se o instalador é assinado pelo fabricante da marca (`driver_signers` no catálogo) antes de abrir.
 - Páginas → PDF (sem recomprimir JPEG, tira verso em branco) → `read_text` do `document_reader` → rascunho; só grava ao confirmar (`app/services/scanner_scans.py`, tabela `scanner_scans`).
 
 ## SiSGeo (análise de área)

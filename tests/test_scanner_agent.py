@@ -393,3 +393,89 @@ def test_server_tells_the_version_and_where_to_download():
         assert resp.status_code == 302
         assert resp.headers["location"].endswith(f"/scanner-v{VERSION}/SiSFarm-Scanner-Mac-Apple.dmg")
         assert http.get("/api/scanner/agente/baixar/linux", follow_redirects=False).status_code == 404
+
+
+# --------------------------------------------------------------------------- drivers: só o site do fabricante + assinatura
+
+def test_driver_signers_match_the_server_catalog():
+    assert config.DRIVER_SIGNERS == {b.id: b.driver_signers for b in sc.brands()}
+    assert all(b.driver_signers for b in sc.brands())
+
+
+def test_signer_must_be_the_brand_maker():
+    from scanner_agent.drivers import signer_matches
+
+    assert signer_matches("hp", "CN=HP Inc., O=HP Inc., L=Palo Alto, S=California, C=US")
+    assert signer_matches("kodak", "Developer ID Installer: Kodak Alaris Inc. (ABCDE12345)")
+    assert signer_matches("samsung", "CN=HP Inc.")  # scanners Samsung hoje têm driver da HP
+    assert not signer_matches("canon", "Developer ID Application: Canonical Group Limited (X)")
+    assert not signer_matches("hp", "CN=Drivers Gratis Ltda")
+    assert not signer_matches("marca-inventada", "CN=HP Inc.")
+
+
+def test_verify_driver_on_windows(tmp_path, monkeypatch):
+    from scanner_agent import drivers
+
+    exe = tmp_path / "driver.exe"
+    exe.write_bytes(b"MZ")
+    answers = {"sig": (True, "CN=Kodak Alaris Inc.")}
+    monkeypatch.setattr(drivers, "_windows_signature", lambda p: answers["sig"])
+    check = drivers.verify(str(exe), "kodak", "windows")
+    assert check.ok and check.path == str(exe)
+    answers["sig"] = (True, "CN=Outra Empresa")
+    assert "não é o fabricante" in drivers.verify(str(exe), "kodak", "windows").message
+    answers["sig"] = (False, "")
+    assert "assinatura digital válida" in drivers.verify(str(exe), "kodak", "windows").message
+    assert not drivers.verify(str(tmp_path / "x.zip"), "kodak", "windows").ok
+    assert not drivers.verify(str(tmp_path / "x.pkg"), "kodak", "windows").ok  # instalador de Mac no Windows
+    assert not drivers.verify(str(tmp_path / "falta.exe"), "kodak", "windows").ok
+
+
+def test_verify_driver_on_mac(tmp_path, monkeypatch):
+    from scanner_agent import drivers
+
+    pkg = tmp_path / "Driver.pkg"
+    pkg.write_bytes(b"x")
+    monkeypatch.setattr(drivers, "_mac_assess", lambda p: (True, "Developer ID Installer: HP Inc. (Z1Y2X3)"))
+    assert drivers.verify(str(pkg), "hp", "mac").ok
+    assert not drivers.verify(str(pkg), "epson", "mac").ok
+    assert not drivers.verify(str(tmp_path / "setup.exe"), "hp", "mac").ok
+
+
+def test_agent_driver_route_needs_the_site_key(agent_server, monkeypatch):
+    from scanner_agent import drivers
+
+    call, answers, _, _ = agent_server
+    opened = []
+    monkeypatch.setattr(drivers, "choose_file", lambda: "/Downloads/driver.pkg")
+    monkeypatch.setattr(drivers, "verify", lambda path, brand: drivers.Check(brand == "hp", "ok" if brand == "hp" else "recusado",
+                                                                             "HP Inc.", path))
+    monkeypatch.setattr(drivers, "open_installer", lambda path: opened.append(path))
+    assert call("/driver", "POST", {"marca": "hp"})[0] == 401
+    answers.append(True)
+    token = call("/parear", "POST", {})[1]["token"]
+    code, data, _ = call("/driver", "POST", {"marca": "hp"}, token=token)
+    assert code == 200 and data["ok"] and opened == ["/Downloads/driver.pkg"]
+    code, data, _ = call("/driver", "POST", {"marca": "epson"}, token=token)
+    assert code == 422 and not data["ok"] and opened == ["/Downloads/driver.pkg"]  # recusado: não abre
+    monkeypatch.setattr(drivers, "choose_file", lambda: None)
+    assert call("/driver", "POST", {"marca": "hp"}, token=token)[1]["message"] == "Nenhum arquivo escolhido."
+
+
+def test_server_driver_help_only_points_to_the_maker(monkeypatch):
+    from app.services import scanner_drivers as sd
+
+    sd._cache.clear()
+    calls = []
+    monkeypatch.setattr(sd, "_probe", lambda url: calls.append(url) or False)
+    data = sd.driver_help("kodak-i940", "windows")
+    assert data["official"] == {"url": "https://www.alarisworld.com/pt-br/support", "online": False}
+    assert "não está respondendo" in data["message"] and len(data["how_to"]) == 4
+    assert "Kodak Alaris ScanMate i940 driver Windows" in data["how_to"][0]
+    assert data["signers"] == ["Kodak Alaris", "Eastman Kodak"]
+    sd.driver_help("kodak-i940", "windows")
+    assert len(calls) == 1  # consulta o site do fabricante no máximo a cada 10 minutos
+    monkeypatch.setattr(sd, "_probe", lambda url: True)
+    sd._cache.clear()
+    assert sd.driver_help("hp-smart-tank-517", "mac")["message"] == "Baixe o driver no site oficial do fabricante."
+    assert sd.driver_help("modelo-que-nao-existe", "mac") is None

@@ -66,6 +66,17 @@ def download(sistema: str):
     return RedirectResponse(agent_info()["files"][sistema], status_code=302)
 
 
+@router.get("/drivers/{model_id}")
+def driver(model_id: str, sistema: str = "windows", user: User = Depends(get_current_user_web)):
+    """Onde baixar o driver: só o site oficial do fabricante (não guardamos driver), se ele está no ar e como achar."""
+    from app.services.scanner_drivers import driver_help
+
+    data = driver_help(model_id, sistema)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Modelo de scanner não encontrado.")
+    return {"ok": True, **data}
+
+
 @router.get("/catalogo")
 def catalog(sistema: str = "windows", q: str = "", user: User = Depends(get_current_user_web)):
     try:

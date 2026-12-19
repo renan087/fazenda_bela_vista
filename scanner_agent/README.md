@@ -62,3 +62,11 @@ fazer o commit e criar a etiqueta `scanner-vX.Y.Z`. O GitHub monta e publica no 
 
 O site manda baixar por `/api/scanner/agente/baixar/windows`, `/mac_apple` e `/mac_intel`. Para montar o do Mac
 nesta máquina: `scanner_agent/build/build_mac.sh Apple` (sai em `dist-scanner/`).
+
+## Driver do scanner
+
+Não guardamos nem repassamos driver (decisão de 18/12/2026). O site mostra o link oficial do fabricante, avisa se ele
+não estiver respondendo e explica como achar o driver. Depois que a pessoa baixa, a página chama `POST /driver`
+com `{"marca": "hp"}`: abre uma janela do sistema para escolher o arquivo, confere a assinatura digital (Windows:
+Authenticode; Mac: Gatekeeper, que exige Developer ID e notarização) e só abre o instalador se quem assinou for o
+fabricante da marca (`driver_signers` em `app/data/scanners.json`). A autorização de administrador quem dá é a pessoa.

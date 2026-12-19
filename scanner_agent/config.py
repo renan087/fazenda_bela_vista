@@ -59,3 +59,22 @@ def data_dir() -> Path:
         path = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "sisfarm-scanner"
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+# Quem assina o instalador do driver de cada marca (igual ao app/data/scanners.json; há teste que compara).
+DRIVER_SIGNERS = {
+    "kodak": ('Kodak Alaris', 'Eastman Kodak'),
+    "hp": ('HP Inc', 'Hewlett-Packard', 'HP Development Company'),
+    "epson": ('Seiko Epson', 'Epson America'),
+    "canon": ('Canon',),
+    "brother": ('Brother Industries',),
+    "fujitsu": ('PFU Limited', 'PFU', 'Fujitsu', 'Ricoh'),
+    "avision": ('Avision',),
+    "plustek": ('Plustek',),
+    "panasonic": ('Panasonic',),
+    "xerox": ('Xerox',),
+    "samsung": ('HP Inc', 'Hewlett-Packard', 'Samsung Electronics'),
+    "lexmark": ('Lexmark',),
+    "kyocera": ('Kyocera',),
+    "pantum": ('Pantum',),
+    "visioneer": ('Visioneer', 'Xerox'),
+}

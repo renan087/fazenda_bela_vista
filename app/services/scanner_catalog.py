@@ -70,6 +70,7 @@ class Brand:
     usb_vendor_ids: tuple[str, ...]
     driver_page: dict[str, str]
     models: tuple[Model, ...]
+    driver_signers: tuple[str, ...] = ()  # quem assina o instalador do driver (Windows: certificado; Mac: Developer ID)
 
 
 @lru_cache(maxsize=1)
@@ -90,7 +91,8 @@ def brands() -> tuple[Brand, ...]:
         )
         out.append(Brand(id=b["id"], name=b["name"], aliases=tuple(fold(a) for a in b.get("aliases", [])),
                          usb_vendor_ids=tuple(_hex(v) for v in b.get("usb_vendor_ids", [])),
-                         driver_page=dict(b.get("driver_page", {})), models=models))
+                         driver_page=dict(b.get("driver_page", {})), models=models,
+                         driver_signers=tuple(b.get("driver_signers", []))))
     return tuple(out)
 
 
