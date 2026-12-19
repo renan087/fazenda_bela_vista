@@ -155,7 +155,6 @@ html.dg-trava{overflow:hidden}
 .dg-fl{width:100%;height:100%;display:grid;place-items:center}
 .dg-fl img{max-width:100%;max-height:100%;object-fit:contain;transition:transform .3s,filter .3s}
 .dg-fl.is-cinza img{filter:grayscale(1)}
-.dg-fl.is-pb img{filter:grayscale(1) contrast(3.2) brightness(1.08)}
 .dg-it>small{font-size:13px;font-weight:600;color:#16201A;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dg-it.is-fora>small{font-weight:500;color:#5B6660;font-size:12px}
 .dg-ck{position:absolute;top:-6px;left:-6px;z-index:2;width:44px;height:44px;display:grid;place-items:center;cursor:pointer}

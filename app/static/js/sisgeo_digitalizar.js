@@ -113,7 +113,7 @@ window.SisgeoDigitalizar = (() => {
     passo: 1, ag: 'buscando', agMsg: '', devs: [], dev: null, baixar: null, conf: '',
     blank: true, duplex: false, verso: false, lendo: '', nota: null,
     pags: {}, itens: [], fora: [], sel: new Set(), aba: 'doc', menu: null, ver: null, prox: 1, alvo,
-    modo: 'um', tipo: alvo ? alvo.nome : '', cor: 'cinza', dpi: 300, comp: 'normal', enviando: '', erro: '',
+    modo: 'um', tipo: alvo ? alvo.nome : '', cor: 'cor', dpi: 200, comp: 'menor', // padrão: colorido, 200 dpi, menor arquivo enviando: '', erro: '',
   });
   const plano = (it) => it.pages.map((p) => { const g = M.pags[p]; return { f: g.f, p: g.p, r: g.r }; });
   const todas = () => M.itens.flatMap((it) => it.pages);
@@ -229,16 +229,10 @@ window.SisgeoDigitalizar = (() => {
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(bmp.width * k));
     c.height = Math.max(1, Math.round(bmp.height * k));
-    const g = c.getContext('2d', { willReadFrequently: cor === 'pb' });
+    const g = c.getContext('2d');
     if (cor !== 'cor') g.filter = 'grayscale(1)';
     g.drawImage(bmp, 0, 0, c.width, c.height);
     if (bmp.close) bmp.close();
-    if (cor === 'pb') {
-      const d = g.getImageData(0, 0, c.width, c.height);
-      const a = d.data;
-      for (let i = 0; i < a.length; i += 4) { const v = a[i] > 160 ? 255 : 0; a[i] = v; a[i + 1] = v; a[i + 2] = v; }
-      g.putImageData(d, 0, 0);
-    }
     const out = await new Promise((r) => c.toBlob(r, 'image/jpeg', q));
     c.width = 0; c.height = 0;
     return out ? out.size : 0;
@@ -269,14 +263,9 @@ window.SisgeoDigitalizar = (() => {
       const bmp = await createImageBitmap(await (await fetch(p.thumb)).blob());
       const c = document.createElement('canvas');
       c.width = bmp.width; c.height = bmp.height;
-      const g = c.getContext('2d', { willReadFrequently: true });
+      const g = c.getContext('2d');
       g.filter = 'grayscale(1)';
       g.drawImage(bmp, 0, 0);
-      if (cor === 'pb') {
-        const d = g.getImageData(0, 0, c.width, c.height);
-        for (let i = 0; i < d.data.length; i += 4) { const v = d.data[i] > 160 ? 255 : 0; d.data[i] = v; d.data[i + 1] = v; d.data[i + 2] = v; }
-        g.putImageData(d, 0, 0);
-      }
       return c.toDataURL('image/jpeg', 0.8);
     } catch { return p.thumb; }
   };
@@ -561,9 +550,9 @@ window.SisgeoDigitalizar = (() => {
           ${M.tipo ? `<button type="button" class="dg-combo-x" data-dg="tipo-limpa" aria-label="Limpar">${ic('x', 15, 2)}</button>` : ''}</div><ul class="dg-combo-l" id="dg-tipo-l" role="listbox" hidden></ul>
           <small class="dg-dica">${M.alvo ? 'O SiSGeo confere se é mesmo este documento ao ler.' : 'Sem escolher, o SiSGeo tenta reconhecer sozinho.'}</small></div>`
     : `<div class="dg-c"><span class="dg-rot">Arquivos que vão para a lateral</span><ul class="dg-arqs">${arqs}</ul><small class="dg-dica">Você diz o que é cada um ao soltar na lista ou salvar como novo.</small></div>`}
-      ${temScanner() ? `<div class="dg-c"><span class="dg-rot">Cor do PDF</span>${seg([['cor', 'Colorido'], ['cinza', 'Cinza'], ['pb', 'Preto e branco']], M.cor, 'data-dg-cor')}</div>
-      <div class="dg-c"><span class="dg-rot">Qualidade</span>${seg([['200', '200 dpi', 'arquivo menor'], ['300', '300 dpi', 'recomendado']], String(M.dpi), 'data-dg-dpi')}</div>
-      <div class="dg-c"><span class="dg-rot">Compressão</span>${seg([['normal', 'Normal', 'melhor leitura'], ['menor', 'Menor arquivo', 'imagem mais leve']], M.comp, 'data-dg-comp')}<small class="dg-dica">Cor, qualidade e compressão valem para as páginas do scanner; PDFs enviados ficam como vieram.</small></div>` : ''}
+      ${temScanner() ? `<div class="dg-c"><span class="dg-rot">Cor do PDF</span>${seg([['cor', 'Colorido'], ['cinza', 'Cinza']], M.cor, 'data-dg-cor')}</div>
+      <div class="dg-c"><span class="dg-rot">Qualidade</span>${seg([['200', '200 dpi', 'recomendado'], ['300', '300 dpi', 'mais nítido']], String(M.dpi), 'data-dg-dpi')}</div>
+      <div class="dg-c"><span class="dg-rot">Compressão</span>${seg([['menor', 'Menor arquivo', 'recomendado'], ['normal', 'Normal', 'imagem mais fiel']], M.comp, 'data-dg-comp')}<small class="dg-dica">Cor, qualidade e compressão valem para as páginas do scanner; PDFs enviados ficam como vieram.</small></div>` : ''}
       <div class="dg-resumo">${folhaCor(todas()[0])}<div class="dg-resumo-t"><b>${um ? `PDF com ${paginas(N)}` : `${M.itens.length} arquivos com ${paginas(N)}`}</b>${etiquetaTam('tudo', todas(), true)}<small>Nada é guardado agora: ${um ? 'o arquivo vai' : 'os arquivos vão'} para a lateral da página e você confere antes de guardar.</small></div>${um ? `<button type="button" class="dg-b is-sec is-p dg-baixa-pdf" data-dg="baixa" data-k="-1"${M.baixando || M.enviando ? ' disabled' : ''}>${M.baixando ? '<span class="dg-gira is-p" aria-hidden="true"></span><span>Montando…</span>' : `${ic('baixar', 16)}<span>Baixar PDF</span>`}</button>` : ''}</div>
       ${M.erro ? `<p class="dg-err">${ic('alerta', 15)}${esc(M.erro)}</p>` : ''}</div>`;
   };
