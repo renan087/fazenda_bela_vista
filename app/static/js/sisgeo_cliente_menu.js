@@ -24,6 +24,16 @@
     setTimeout(() => { if (!veu.classList.contains('is-on')) veu.hidden = true; }, reduce ? 0 : 200);
   };
   const aberto = () => boxes.find((b) => b.classList.contains('is-open'));
+  // não deixa o submenu passar da borda direita da tela; vale também fechado, senão a página rola para o lado
+  const encaixa = (box) => {
+    const pop = box.querySelector('[data-cm-pop]');
+    if (estreito()) { pop.style.left = ''; return; }
+    const lim = document.documentElement.clientWidth - 12;
+    const fim = box.getBoundingClientRect().left - 4 + pop.offsetWidth;
+    pop.style.left = fim > lim ? `${lim - fim - 4}px` : '';
+  };
+  const encaixaTodos = () => boxes.forEach(encaixa);
+  encaixaTodos();
   const set = (box, on, foco) => {
     const bt = box.querySelector('[data-cm-bt]');
     box.classList.toggle('is-open', on);
@@ -31,8 +41,7 @@
     if (estreito()) veuLiga(on);
     if (on) {
       const pop = box.querySelector('[data-cm-pop]');
-      // não deixa o submenu passar da borda direita da tela
-      if (!estreito()) { pop.style.left = ''; const r = pop.getBoundingClientRect(); if (r.right > innerWidth - 12) pop.style.left = `${innerWidth - 12 - r.right - 4}px`; }
+      encaixa(box);
       if (foco) (pop.querySelector('a[role=menuitem]') || pop.querySelector('[role=menuitem]')).focus({ preventScroll: true });
     } else if (foco) bt.focus({ preventScroll: true });
   };
@@ -129,7 +138,7 @@
     };
     if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.cmCopy).then(ok).catch(() => {}); else ok();
   }));
-  addEventListener('resize', () => { const b = aberto(); if (b) set(b, false); });
+  addEventListener('resize', () => { const b = aberto(); if (b) set(b, false); encaixaTodos(); });
 
   // Editar cadastro: o mesmo formulário da ficha abre por cima da página em que se está (carrega o que faltar)
   const carrega = (url) => new Promise((ok, falha) => {
