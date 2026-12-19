@@ -479,3 +479,11 @@ def test_server_driver_help_only_points_to_the_maker(monkeypatch):
     sd._cache.clear()
     assert sd.driver_help("hp-smart-tank-517", "mac")["message"] == "Baixe o driver no site oficial do fabricante."
     assert sd.driver_help("modelo-que-nao-existe", "mac") is None
+
+
+def test_every_address_of_the_site_can_use_the_scanner():
+    """O agente instalado recusa o endereço que não estiver na lista: a página abre em app.sisfarm.com.br."""
+    from scanner_agent import config
+
+    assert {"https://app.sisfarm.com.br", "https://sisfarm.com.br", "https://www.sisfarm.com.br"} <= config.ALLOWED_ORIGINS
+    assert not any(o.startswith("http://") for o in config.ALLOWED_ORIGINS)

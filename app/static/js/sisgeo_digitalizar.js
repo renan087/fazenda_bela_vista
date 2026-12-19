@@ -80,7 +80,7 @@ window.SisgeoDigitalizar = (() => {
   const procura = async () => {
     for (const p of PORTAS) {
       AG.porta = p;
-      try { const s = await agente('/status'); if (s.app === 'sisfarm-scanner') return s; } catch { /* próxima porta */ }
+      try { const s = await agente('/status'); if (s.app === 'sisfarm-scanner') return s; } catch (e) { if (e.status === 403) return { recusou: true }; } // 403: achou, mas é uma versão que não conhece este endereço
     }
     AG.porta = 0;
     return null;
@@ -144,8 +144,8 @@ window.SisgeoDigitalizar = (() => {
     M.ag = 'buscando'; M.agMsg = ''; pinta();
     const st = await procura();
     if (!M) return;
-    if (!st) {
-      M.ag = 'sem';
+    if (!st || st.recusou) {
+      M.ag = st ? 'velho' : 'sem';
       if (!M.baixar) pede('/api/scanner/agente').then((o) => { if (M) { M.baixar = o; pinta(); } }).catch(() => {});
       pinta();
       return;
@@ -315,11 +315,12 @@ window.SisgeoDigitalizar = (() => {
       const t = { buscando: 'Procurando o SiSFarm Scanner neste computador…', listando: 'Procurando o scanner ligado…', autorizando: 'Confirme na janela que abriu no seu computador…' }[M.ag];
       return `<div class="dg-vz"><span class="dg-gira" aria-hidden="true"></span><b>${t}</b>${M.ag === 'autorizando' ? '<small>O SiSFarm Scanner pergunta se este site pode usar o scanner. Clique em Permitir.</small>' : ''}</div>`;
     }
-    if (M.ag === 'sem') {
+    if (M.ag === 'sem' || M.ag === 'velho') {
       const b = M.baixar;
+      const velho = M.ag === 'velho';
       const mac = /Mac/i.test(navigator.userAgent);
       const links = b ? (mac ? ['mac_apple', 'mac_intel'] : ['windows']).map((k) => `<a class="dg-b ${k === 'mac_intel' ? 'is-sec' : 'is-pri'}" href="${esc(b.downloads[k])}">${ic('baixar', 17)}<span>${esc(b.labels[k])}</span></a>`).join('') : '';
-      return `<div class="dg-inst"><span class="dg-inst-i">${ic('scan', 26)}</span><div><h3>Instale o SiSFarm Scanner</h3><p>É um programa pequeno e gratuito que deixa o site usar o scanner deste computador. Instale uma vez só.</p>
+      return `<div class="dg-inst"><span class="dg-inst-i">${ic('scan', 26)}</span><div><h3>${velho ? 'Atualize o SiSFarm Scanner' : 'Instale o SiSFarm Scanner'}</h3><p>${velho ? 'O SiSFarm Scanner deste computador é de uma versão antiga e não reconhece este endereço do site. Baixe a versão nova e instale por cima: nada se perde.' : 'É um programa pequeno e gratuito que deixa o site usar o scanner deste computador. Instale uma vez só.'}</p>
         <div class="dg-inst-b">${links || '<span class="dg-gira" aria-hidden="true"></span>'}</div>
         <ol class="dg-inst-p"><li>Baixe e abra o instalador.</li><li>Ligue o scanner no computador ou na mesma rede Wi-Fi.</li><li>Volte aqui e clique em <b>Procurar de novo</b>.</li></ol>
         <div class="dg-inst-b">${bt('is-sec', 'Procurar de novo', 'data-dg="procura"', 'busca')}</div>${so()}</div></div>`;

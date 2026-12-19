@@ -8,7 +8,8 @@ from pathlib import Path
 # A página tenta estas portas em ordem; o agente usa a primeira livre.
 PORTS = (47920, 47921, 47922)
 
-ALLOWED_ORIGINS = frozenset({
+ALLOWED_ORIGINS = frozenset({  # todo endereço em que o SiSFarm/SiSGeo abre (faltar um = "Este site não pode usar o scanner")
+    "https://app.sisfarm.com.br",
     "https://sisfarm.com.br",
     "https://www.sisfarm.com.br",
     "https://fazenda-bela-vista-web.onrender.com",
