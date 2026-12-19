@@ -346,13 +346,13 @@ window.SisgeoDigitalizar = (() => {
     const n = it.pages.length;
     const p0 = M.pags[it.pages[0]];
     const sel = M.sel.has(it.id);
-    const rot = n > 1 ? `Páginas ${todas().indexOf(it.pages[0]) + 1} a ${todas().indexOf(it.pages[n - 1]) + 1}` : `Página ${todas().indexOf(it.pages[0]) + 1}`;
+    const rot = paginas(n); // cada arquivo conta as próprias páginas (não a posição no conjunto)
     const novo = p0.novo ? ' is-novo' : '';
     p0.novo = false;
     return `<div class="dg-it${sel ? ' is-sel' : ''}${novo}${M.solta === it.id ? ' is-alvo' : ''}${M.arrasta === it.id ? ' is-arr' : ''}" data-dg-it="${it.id}" data-col="${k % 5}">
-      <span class="dg-ck"><input type="checkbox" class="dt-check" ${sel ? 'checked' : ''} data-dg="sel" aria-label="Selecionar ${rot}"></span>
-      <button type="button" class="dg-mn-b" data-dg="menu" aria-haspopup="menu" aria-expanded="${M.menu === it.id}" aria-label="Opções de ${rot}">${ic('dots', 18, 3)}</button>
-      <div class="dg-it-f${n > 1 ? ' is-pilha' : ''}" title="Dois cliques abrem a página">${folha(p0)}${n > 1 ? `<span class="dg-qt">${paginas(n)}</span>` : ''}</div>
+      <span class="dg-ck"><input type="checkbox" class="dt-check" ${sel ? 'checked' : ''} data-dg="sel" aria-label="Selecionar o arquivo ${k + 1} (${rot})"></span>
+      <button type="button" class="dg-mn-b" data-dg="menu" aria-haspopup="menu" aria-expanded="${M.menu === it.id}" aria-label="Opções do arquivo ${k + 1}">${ic('dots', 18, 3)}</button>
+      <div class="dg-it-f${n > 1 ? ' is-pilha' : ''}" title="Dois cliques abrem a página">${folha(p0)}</div>
       <small>${rot}</small>${M.menu === it.id ? menuDe(it, k) : ''}</div>`;
   };
   const menuDe = (it, k) => {
@@ -398,8 +398,7 @@ window.SisgeoDigitalizar = (() => {
   const seg = (lista, atual, attr) => `<div class="dg-seg" role="group">${lista.map(([v, t, h]) => `<button type="button" aria-pressed="${atual === v}" ${attr}="${v}"><b>${t}</b>${h ? `<small>${h}</small>` : ''}</button>`).join('')}</div>`;
   const corpoConfig = () => {
     const um = M.modo === 'um' || M.itens.length < 2;
-    let inicio = 1;
-    const arqs = M.itens.map((it, k) => { const a = inicio; inicio += it.pages.length; const z = inicio - 1; return `<li>${ic('doc', 16)}<b>Arquivo ${k + 1}</b><span>${a === z ? `página ${a}` : `páginas ${a} a ${z}`}</span></li>`; }).join('');
+    const arqs = M.itens.map((it, k) => `<li>${ic('doc', 16)}<b>Arquivo ${k + 1}</b><span>${paginas(it.pages.length)}</span></li>`).join('');
     const N = todas().length;
     return `<div class="dg-cfg">
       ${M.itens.length > 1 ? `<div class="dg-c"><span class="dg-rot">Como guardar?</span>${seg([['um', 'Tudo num arquivo só', 'um documento'], ['grupo', 'Um arquivo por grupo', `${M.itens.length} arquivos`]], M.modo, 'data-dg-modo')}</div>` : ''}
@@ -414,27 +413,133 @@ window.SisgeoDigitalizar = (() => {
   };
   const rodapeConfig = () => `${bt('is-sec', 'Voltar às páginas', `data-dg="passo2"${M.enviando ? ' disabled' : ''}`, 'esq')}<span class="dg-ft-t">${M.enviando ? `<span class="dg-gira is-p" aria-hidden="true"></span>${esc(M.enviando)}` : ''}</span>${bt('is-pri', 'Concluir digitalização', `data-dg="concluir"${M.enviando ? ' disabled' : ''}`, 'ok')}`;
 
-  const verDe = () => {
+  // ---- visualização ampliada: um elemento só, atualizado no lugar (redesenhar a janela fazia a folha piscar)
+  const ZMIN = 0.5;
+  const ZMAX = 6;
+  const abreVer = (pages) => {
+    M.menu = null;
+    M.ver = { pages, i: 0, z: 1, tx: 0, ty: 0 };
+    const el = document.createElement('div');
+    el.className = 'dg-ver';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    el.innerHTML = `<div class="dg-ver-c">${pages.length > 1 ? `<button type="button" class="dg-ib" data-dg="v-ant" aria-label="Página anterior">${ic('esq', 18)}</button>` : ''}<b data-v-tt></b>${pages.length > 1 ? `<button type="button" class="dg-ib" data-dg="v-prox" aria-label="Próxima página">${ic('dir', 18)}</button>` : ''}
+      <span class="dg-sp"></span><button type="button" class="dg-ib" data-dg="v-menos" aria-label="Diminuir">${ic('menos', 18)}</button><span class="dg-zoom" data-v-z aria-live="polite"></span><button type="button" class="dg-ib" data-dg="v-mais" aria-label="Aumentar">${ic('mais', 18)}</button>
+      ${bt('is-sec is-p', 'Girar', 'data-dg="v-gira"', 'rotr')}<button type="button" class="dg-ib" data-dg="v-fecha" aria-label="Fechar">${ic('x', 18, 2)}</button></div>
+      <div class="dg-ver-a" data-v-a><img class="dg-ver-img" alt="" draggable="false"></div><p class="dg-ver-d">${ic('mouse', 14)}${/Mac/i.test(navigator.platform) ? 'Cmd' : 'Ctrl'} + rolagem aproxima · arraste para mover a folha</p>`;
+    M.verEl = el;
+    M.el.querySelector('.dg-jan').appendChild(el);
+    ligaVer(el);
+    mostraPagina();
+    el.querySelector('[data-dg="v-fecha"]').focus({ preventScroll: true });
+  };
+  const fechaVer = () => {
+    if (M.verEl) M.verEl.remove();
+    M.verEl = null;
+    M.ver = null;
+    pinta(); // o giro feito na visualização aparece no cartão
+  };
+  const tamanhoBase = () => {
+    // a folha cabe inteira na área (considerando o giro); o zoom multiplica esse tamanho
+    const img = M.verEl.querySelector('.dg-ver-img');
+    const area = M.verEl.querySelector('[data-v-a]');
+    const p = M.pags[M.ver.pages[M.ver.i]];
+    const nw = img.naturalWidth || 210;
+    const nh = img.naturalHeight || 297;
+    const deitada = p.r % 180 !== 0;
+    const cw = area.clientWidth - 32;
+    const ch = area.clientHeight - 32;
+    const fit = Math.min(cw / (deitada ? nh : nw), ch / (deitada ? nw : nh));
+    return { w: nw * fit, h: nh * fit, deitada, cw: area.clientWidth, ch: area.clientHeight };
+  };
+  const aplica = (anima = true) => {
+    const v = M.ver;
+    if (!v || !M.verEl) return;
+    const img = M.verEl.querySelector('.dg-ver-img');
+    const area = M.verEl.querySelector('[data-v-a]');
+    const p = M.pags[v.pages[v.i]];
+    const b = tamanhoBase();
+    // não deixa a folha sumir da área: sobra no máximo metade dela para fora
+    const lw = (b.deitada ? b.h : b.w) * v.z;
+    const lh = (b.deitada ? b.w : b.h) * v.z;
+    const mx = Math.max(0, (lw - b.cw) / 2 + 40);
+    const my = Math.max(0, (lh - b.ch) / 2 + 40);
+    if (v.z <= 1) { v.tx = 0; v.ty = 0; }
+    v.tx = Math.max(-mx, Math.min(mx, v.tx));
+    v.ty = Math.max(-my, Math.min(my, v.ty));
+    img.style.width = `${b.w}px`;
+    img.style.height = `${b.h}px`;
+    img.classList.toggle('is-anim', anima && !reduz());
+    img.style.transform = `translate(-50%, -50%) translate(${v.tx}px, ${v.ty}px) scale(${v.z}) rotate(${p.r}deg)`;
+    area.classList.toggle('is-mao', v.z > 1);
+    M.verEl.querySelector('[data-v-z]').textContent = `${Math.round(v.z * 100)}%`;
+  };
+  const zoom = (fator, cx, cy, anima = true) => {
+    // aproxima em volta do ponto (cx, cy) em relação ao centro da área: o ponto embaixo do mouse fica parado
+    const v = M.ver;
+    const z2 = Math.max(ZMIN, Math.min(ZMAX, v.z * fator));
+    const k = z2 / v.z;
+    v.tx = cx - (cx - v.tx) * k;
+    v.ty = cy - (cy - v.ty) * k;
+    v.z = z2;
+    aplica(anima);
+  };
+  const mostraPagina = () => {
     const v = M.ver;
     const p = M.pags[v.pages[v.i]];
     const arq = ARQ[p.f];
-    let src = p.src || p.thumb;
-    if (arq.tipo === 'pdf') {
-      src = arq.big[p.p] || p.thumb;
-      if (!arq.big[p.p] && !arq.pedindo) {
-        arq.pedindo = true;
-        form('/api/scanner/pdf/paginas', { arquivo: [[arq.blob, arq.nome]], largura: '1100', pagina: String(p.p) })
-          .then((o) => { arq.big[p.p] = o.thumbs[0]; }).catch(() => {}).finally(() => { arq.pedindo = false; if (M && M.ver) pinta(); });
-      }
-    }
     const n = v.pages.length;
-    const pos = todas().indexOf(p.id) + 1;
-    const tt = n > 1 ? `Página ${pos} · ${v.i + 1} de ${n} do grupo` : `Página ${pos}`;
-    return `<div class="dg-ver" role="dialog" aria-modal="true" aria-label="${tt}"><div class="dg-ver-c">
-      ${n > 1 ? `<button type="button" class="dg-ib" data-dg="v-ant" aria-label="Página anterior"${v.i ? '' : ' disabled'}>${ic('esq', 18)}</button>` : ''}<b>${tt}</b>${n > 1 ? `<button type="button" class="dg-ib" data-dg="v-prox" aria-label="Próxima página"${v.i < n - 1 ? '' : ' disabled'}>${ic('dir', 18)}</button>` : ''}
-      <span class="dg-sp"></span><button type="button" class="dg-ib" data-dg="v-menos" aria-label="Diminuir">${ic('menos', 18)}</button><span class="dg-zoom">${Math.round(v.z * 100)}%</span><button type="button" class="dg-ib" data-dg="v-mais" aria-label="Aumentar">${ic('mais', 18)}</button>
-      ${bt('is-sec is-p', 'Girar', 'data-dg="v-gira"', 'rotr')}<button type="button" class="dg-ib" data-dg="v-fecha" aria-label="Fechar">${ic('x', 18, 2)}</button></div>
-      <div class="dg-ver-a"><img src="${esc(src)}" alt="${tt}" style="height:${Math.round(620 * v.z)}px;transform:rotate(${p.r}deg)"></div></div>`;
+    const tt = `Página ${v.i + 1} de ${n}`;
+    v.z = 1; v.tx = 0; v.ty = 0;
+    M.verEl.setAttribute('aria-label', tt);
+    M.verEl.querySelector('[data-v-tt]').textContent = tt;
+    const ant = M.verEl.querySelector('[data-dg="v-ant"]');
+    const prox = M.verEl.querySelector('[data-dg="v-prox"]');
+    if (ant) ant.disabled = v.i === 0;
+    if (prox) prox.disabled = v.i >= n - 1;
+    const img = M.verEl.querySelector('.dg-ver-img');
+    img.alt = tt;
+    img.onload = () => aplica(false);
+    img.src = p.src || (arq.tipo === 'pdf' && arq.big[p.p]) || p.thumb;
+    aplica(false);
+    if (arq.tipo === 'pdf' && !arq.big[p.p] && !arq.pedindo) {
+      // página do PDF em tamanho grande; chega depois e troca só a imagem
+      arq.pedindo = true;
+      form('/api/scanner/pdf/paginas', { arquivo: [[arq.blob, arq.nome]], largura: '1400', pagina: String(p.p) })
+        .then((o) => { arq.big[p.p] = o.thumbs[0]; if (M && M.ver && M.pags[M.ver.pages[M.ver.i]] === p) img.src = o.thumbs[0]; })
+        .catch(() => {}).finally(() => { arq.pedindo = false; });
+    }
+  };
+  const ligaVer = (el) => {
+    const area = el.querySelector('[data-v-a]');
+    const centro = (e) => { const r = area.getBoundingClientRect(); return [e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2]; };
+    area.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) { // Cmd/Ctrl + rolagem (e o gesto de pinça do trackpad) aproxima
+        const [cx, cy] = centro(e);
+        const passo = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+        zoom(Math.exp(-Math.max(-60, Math.min(60, passo)) * 0.006), cx, cy, Math.abs(passo) > 20);
+      } else if (M.ver.z > 1) { // rolagem comum move a folha aproximada
+        M.ver.tx -= e.deltaX; M.ver.ty -= e.deltaY; aplica(false);
+      }
+    }, { passive: false });
+    area.addEventListener('dblclick', (e) => {
+      const [cx, cy] = centro(e);
+      if (M.ver.z > 1) { M.ver.z = 1; aplica(); } else zoom(2.5, cx, cy);
+    });
+    area.addEventListener('pointerdown', (e) => {
+      if (M.ver.z <= 1 || e.button > 0) return;
+      e.preventDefault();
+      area.setPointerCapture(e.pointerId);
+      area.classList.add('is-arrastando');
+      const x0 = e.clientX - M.ver.tx;
+      const y0 = e.clientY - M.ver.ty;
+      const mv = (ev) => { M.ver.tx = ev.clientX - x0; M.ver.ty = ev.clientY - y0; aplica(false); };
+      const up = () => { area.classList.remove('is-arrastando'); area.removeEventListener('pointermove', mv); area.removeEventListener('pointerup', up); area.removeEventListener('pointercancel', up); };
+      area.addEventListener('pointermove', mv);
+      area.addEventListener('pointerup', up);
+      area.addEventListener('pointercancel', up);
+    });
   };
 
   const pinta = () => {
@@ -443,7 +548,8 @@ window.SisgeoDigitalizar = (() => {
     const foco = document.activeElement && document.activeElement.dataset ? (document.activeElement.dataset.dg || (document.activeElement.matches('[data-dg-tipo]') ? 'tipo' : '')) : '';
     const corpo = M.passo === 1 ? corpoScanner() : M.passo === 2 ? corpoDigitalizar() : corpoConfig();
     const pe = M.passo === 1 ? rodapeScanner() : M.passo === 2 ? rodapeDigitalizar() : rodapeConfig();
-    jan.innerHTML = `${cab()}<div class="dg-corpo is-p${M.passo}">${corpo}</div><footer class="dg-pe">${pe}</footer>${M.ver ? verDe() : ''}`;
+    jan.innerHTML = `${cab()}<div class="dg-corpo is-p${M.passo}">${corpo}</div><footer class="dg-pe">${pe}</footer>`;
+    if (M.verEl) jan.appendChild(M.verEl); // a visualização continua aberta sem recarregar a imagem
     jan.classList.toggle('is-larga', M.passo === 2);
     if (foco === 'tipo') { const i = jan.querySelector('[data-dg-tipo]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } } else if (foco) { const b = jan.querySelector(`[data-dg="${foco}"]`); if (b) b.focus({ preventScroll: true }); }
   };
@@ -465,30 +571,31 @@ window.SisgeoDigitalizar = (() => {
       const acoes = {
         fechar, procura: etapaScanner, autoriza, sopdf: () => { M.dev = null; M.passo = 2; },
         dev: () => { M.dev = M.devs.filter((d) => d.usable)[Number(t.dataset.i)]; },
-        passo1: () => { M.passo = 1; M.ver = null; if (!M.devs.length) etapaScanner(); },
+        passo1: () => { M.passo = 1; if (M.verEl) M.verEl.remove(); M.verEl = null; M.ver = null; if (!M.devs.length) etapaScanner(); },
         passo2: () => { M.passo = 2; M.erro = ''; }, passo3: () => { M.passo = 3; M.erro = ''; M.menu = null; M.sel.clear(); },
         blank: () => { M.blank = !M.blank; }, duplex: () => { M.duplex = !M.duplex; M.verso = false; }, digitaliza,
         'aba-doc': () => { M.aba = 'doc'; }, 'aba-rem': () => { M.aba = 'rem'; M.sel.clear(); },
         todas: () => { if (M.sel.size === M.itens.length) M.sel.clear(); else M.itens.forEach((i) => M.sel.add(i.id)); },
         sel: () => { if (M.sel.has(it.id)) M.sel.delete(it.id); else M.sel.add(it.id); },
         menu: () => { M.menu = M.menu === it.id ? null : it.id; },
-        ver: () => { M.ver = { pages: it.pages, i: 0, z: 1 }; M.menu = null; }, 'gira-d': () => gira(it.id, 90), 'gira-e': () => gira(it.id, -90),
+        ver: () => abreVer(it.pages), 'gira-d': () => gira(it.id, 90), 'gira-e': () => gira(it.id, -90),
         separa: () => separa(it.id), exclui: () => exclui([it.id]), agrupa: () => junta([...M.sel]), 'exclui-sel': () => exclui([...M.sel]), limpa: () => M.sel.clear(),
         volta: () => volta(t.dataset.id), 'volta-todas': () => [...M.fora].forEach((r) => volta(r.id)),
         'nota-separa': () => { separa(M.nota.item); M.nota = null; },
-        'v-ant': () => { M.ver.i -= 1; }, 'v-prox': () => { M.ver.i += 1; }, 'v-menos': () => { M.ver.z = Math.max(0.5, M.ver.z - 0.25); }, 'v-mais': () => { M.ver.z = Math.min(3, M.ver.z + 0.25); },
-        'v-gira': () => { const p = M.pags[M.ver.pages[M.ver.i]]; p.r = (p.r + 90) % 360; }, 'v-fecha': () => { M.ver = null; },
+        'v-ant': () => { M.ver.i -= 1; mostraPagina(); return 'fica'; }, 'v-prox': () => { M.ver.i += 1; mostraPagina(); return 'fica'; },
+        'v-menos': () => { zoom(1 / 1.25, 0, 0); return 'fica'; }, 'v-mais': () => { zoom(1.25, 0, 0); return 'fica'; },
+        'v-gira': () => { const p = M.pags[M.ver.pages[M.ver.i]]; p.r = (p.r + 90) % 360; M.ver.z = 1; aplica(); return 'fica'; }, 'v-fecha': () => { fechaVer(); return 'fica'; },
         'tipo-limpa': () => { M.tipo = ''; }, concluir,
       };
       if (a === 'sel') e.preventDefault();
-      if (acoes[a]) { const r = acoes[a](); if (!(r instanceof Promise) || a === 'digitaliza' || a === 'concluir') pinta(); }
+      if (acoes[a]) { const r = acoes[a](); if (r !== 'fica' && (!(r instanceof Promise) || a === 'digitaliza' || a === 'concluir')) pinta(); }
       if (a === 'menu' && M.menu) { const f = M.el.querySelector('.dg-mn [role="menuitem"]'); if (f) f.focus(); }
     });
     el.addEventListener('dblclick', (e) => {
       const card = e.target.closest('[data-dg-it]');
       if (!card || e.target.closest('.dg-ck,[data-dg="menu"],.dg-mn')) return;
       const it = M.itens.find((i) => i.id === card.dataset.dgIt);
-      if (it) { M.ver = { pages: it.pages, i: 0, z: 1 }; M.menu = null; pinta(); }
+      if (it) { abreVer(it.pages); pinta(); }
     });
     el.addEventListener('contextmenu', (e) => {
       if (!M || M.passo !== 2) return;
@@ -520,12 +627,13 @@ window.SisgeoDigitalizar = (() => {
       }
       if (e.key === 'Escape') {
         e.stopPropagation();
-        if (M.ver) { M.ver = null; pinta(); return; }
+        if (M.ver) { fechaVer(); return; }
         if (M.menu) { const id = M.menu; M.menu = null; pinta(); const b = M.el.querySelector(`[data-dg-it="${id}"] [data-dg="menu"]`); if (b) b.focus(); return; }
         if (!M.enviando) fechar();
         return;
       }
-      if (M.ver && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { const n = M.ver.i + (e.key === 'ArrowRight' ? 1 : -1); if (n >= 0 && n < M.ver.pages.length) { M.ver.i = n; pinta(); } }
+      if (M.ver && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { const n = M.ver.i + (e.key === 'ArrowRight' ? 1 : -1); if (n >= 0 && n < M.ver.pages.length) { M.ver.i = n; mostraPagina(); } }
+      if (M.ver && (e.key === '+' || e.key === '=' || e.key === '-')) { e.preventDefault(); zoom(e.key === '-' ? 1 / 1.25 : 1.25, 0, 0); }
     });
     // PDF solto sobre o quadro das páginas
     el.addEventListener('dragover', (e) => { if (M.passo === 2 && e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); const q = el.querySelector('[data-dg-quadro]'); if (q) q.classList.add('is-solta'); } });
