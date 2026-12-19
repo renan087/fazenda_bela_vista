@@ -275,3 +275,23 @@ def test_smaller_file_compression_shrinks_scanned_pages():
     normal, _ = ss.build_from_plan(pages, plan, color="cor")
     smaller, _ = ss.build_from_plan(pages, plan, color="cor", compression="menor")
     assert len(normal) > len(buf.getvalue()) and len(smaller) < len(normal) * 0.7
+
+
+def test_black_and_white_is_one_bit_smaller_than_color_and_keeps_faint_text():
+    """Preto e branco sai em 1 bit (CCITT G4), bem menor que o colorido, e o texto claro não some."""
+    img = Image.new("RGB", (1240, 1754), (236, 228, 205))  # papel amarelado
+    draw = ImageDraw.Draw(img)
+    for y in range(120, 1650, 36):
+        draw.text((80, y), "Texto de teste de uma escritura ficticia " * 3, fill=(40, 40, 40))
+    draw.rectangle((80, 1690, 600, 1700), fill=(150, 150, 150))  # traço claro, como letra fraca
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=92, dpi=(300, 300))
+    pages = [ss.Page(data=buf.getvalue(), content_type="image/jpeg", filename="p.jpg")]
+    plan = [{"f": 0, "p": None, "r": 0}]
+    color, _ = ss.build_from_plan(pages, plan, color="cor", max_dpi=200, compression="menor")
+    bw, count = ss.build_from_plan(pages, plan, color="pb", max_dpi=200, compression="menor")
+    assert count == 1 and b"/CCITTFaxDecode" in bw and len(bw) < len(color) / 2
+    page = pdfium.PdfDocument(bw)[0]
+    assert round(page.get_width() / 72 * 200) == 827  # 1240 px a 300 dpi → 200 dpi, mesmo tamanho de folha
+    shot = page.render(scale=200 / 72).to_pil().convert("L")
+    assert shot.getpixel((267, 1130)) < 100 and shot.getpixel((800, 40)) > 200  # traço claro ficou, papel virou branco (posições a 200 dpi)

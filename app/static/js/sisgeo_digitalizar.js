@@ -213,7 +213,7 @@ window.SisgeoDigitalizar = (() => {
   // tamanho estimado do PDF (passo 3): refaz no navegador o que o servidor faz em _image_page
   // (cinza / preto e branco, reduz para o dpi escolhido, JPEG 85%); PDF enviado entra como veio
   const TAM = new Map(); // `${página}|${cor}|${dpi}` → bytes
-  const chaveTam = (id) => `${id}|${M.cor}|${M.dpi}|${M.comp}`;
+  const chaveTam = (id) => `${id}|${M.cor}|${M.dpi}|${M.cor === 'pb' ? '' : M.comp}`;
   const QJPEG = { normal: 0.85, menor: 0.6 }; // igual a COMPRESSIONS no servidor
   const DPI_SCANNER = 300; // o agente sempre lê a 300 dpi, colorido
   const tamPagina = (id) => {
@@ -229,13 +229,53 @@ window.SisgeoDigitalizar = (() => {
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(bmp.width * k));
     c.height = Math.max(1, Math.round(bmp.height * k));
-    const g = c.getContext('2d');
+    const g = c.getContext('2d', { willReadFrequently: cor === 'pb' });
     if (cor !== 'cor') g.filter = 'grayscale(1)';
     g.drawImage(bmp, 0, 0, c.width, c.height);
     if (bmp.close) bmp.close();
+    if (cor === 'pb') {
+      // o servidor grava em 1 bit (CCITT G4), que fica ~0,74 do deflate dos mesmos bits
+      g.filter = 'none';
+      const bits = tinta(g, c.width, c.height, Math.max(4, (12 * dpi) / 200));
+      const n = await deflate(bits);
+      c.width = 0; c.height = 0;
+      return Math.round(n * 0.74) + 400;
+    }
     const out = await new Promise((r) => c.toBlob(r, 'image/jpeg', q));
     c.width = 0; c.height = 0;
     return out ? out.size : 0;
+  };
+  const BW_CUT = 0.85; // igual a BW_CUT no servidor
+  const tinta = (g, w, h, raio) => {
+    // g já tem a página em cinza; devolve os bits (1 = papel) e pinta o resultado em preto e branco
+    const fundo = document.createElement('canvas');
+    fundo.width = w; fundo.height = h;
+    const fg = fundo.getContext('2d', { willReadFrequently: true });
+    fg.fillStyle = '#FFFFFF'; fg.fillRect(0, 0, w, h);
+    fg.filter = `blur(${raio}px)`;
+    fg.drawImage(g.canvas, 0, 0);
+    const img = g.getImageData(0, 0, w, h);
+    const d = img.data;
+    const b = fg.getImageData(0, 0, w, h).data;
+    const rb = Math.ceil(w / 8);
+    const bits = new Uint8Array(rb * h);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const i = (y * w + x) * 4;
+        const ink = d[i] < b[i] * BW_CUT && d[i] < 215;
+        const v = ink ? 0 : 255;
+        d[i] = v; d[i + 1] = v; d[i + 2] = v;
+        if (!ink) bits[y * rb + (x >> 3)] |= 0x80 >> (x & 7);
+      }
+    }
+    g.putImageData(img, 0, 0);
+    fundo.width = 0;
+    return bits;
+  };
+  const deflate = async (bytes) => {
+    if (typeof CompressionStream === 'undefined') return bytes.length * 0.09;
+    const s = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'));
+    return (await new Response(s).arrayBuffer()).byteLength;
   };
   let medindo = false;
   const mede = async () => {
@@ -253,7 +293,14 @@ window.SisgeoDigitalizar = (() => {
     } finally { medindo = false; }
   };
   const corDe = (id) => (ARQ[M.pags[id].f].tipo === 'img' && M.cor !== 'cor' ? M.cor : '');
-  const folhaCor = (id) => { const c = corDe(id); return folha(M.pags[id], c ? ` is-${c}` : ''); };
+  const PB = new Map(); // página → miniatura em preto e branco
+  const folhaCor = (id) => {
+    const c = corDe(id);
+    if (c !== 'pb') return folha(M.pags[id], c ? ` is-${c}` : '');
+    if (PB.has(id)) return folha({ ...M.pags[id], thumb: PB.get(id) }, ' is-pbok');
+    tingeThumb(id).then((u) => { PB.set(id, u); if (M && M.passo === 3) pinta(); });
+    return folha(M.pags[id], ' is-cinza');
+  };
   // miniatura da lateral com a cor do PDF (a da tela é colorida, como veio do scanner)
   const tingeThumb = async (id) => {
     const p = M.pags[id];
@@ -263,9 +310,10 @@ window.SisgeoDigitalizar = (() => {
       const bmp = await createImageBitmap(await (await fetch(p.thumb)).blob());
       const c = document.createElement('canvas');
       c.width = bmp.width; c.height = bmp.height;
-      const g = c.getContext('2d');
+      const g = c.getContext('2d', { willReadFrequently: cor === 'pb' });
       g.filter = 'grayscale(1)';
       g.drawImage(bmp, 0, 0);
+      if (cor === 'pb') { g.filter = 'none'; tinta(g, c.width, c.height, Math.max(1.5, (12 * c.width) / 1654)); return c.toDataURL('image/png'); }
       return c.toDataURL('image/jpeg', 0.8);
     } catch { return p.thumb; }
   };
@@ -550,9 +598,9 @@ window.SisgeoDigitalizar = (() => {
           ${M.tipo ? `<button type="button" class="dg-combo-x" data-dg="tipo-limpa" aria-label="Limpar">${ic('x', 15, 2)}</button>` : ''}</div><ul class="dg-combo-l" id="dg-tipo-l" role="listbox" hidden></ul>
           <small class="dg-dica">${M.alvo ? 'O SiSGeo confere se é mesmo este documento ao ler.' : 'Sem escolher, o SiSGeo tenta reconhecer sozinho.'}</small></div>`
     : `<div class="dg-c"><span class="dg-rot">Arquivos que vão para a lateral</span><ul class="dg-arqs">${arqs}</ul><small class="dg-dica">Você diz o que é cada um ao soltar na lista ou salvar como novo.</small></div>`}
-      ${temScanner() ? `<div class="dg-c"><span class="dg-rot">Cor do PDF</span>${seg([['cor', 'Colorido'], ['cinza', 'Cinza']], M.cor, 'data-dg-cor')}</div>
+      ${temScanner() ? `<div class="dg-c"><span class="dg-rot">Cor do PDF</span>${seg([['cor', 'Colorido', 'fiel ao papel'], ['cinza', 'Cinza', 'tons de cinza'], ['pb', 'Preto e branco', 'menor arquivo']], M.cor, 'data-dg-cor')}</div>
       <div class="dg-c"><span class="dg-rot">Qualidade</span>${seg([['200', '200 dpi', 'recomendado'], ['300', '300 dpi', 'mais nítido']], String(M.dpi), 'data-dg-dpi')}</div>
-      <div class="dg-c"><span class="dg-rot">Compressão</span>${seg([['menor', 'Menor arquivo', 'recomendado'], ['normal', 'Normal', 'imagem mais fiel']], M.comp, 'data-dg-comp')}<small class="dg-dica">Cor, qualidade e compressão valem para as páginas do scanner; PDFs enviados ficam como vieram.</small></div>` : ''}
+      <div class="dg-c">${M.cor === 'pb' ? '' : `<span class="dg-rot">Compressão</span>${seg([['menor', 'Menor arquivo', 'recomendado'], ['normal', 'Normal', 'imagem mais fiel']], M.comp, 'data-dg-comp')}`}<small class="dg-dica">${M.cor === 'pb' ? 'Preto e branco já sai no formato mais leve, sem perder o texto. ' : ''}Cor, qualidade e compressão valem para as páginas do scanner; PDFs enviados ficam como vieram.</small></div>` : ''}
       <div class="dg-resumo">${folhaCor(todas()[0])}<div class="dg-resumo-t"><b>${um ? `PDF com ${paginas(N)}` : `${M.itens.length} arquivos com ${paginas(N)}`}</b>${etiquetaTam('tudo', todas(), true)}<small>Nada é guardado agora: ${um ? 'o arquivo vai' : 'os arquivos vão'} para a lateral da página e você confere antes de guardar.</small></div>${um ? `<button type="button" class="dg-b is-sec is-p dg-baixa-pdf" data-dg="baixa" data-k="-1"${M.baixando || M.enviando ? ' disabled' : ''}>${M.baixando ? '<span class="dg-gira is-p" aria-hidden="true"></span><span>Montando…</span>' : `${ic('baixar', 16)}<span>Baixar PDF</span>`}</button>` : ''}</div>
       ${M.erro ? `<p class="dg-err">${ic('alerta', 15)}${esc(M.erro)}</p>` : ''}</div>`;
   };

@@ -29,7 +29,8 @@ html.dg-trava{overflow:hidden}
 .dg-x:hover{background:#F6F8F5;color:#16201A}
 .dg-passos{list-style:none;display:flex;align-items:center;gap:10px;margin:0;padding:4px 24px 14px;border-bottom:1px solid #EEF1ED}
 .dg-passos li{display:flex;align-items:center;gap:8px;font-size:14px;color:#7A857E;white-space:nowrap}
-.dg-passos li:not(:last-child)::after{content:"";width:60px;height:2px;border-radius:2px;background:#E3E8E2;margin-left:2px}
+.dg-passos li:not(:last-child){flex:1;min-width:0}
+.dg-passos li:not(:last-child)::after{content:"";flex:1;min-width:24px;height:2px;border-radius:2px;background:#E3E8E2;margin:0 4px 0 6px;transition:background .3s}
 .dg-passos li>span{width:26px;height:26px;border-radius:999px;border:1px solid #D5DCD3;display:grid;place-items:center;font-size:13px;font-weight:700;background:#FFFFFF;transition:background .2s,color .2s}
 .dg-passos li.is-agora{color:#16201A;font-weight:600}
 .dg-passos li.is-agora>span{background:#446A36;border-color:#446A36;color:#FFFFFF}
@@ -155,6 +156,7 @@ html.dg-trava{overflow:hidden}
 .dg-fl{width:100%;height:100%;display:grid;place-items:center}
 .dg-fl img{max-width:100%;max-height:100%;object-fit:contain;transition:transform .3s,filter .3s}
 .dg-fl.is-cinza img{filter:grayscale(1)}
+.dg-fl.is-pbok img{animation:dgIn .25s ease}
 .dg-it>small{font-size:13px;font-weight:600;color:#16201A;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dg-it.is-fora>small{font-weight:500;color:#5B6660;font-size:12px}
 .dg-ck{position:absolute;top:-6px;left:-6px;z-index:2;width:44px;height:44px;display:grid;place-items:center;cursor:pointer}
@@ -320,7 +322,7 @@ html.dg-arrastando,html.dg-arrastando *{cursor:grabbing!important;user-select:no
   .dg-jan,.dg-jan.is-larga,.dg-mini{width:100%;max-height:94vh;border-radius:22px 22px 0 0}
   .dg-cab,.dg-corpo,.dg-pe,.dg-at-h,.dg-at-c{padding-left:16px;padding-right:16px}
   .dg-passos{padding:4px 16px 12px;gap:6px}
-  .dg-passos li:not(:last-child)::after{width:14px}
+  .dg-passos li:not(:last-child)::after{min-width:14px}
   .dg-passos li:not(.is-agora){font-size:0;gap:0}
   .dg-passos li:not(.is-agora)>span{font-size:13px}
   .dg-passos li:not(:last-child)::after{margin-left:8px}

@@ -209,8 +209,6 @@ def _image_page(page: Page, rotation: int, color: str, dpi: int, max_dpi: int | 
         img = img.rotate(-rotation, expand=True)  # giro no sentido do relógio, como na tela
     if color == "cinza":
         img = ImageOps.grayscale(img)
-    elif color == "pb":
-        img = ImageOps.grayscale(img).point(lambda v: 255 if v > 160 else 0)
     elif img.mode not in ("L", "RGB"):
         img = img.convert("RGB")
     if max_dpi and max(page_dpi) > max_dpi:
@@ -220,6 +218,33 @@ def _image_page(page: Page, rotation: int, color: str, dpi: int, max_dpi: int | 
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=quality, dpi=page_dpi)
     return buf.getvalue(), img.size, page_dpi
+
+
+def _bw_page(page: Page, rotation: int, dpi: int, max_dpi: int | None) -> bytes:
+    """Página em preto e branco de verdade: 1 bit por ponto, gravada como o fax (CCITT G4), não em JPEG.
+    O corte acompanha o fundo do papel em volta de cada ponto (papel amarelado, sombra e fundo de segurança
+    somem; letra fraca, carimbo e assinatura ficam). Sai bem menor que a colorida."""
+    import numpy as np
+    from PIL import Image, ImageFilter, ImageOps
+
+    jpeg, _size, page_dpi, _ = _prepare(page, dpi)
+    img = ImageOps.grayscale(Image.open(io.BytesIO(jpeg)))
+    if rotation:
+        img = img.rotate(-rotation, expand=True, fillcolor=255)
+    if max_dpi and max(page_dpi) > max_dpi:
+        k = max_dpi / max(page_dpi)
+        img = img.resize((max(1, round(img.width * k)), max(1, round(img.height * k))), Image.Resampling.LANCZOS)
+        page_dpi = (page_dpi[0] * k, page_dpi[1] * k)
+    gray = np.asarray(img, dtype=np.float32)
+    paper = np.asarray(img.filter(ImageFilter.GaussianBlur(max(4.0, 12 * page_dpi[0] / 200))), dtype=np.float32)
+    ink = (gray < paper * BW_CUT) & (gray < 215)  # bem mais escuro que o papel em volta
+    bw = Image.fromarray(np.where(ink, 0, 255).astype(np.uint8)).convert("1", dither=Image.Dither.NONE)
+    buf = io.BytesIO()
+    bw.save(buf, "PDF", resolution=float(page_dpi[0]))
+    return buf.getvalue()
+
+
+BW_CUT = 0.85  # ponto vira tinta se for 15% mais escuro que o papel em volta
 
 
 def build_from_plan(files: list[Page], plan: list[dict], *, dpi: int = 300, color: str = "", max_dpi: int | None = None,
@@ -234,7 +259,7 @@ def build_from_plan(files: list[Page], plan: list[dict], *, dpi: int = 300, colo
         raise ScanError(f"São {len(plan)} páginas; o limite é {MAX_PAGES} por vez. Divida o documento.")
     color = color if color in COLORS else ""
     out = pdfium.PdfDocument.new()
-    keep: list[io.BytesIO] = []
+    keep: list[Any] = []
     sources: dict[int, Any] = {}
     for item in plan:
         try:
@@ -262,6 +287,11 @@ def build_from_plan(files: list[Page], plan: list[dict], *, dpi: int = 300, colo
             continue
         if not kind:
             raise ScanError("Formato de página não aceito. Use JPG, PNG, TIFF ou PDF.")
+        if color == "pb":
+            single = pdfium.PdfDocument(_bw_page(page, r, dpi, max_dpi))
+            keep.append(single)
+            out.import_pages(single, [0])
+            continue
         jpeg, (w, h), (dx, dy) = _image_page(page, r, color, dpi, max_dpi, COMPRESSIONS.get(compression, 85))
         buf = io.BytesIO(jpeg)
         keep.append(buf)
